@@ -7,6 +7,8 @@ public partial class Landlord
 {
     public int UserId { get; set; }
 
+    public virtual ICollection<Expense> Expenses { get; set; } = new List<Expense>();
+
     public virtual ICollection<LandlordReview> LandlordReviews { get; set; } = new List<LandlordReview>();
 
     public virtual ICollection<Penalty> Penalties { get; set; } = new List<Penalty>();

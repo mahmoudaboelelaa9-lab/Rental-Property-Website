@@ -28,4 +28,6 @@ public partial class LeaseContract
     public virtual ICollection<Invoice> Invoices { get; set; } = new List<Invoice>();
 
     public virtual ICollection<LeaseOccupant> LeaseOccupants { get; set; } = new List<LeaseOccupant>();
+
+    public virtual ICollection<MaintenanceRequest> MaintenanceRequests { get; set; } = new List<MaintenanceRequest>();
 }

@@ -17,7 +17,17 @@ public partial class Expense
 
     public string? Description { get; set; }
 
+    public int LandlordId { get; set; }
+
+    public string Category { get; set; } = "Other";
+
+    public int? PenaltyId { get; set; }
+
+    public virtual Landlord Landlord { get; set; } = null!;
+
     public virtual MaintenanceRequest? MaintenanceReq { get; set; }
 
     public virtual ServiceOrder? Order { get; set; }
+
+    public virtual Penalty? Penalty { get; set; }
 }

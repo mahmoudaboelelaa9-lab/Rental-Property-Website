@@ -42,3 +42,5 @@ publish/
 # OS generated files
 .DS_Store
 Thumbs.db
+# Local project documentation and reference files
+project_docs/

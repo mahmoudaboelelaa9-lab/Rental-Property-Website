@@ -62,22 +62,15 @@ public partial class AppDbContext : DbContext
 
     public virtual DbSet<VwLandlordRating> VwLandlordRatings { get; set; }
 
-    public virtual DbSet<VwLeaseOccupantDetail> VwLeaseOccupantDetails { get; set; }
-
     public virtual DbSet<VwRentalPropertyRating> VwRentalPropertyRatings { get; set; }
 
-    public virtual DbSet<VwServiceOrderTotal> VwServiceOrderTotals { get; set; }
-
     public virtual DbSet<VwTenantRating> VwTenantRatings { get; set; }
-
-    public virtual DbSet<VwUserDetail> VwUserDetails { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Admin>(entity =>
         {
             entity.HasKey(e => e.UserId);
-
             entity.ToTable("Admin");
 
             entity.Property(e => e.UserId)
@@ -93,7 +86,6 @@ public partial class AppDbContext : DbContext
         modelBuilder.Entity<Amenity>(entity =>
         {
             entity.ToTable("Amenity");
-
             entity.HasIndex(e => e.Name, "UQ_Amenity_Name").IsUnique();
 
             entity.Property(e => e.AmenityId).HasColumnName("Amenity_ID");
@@ -136,7 +128,6 @@ public partial class AppDbContext : DbContext
         modelBuilder.Entity<DamageRecord>(entity =>
         {
             entity.HasKey(e => new { e.ReportId, e.ItemNo });
-
             entity.ToTable("Damage_Record");
 
             entity.Property(e => e.ReportId).HasColumnName("Report_ID");
@@ -151,6 +142,8 @@ public partial class AppDbContext : DbContext
 
         modelBuilder.Entity<Expense>(entity =>
         {
+            entity.ToTable("Expenses");
+
             entity.HasIndex(e => e.MaintenanceReqId, "UQ_Expenses_MaintReq")
                 .IsUnique()
                 .HasFilter("([Maintenance_Req_ID] IS NOT NULL)");
@@ -159,14 +152,30 @@ public partial class AppDbContext : DbContext
                 .IsUnique()
                 .HasFilter("([Order_ID] IS NOT NULL)");
 
+            entity.HasIndex(e => e.PenaltyId, "UQ_Expenses_Penalty")
+                .IsUnique()
+                .HasFilter("([Penalty_ID] IS NOT NULL)");
+
+            entity.HasIndex(e => new { e.LandlordId, e.ExpenseDate }, "IX_Expenses_Landlord");
+
             entity.Property(e => e.ExpenseId).HasColumnName("Expense_ID");
             entity.Property(e => e.Amount).HasColumnType("decimal(12, 2)");
+            entity.Property(e => e.Category)
+                .HasMaxLength(20)
+                .HasDefaultValue("Other");
             entity.Property(e => e.Description).HasMaxLength(500);
             entity.Property(e => e.ExpenseDate)
                 .HasDefaultValueSql("(CONVERT([date],getdate()))")
                 .HasColumnName("Expense_Date");
+            entity.Property(e => e.LandlordId).HasColumnName("Landlord_ID");
             entity.Property(e => e.MaintenanceReqId).HasColumnName("Maintenance_Req_ID");
             entity.Property(e => e.OrderId).HasColumnName("Order_ID");
+            entity.Property(e => e.PenaltyId).HasColumnName("Penalty_ID");
+
+            entity.HasOne(d => d.Landlord).WithMany(p => p.Expenses)
+                .HasForeignKey(d => d.LandlordId)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("FK_Expenses_Landlord");
 
             entity.HasOne(d => d.MaintenanceReq).WithOne(p => p.Expense)
                 .HasForeignKey<Expense>(d => d.MaintenanceReqId)
@@ -175,12 +184,15 @@ public partial class AppDbContext : DbContext
             entity.HasOne(d => d.Order).WithOne(p => p.Expense)
                 .HasForeignKey<Expense>(d => d.OrderId)
                 .HasConstraintName("FK_Expenses_Order");
+
+            entity.HasOne(d => d.Penalty).WithOne(p => p.Expense)
+                .HasForeignKey<Expense>(d => d.PenaltyId)
+                .HasConstraintName("FK_Expenses_Penalty");
         });
 
         modelBuilder.Entity<InspectionReport>(entity =>
         {
             entity.HasKey(e => e.ReportId);
-
             entity.ToTable("Inspection_Report");
 
             entity.HasIndex(e => e.InvoiceId, "UQ_Inspection_Report_Invoice")
@@ -209,7 +221,16 @@ public partial class AppDbContext : DbContext
 
         modelBuilder.Entity<Invoice>(entity =>
         {
+            entity.ToTable("Invoices");
+
             entity.Property(e => e.InvoiceId).HasColumnName("Invoice_ID");
+            entity.Property(e => e.AdjustmentNotes)
+                .HasMaxLength(300)
+                .HasColumnName("Adjustment_Notes");
+            entity.Property(e => e.AdjustmentTotal)
+                .HasColumnType("decimal(12, 2)")
+                .HasDefaultValue(0m)
+                .HasColumnName("Adjustment_Total");
             entity.Property(e => e.AmountToPay)
                 .HasColumnType("decimal(12, 2)")
                 .HasColumnName("Amount_To_Pay");
@@ -217,11 +238,22 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.IssueDate)
                 .HasDefaultValueSql("(CONVERT([date],getdate()))")
                 .HasColumnName("Issue_Date");
+            entity.Property(e => e.LastAdjustedAt)
+                .HasPrecision(0)
+                .HasColumnName("Last_Adjusted_At");
+            entity.Property(e => e.LastAdjustedBy).HasColumnName("Last_Adjusted_By");
             entity.Property(e => e.LeaseId).HasColumnName("Lease_ID");
+            entity.Property(e => e.OriginalAmount)
+                .HasColumnType("decimal(12, 2)")
+                .HasColumnName("Original_Amount");
             entity.Property(e => e.Status)
                 .HasMaxLength(30)
                 .HasDefaultValue("Unpaid");
             entity.Property(e => e.Type).HasMaxLength(30);
+
+            entity.HasOne(d => d.LastAdjustedByNavigation).WithMany(p => p.AdjustedInvoices)
+                .HasForeignKey(d => d.LastAdjustedBy)
+                .HasConstraintName("FK_Invoices_LastAdjustedBy");
 
             entity.HasOne(d => d.Lease).WithMany(p => p.Invoices)
                 .HasForeignKey(d => d.LeaseId)
@@ -232,7 +264,6 @@ public partial class AppDbContext : DbContext
         modelBuilder.Entity<Landlord>(entity =>
         {
             entity.HasKey(e => e.UserId);
-
             entity.ToTable("Landlord");
 
             entity.Property(e => e.UserId)
@@ -248,7 +279,6 @@ public partial class AppDbContext : DbContext
         modelBuilder.Entity<LandlordReview>(entity =>
         {
             entity.HasKey(e => new { e.TenantId, e.LandlordId });
-
             entity.ToTable("Landlord_Review");
 
             entity.Property(e => e.TenantId).HasColumnName("Tenant_ID");
@@ -273,7 +303,6 @@ public partial class AppDbContext : DbContext
         modelBuilder.Entity<LeaseContract>(entity =>
         {
             entity.HasKey(e => e.LeaseId);
-
             entity.ToTable("Lease_Contract");
 
             entity.HasIndex(e => e.ApplicationId, "UQ_Lease_Contract_Application").IsUnique();
@@ -302,7 +331,6 @@ public partial class AppDbContext : DbContext
         modelBuilder.Entity<LeaseOccupant>(entity =>
         {
             entity.HasKey(e => new { e.LeaseId, e.OccupantNo });
-
             entity.ToTable("Lease_Occupant");
 
             entity.Property(e => e.LeaseId).HasColumnName("Lease_ID");
@@ -324,16 +352,24 @@ public partial class AppDbContext : DbContext
         modelBuilder.Entity<MaintenanceRequest>(entity =>
         {
             entity.HasKey(e => e.ReqId);
-
             entity.ToTable("Maintenance_Request");
 
             entity.HasIndex(e => new { e.ReportId, e.ItemNo }, "UQ_Maintenance_Request_Damage")
                 .IsUnique()
                 .HasFilter("([Report_ID] IS NOT NULL AND [Item_No] IS NOT NULL)");
 
+            entity.HasIndex(e => e.LeaseId, "IX_Maintenance_Request_Lease");
+
             entity.Property(e => e.ReqId).HasColumnName("Req_ID");
+            entity.Property(e => e.ActualCost)
+                .HasColumnType("decimal(12, 2)")
+                .HasColumnName("Actual_Cost");
             entity.Property(e => e.Description).HasMaxLength(500);
+            entity.Property(e => e.EstimatedCost)
+                .HasColumnType("decimal(12, 2)")
+                .HasColumnName("Estimated_Cost");
             entity.Property(e => e.ItemNo).HasColumnName("Item_No");
+            entity.Property(e => e.LeaseId).HasColumnName("Lease_ID");
             entity.Property(e => e.ReportId).HasColumnName("Report_ID");
             entity.Property(e => e.RequestDate)
                 .HasDefaultValueSql("(CONVERT([date],getdate()))")
@@ -341,25 +377,29 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.ResolutionMethod)
                 .HasMaxLength(200)
                 .HasColumnName("Resolution_Method");
+            entity.Property(e => e.ResolvedDate).HasColumnName("Resolved_Date");
             entity.Property(e => e.Status)
                 .HasMaxLength(30)
                 .HasDefaultValue("Open");
             entity.Property(e => e.TenantId).HasColumnName("Tenant_ID");
 
+            entity.HasOne(d => d.DamageRecord).WithOne(p => p.MaintenanceRequest)
+                .HasForeignKey<MaintenanceRequest>(d => new { d.ReportId, d.ItemNo })
+                .HasConstraintName("FK_Maintenance_Request_Damage");
+
+            entity.HasOne(d => d.Lease).WithMany(p => p.MaintenanceRequests)
+                .HasForeignKey(d => d.LeaseId)
+                .HasConstraintName("FK_Maintenance_Request_Lease");
+
             entity.HasOne(d => d.Tenant).WithMany(p => p.MaintenanceRequests)
                 .HasForeignKey(d => d.TenantId)
                 .OnDelete(DeleteBehavior.ClientSetNull)
                 .HasConstraintName("FK_Maintenance_Request_Tenant");
-
-            entity.HasOne(d => d.DamageRecord).WithOne(p => p.MaintenanceRequest)
-                .HasForeignKey<MaintenanceRequest>(d => new { d.ReportId, d.ItemNo })
-                .HasConstraintName("FK_Maintenance_Request_Damage");
         });
 
         modelBuilder.Entity<OrderItem>(entity =>
         {
             entity.HasKey(e => new { e.OrderId, e.PackageId });
-
             entity.ToTable("Order_Item");
 
             entity.Property(e => e.OrderId).HasColumnName("Order_ID");
@@ -382,29 +422,65 @@ public partial class AppDbContext : DbContext
         {
             entity.ToTable("Penalty");
 
-            entity.HasIndex(e => e.InvoiceId, "UQ_Penalty_Invoice")
-                .IsUnique()
+            entity.HasIndex(e => e.InvoiceId, "IX_Penalty_Invoice")
                 .HasFilter("([Invoice_ID] IS NOT NULL)");
 
+            entity.HasIndex(e => e.AdminId, "IX_Penalty_Admin");
+
+            entity.HasIndex(e => e.TenantId, "IX_Penalty_Tenant")
+                .HasFilter("([Tenant_ID] IS NOT NULL)");
+
+            entity.HasIndex(e => e.LandlordId, "IX_Penalty_Landlord")
+                .HasFilter("([Landlord_ID] IS NOT NULL)");
+
             entity.Property(e => e.PenaltyId).HasColumnName("Penalty_ID");
+            entity.Property(e => e.AdminId).HasColumnName("Admin_ID");
             entity.Property(e => e.Amount).HasColumnType("decimal(12, 2)");
+            entity.Property(e => e.BanEndAt)
+                .HasPrecision(0)
+                .HasColumnName("Ban_End_At");
+            entity.Property(e => e.BanLiftedAt)
+                .HasPrecision(0)
+                .HasColumnName("Ban_Lifted_At");
+            entity.Property(e => e.BanLiftedBy).HasColumnName("Ban_Lifted_By");
+            entity.Property(e => e.BanStartAt)
+                .HasPrecision(0)
+                .HasColumnName("Ban_Start_At");
+            entity.Property(e => e.BanStatus)
+                .HasMaxLength(20)
+                .HasColumnName("Ban_Status");
             entity.Property(e => e.ComplaintId).HasColumnName("Complaint_ID");
             entity.Property(e => e.InvoiceId).HasColumnName("Invoice_ID");
+            entity.Property(e => e.IsPermanentBan)
+                .HasDefaultValue(false)
+                .HasColumnName("Is_Permanent_Ban");
             entity.Property(e => e.IssuedAt)
                 .HasPrecision(0)
                 .HasDefaultValueSql("(sysdatetime())")
                 .HasColumnName("Issued_At");
             entity.Property(e => e.LandlordId).HasColumnName("Landlord_ID");
             entity.Property(e => e.Reason).HasMaxLength(300);
+            entity.Property(e => e.Source)
+                .HasComputedColumnSql("(CASE WHEN [Complaint_ID] IS NULL THEN N'Direct' ELSE N'Complaint' END)", stored: false)
+                .HasColumnName("Source");
             entity.Property(e => e.TenantId).HasColumnName("Tenant_ID");
             entity.Property(e => e.Type).HasMaxLength(20);
+
+            entity.HasOne(d => d.Admin).WithMany(p => p.IssuedPenalties)
+                .HasForeignKey(d => d.AdminId)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("FK_Penalty_Admin");
+
+            entity.HasOne(d => d.BanLiftedByNavigation).WithMany(p => p.LiftedBanPenalties)
+                .HasForeignKey(d => d.BanLiftedBy)
+                .HasConstraintName("FK_Penalty_BanLiftedBy");
 
             entity.HasOne(d => d.Complaint).WithMany(p => p.Penalties)
                 .HasForeignKey(d => d.ComplaintId)
                 .HasConstraintName("FK_Penalty_Complaint");
 
-            entity.HasOne(d => d.Invoice).WithOne(p => p.Penalty)
-                .HasForeignKey<Penalty>(d => d.InvoiceId)
+            entity.HasOne(d => d.Invoice).WithMany(p => p.Penalties)
+                .HasForeignKey(d => d.InvoiceId)
                 .HasConstraintName("FK_Penalty_Invoice");
 
             entity.HasOne(d => d.Landlord).WithMany(p => p.Penalties)
@@ -419,7 +495,6 @@ public partial class AppDbContext : DbContext
         modelBuilder.Entity<PropertyReview>(entity =>
         {
             entity.HasKey(e => new { e.TenantId, e.PropertyId });
-
             entity.ToTable("Property_Review");
 
             entity.Property(e => e.TenantId).HasColumnName("Tenant_ID");
@@ -444,7 +519,6 @@ public partial class AppDbContext : DbContext
         modelBuilder.Entity<PropertyViewing>(entity =>
         {
             entity.HasKey(e => new { e.TenantId, e.PropertyId, e.ViewingDate });
-
             entity.ToTable("Property_Viewing");
 
             entity.Property(e => e.TenantId).HasColumnName("Tenant_ID");
@@ -474,7 +548,6 @@ public partial class AppDbContext : DbContext
         modelBuilder.Entity<RentPayment>(entity =>
         {
             entity.HasKey(e => e.PaymentId);
-
             entity.ToTable("Rent_Payment");
 
             entity.HasIndex(e => e.TransactionRef, "UQ_Rent_Payment_TxRef")
@@ -506,7 +579,6 @@ public partial class AppDbContext : DbContext
         modelBuilder.Entity<RentalApplication>(entity =>
         {
             entity.HasKey(e => e.ApplicationId);
-
             entity.ToTable("Rental_Application");
 
             entity.Property(e => e.ApplicationId).HasColumnName("Application_ID");
@@ -538,7 +610,6 @@ public partial class AppDbContext : DbContext
         modelBuilder.Entity<RentalProperty>(entity =>
         {
             entity.HasKey(e => e.PropertyId);
-
             entity.ToTable("Rental_Property");
 
             entity.Property(e => e.PropertyId).HasColumnName("Property_ID");
@@ -574,7 +645,7 @@ public partial class AppDbContext : DbContext
                         .HasConstraintName("FK_Property_Amenity_Amenity"),
                     l => l.HasOne<RentalProperty>().WithMany()
                         .HasForeignKey("PropertyId")
-                        .OnDelete(DeleteBehavior.ClientSetNull)
+                        .OnDelete(DeleteBehavior.Cascade)
                         .HasConstraintName("FK_Property_Amenity_Property"),
                     j =>
                     {
@@ -588,7 +659,6 @@ public partial class AppDbContext : DbContext
         modelBuilder.Entity<ServiceOrder>(entity =>
         {
             entity.HasKey(e => e.OrderId);
-
             entity.ToTable("Service_Order");
 
             entity.HasIndex(e => e.MaintenanceReqId, "UQ_Service_Order_MaintReq")
@@ -618,7 +688,6 @@ public partial class AppDbContext : DbContext
         modelBuilder.Entity<ServicePackage>(entity =>
         {
             entity.HasKey(e => e.PackageId);
-
             entity.ToTable("Service_Package");
 
             entity.Property(e => e.PackageId).HasColumnName("Package_ID");
@@ -648,7 +717,6 @@ public partial class AppDbContext : DbContext
         modelBuilder.Entity<Tenant>(entity =>
         {
             entity.HasKey(e => e.UserId);
-
             entity.ToTable("Tenant");
 
             entity.Property(e => e.UserId)
@@ -664,7 +732,6 @@ public partial class AppDbContext : DbContext
         modelBuilder.Entity<TenantReview>(entity =>
         {
             entity.HasKey(e => new { e.LandlordId, e.TenantId });
-
             entity.ToTable("Tenant_Review");
 
             entity.Property(e => e.LandlordId).HasColumnName("Landlord_ID");
@@ -688,16 +755,32 @@ public partial class AppDbContext : DbContext
 
         modelBuilder.Entity<User>(entity =>
         {
-            entity.HasIndex(e => e.Email, "UQ_Users_Email").IsUnique();
+            entity.ToTable("Users");
 
+            entity.HasIndex(e => e.Email, "UQ_Users_Email").IsUnique();
             entity.HasIndex(e => e.UserName, "UQ_Users_UserName").IsUnique();
+            entity.HasIndex(e => new { e.IsBanned, e.AccountStatus }, "IX_Users_Banned")
+                .HasFilter("([Is_Banned] = 1)");
 
             entity.Property(e => e.UserId).HasColumnName("User_ID");
+            entity.Property(e => e.AccountStatus)
+                .HasMaxLength(20)
+                .HasDefaultValue("Active")
+                .HasColumnName("Account_Status");
+            entity.Property(e => e.BanEndAt)
+                .HasPrecision(0)
+                .HasColumnName("Ban_End_At");
             entity.Property(e => e.DateOfBirth).HasColumnName("Date_Of_Birth");
             entity.Property(e => e.Email).HasMaxLength(100);
             entity.Property(e => e.Fname)
                 .HasMaxLength(50)
                 .HasColumnName("FName");
+            entity.Property(e => e.IsBanned)
+                .HasDefaultValue(false)
+                .HasColumnName("Is_Banned");
+            entity.Property(e => e.IsPermanentBan)
+                .HasDefaultValue(false)
+                .HasColumnName("Is_Permanent_Ban");
             entity.Property(e => e.Lname)
                 .HasMaxLength(50)
                 .HasColumnName("LName");
@@ -708,9 +791,7 @@ public partial class AppDbContext : DbContext
 
         modelBuilder.Entity<VwLandlordRating>(entity =>
         {
-            entity
-                .HasNoKey()
-                .ToView("vw_Landlord_Ratings");
+            entity.HasNoKey().ToView("vw_Landlord_Ratings");
 
             entity.Property(e => e.AvgRating)
                 .HasColumnType("decimal(3, 2)")
@@ -722,32 +803,9 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.ReviewCount).HasColumnName("Review_Count");
         });
 
-        modelBuilder.Entity<VwLeaseOccupantDetail>(entity =>
-        {
-            entity
-                .HasNoKey()
-                .ToView("vw_Lease_Occupant_Details");
-
-            entity.Property(e => e.DateOfBirth).HasColumnName("Date_Of_Birth");
-            entity.Property(e => e.Fname)
-                .HasMaxLength(50)
-                .HasColumnName("FName");
-            entity.Property(e => e.FullName)
-                .HasMaxLength(101)
-                .HasColumnName("Full_Name");
-            entity.Property(e => e.LeaseId).HasColumnName("Lease_ID");
-            entity.Property(e => e.Lname)
-                .HasMaxLength(50)
-                .HasColumnName("LName");
-            entity.Property(e => e.OccupantNo).HasColumnName("Occupant_No");
-            entity.Property(e => e.Relationship).HasMaxLength(50);
-        });
-
         modelBuilder.Entity<VwRentalPropertyRating>(entity =>
         {
-            entity
-                .HasNoKey()
-                .ToView("vw_Rental_Property_Ratings");
+            entity.HasNoKey().ToView("vw_Rental_Property_Ratings");
 
             entity.Property(e => e.Address).HasMaxLength(255);
             entity.Property(e => e.AvgRating)
@@ -760,27 +818,9 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.Status).HasMaxLength(30);
         });
 
-        modelBuilder.Entity<VwServiceOrderTotal>(entity =>
-        {
-            entity
-                .HasNoKey()
-                .ToView("vw_Service_Order_Totals");
-
-            entity.Property(e => e.LandlordId).HasColumnName("Landlord_ID");
-            entity.Property(e => e.MaintenanceReqId).HasColumnName("Maintenance_Req_ID");
-            entity.Property(e => e.OrderDate).HasColumnName("Order_Date");
-            entity.Property(e => e.OrderId).HasColumnName("Order_ID");
-            entity.Property(e => e.Status).HasMaxLength(30);
-            entity.Property(e => e.TotalAmount)
-                .HasColumnType("decimal(12, 2)")
-                .HasColumnName("Total_Amount");
-        });
-
         modelBuilder.Entity<VwTenantRating>(entity =>
         {
-            entity
-                .HasNoKey()
-                .ToView("vw_Tenant_Ratings");
+            entity.HasNoKey().ToView("vw_Tenant_Ratings");
 
             entity.Property(e => e.AvgRating)
                 .HasColumnType("decimal(3, 2)")
@@ -790,30 +830,6 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.TenantName)
                 .HasMaxLength(101)
                 .HasColumnName("Tenant_Name");
-        });
-
-        modelBuilder.Entity<VwUserDetail>(entity =>
-        {
-            entity
-                .HasNoKey()
-                .ToView("vw_User_Details");
-
-            entity.Property(e => e.DateOfBirth).HasColumnName("Date_Of_Birth");
-            entity.Property(e => e.Email).HasMaxLength(100);
-            entity.Property(e => e.Fname)
-                .HasMaxLength(50)
-                .HasColumnName("FName");
-            entity.Property(e => e.FullName)
-                .HasMaxLength(101)
-                .HasColumnName("Full_Name");
-            entity.Property(e => e.Lname)
-                .HasMaxLength(50)
-                .HasColumnName("LName");
-            entity.Property(e => e.Phone).HasMaxLength(20);
-            entity.Property(e => e.UserId)
-                .ValueGeneratedOnAdd()
-                .HasColumnName("User_ID");
-            entity.Property(e => e.UserName).HasMaxLength(50);
         });
 
         OnModelCreatingPartial(modelBuilder);

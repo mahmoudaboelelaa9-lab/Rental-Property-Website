@@ -23,7 +23,29 @@ public partial class Penalty
 
     public DateTime IssuedAt { get; set; }
 
+    public int AdminId { get; set; }
+
+    public DateTime? BanStartAt { get; set; }
+
+    public DateTime? BanEndAt { get; set; }
+
+    public bool IsPermanentBan { get; set; }
+
+    public string? BanStatus { get; set; }
+
+    public DateTime? BanLiftedAt { get; set; }
+
+    public int? BanLiftedBy { get; set; }
+
+    public string Source { get; set; } = null!;
+
+    public virtual Admin Admin { get; set; } = null!;
+
+    public virtual Admin? BanLiftedByNavigation { get; set; }
+
     public virtual Complaint? Complaint { get; set; }
+
+    public virtual Expense? Expense { get; set; }
 
     public virtual Invoice? Invoice { get; set; }
 

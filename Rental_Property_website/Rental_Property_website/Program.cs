@@ -5,7 +5,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using Rental_Property_website.Data;
-using Rental_Property_website.Services;
+using Rental_Property_website.Extensions;
+using Rental_Property_website.Middleware;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -18,14 +19,9 @@ builder.Services.AddControllers()
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
 
-// In-memory cache for temporary OTP storage (no DB schema changes needed)
 builder.Services.AddMemoryCache();
+builder.Services.AddApplicationServices();
 
-// Direct class registrations (no interfaces needed)
-builder.Services.AddScoped<TokenService>();
-builder.Services.AddScoped<EmailService>();
-
-// JWT Authentication
 var jwtKey = builder.Configuration["Jwt:Key"]
     ?? "PropertyRental_SuperSecret_DevKey_2026_ChangeInProd!";
 var jwtIssuer = builder.Configuration["Jwt:Issuer"] ?? "RentalPropertyAPI";
@@ -85,6 +81,9 @@ builder.Services.AddSwaggerGen(c =>
 
 var app = builder.Build();
 
+app.UseCors("AllowAll");
+app.UseMiddleware<ExceptionHandlingMiddleware>();
+
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
@@ -93,10 +92,8 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 
-// IMPORTANT: Must be before UseAuthentication & UseAuthorization
-app.UseCors("AllowAll");
-
 app.UseAuthentication();
+app.UseMiddleware<BanCheckMiddleware>();
 app.UseAuthorization();
 
 app.MapControllers();

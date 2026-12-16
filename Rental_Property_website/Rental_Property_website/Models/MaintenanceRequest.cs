@@ -21,9 +21,19 @@ public partial class MaintenanceRequest
 
     public string? ResolutionMethod { get; set; }
 
+    public int? LeaseId { get; set; }
+
+    public decimal? EstimatedCost { get; set; }
+
+    public decimal? ActualCost { get; set; }
+
+    public DateOnly? ResolvedDate { get; set; }
+
     public virtual DamageRecord? DamageRecord { get; set; }
 
     public virtual Expense? Expense { get; set; }
+
+    public virtual LeaseContract? Lease { get; set; }
 
     public virtual ServiceOrder? ServiceOrder { get; set; }
 

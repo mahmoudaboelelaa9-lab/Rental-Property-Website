@@ -19,11 +19,23 @@ public partial class Invoice
 
     public string Status { get; set; } = null!;
 
+    public decimal? OriginalAmount { get; set; }
+
+    public decimal AdjustmentTotal { get; set; }
+
+    public int? LastAdjustedBy { get; set; }
+
+    public DateTime? LastAdjustedAt { get; set; }
+
+    public string? AdjustmentNotes { get; set; }
+
     public virtual InspectionReport? InspectionReport { get; set; }
+
+    public virtual Admin? LastAdjustedByNavigation { get; set; }
 
     public virtual LeaseContract Lease { get; set; } = null!;
 
-    public virtual Penalty? Penalty { get; set; }
+    public virtual ICollection<Penalty> Penalties { get; set; } = new List<Penalty>();
 
     public virtual ICollection<RentPayment> RentPayments { get; set; } = new List<RentPayment>();
 }
