@@ -1,0 +1,30 @@
+import type { RouteObject } from "react-router-dom";
+import { ProtectedRoute } from "../auth/ProtectedRoute";
+import { AdminAmenitiesPage } from "../features/amenities/pages/AdminAmenitiesPage";
+import { LeaseDetailsPage } from "../features/leases/pages/LeaseDetailsPage";
+import { LeasesListPage } from "../features/leases/pages/LeasesListPage";
+import { AdminPropertiesPage } from "../features/properties/pages/AdminPropertiesPage";
+import { AdminCreateAdminPage } from "../features/users/pages/AdminCreateAdminPage";
+import { AdminUsersPage } from "../features/users/pages/AdminUsersPage";
+import { AdminViewingsPage } from "../features/viewings/pages/AdminViewingsPage";
+import { AdminLayout } from "../layouts/AdminLayout";
+
+export const adminRoutes: RouteObject[] = [
+  {
+    element: <ProtectedRoute allowedRoles={["Admin"]} />,
+    children: [
+      {
+        element: <AdminLayout />,
+        children: [
+          { path: "/admin/properties", element: <AdminPropertiesPage /> },
+          { path: "/admin/amenities", element: <AdminAmenitiesPage /> },
+          { path: "/admin/viewings", element: <AdminViewingsPage /> },
+          { path: "/admin/leases", element: <LeasesListPage /> },
+          { path: "/admin/leases/:leaseId", element: <LeaseDetailsPage /> },
+          { path: "/admin/users", element: <AdminUsersPage /> },
+          { path: "/admin/users/new", element: <AdminCreateAdminPage /> },
+        ],
+      },
+    ],
+  },
+];

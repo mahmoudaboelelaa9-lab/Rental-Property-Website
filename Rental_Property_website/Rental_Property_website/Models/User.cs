@@ -21,6 +21,14 @@ public partial class User
 
     public DateOnly? DateOfBirth { get; set; }
 
+    public string AccountStatus { get; set; } = "Active";
+
+    public bool IsBanned { get; set; }
+
+    public DateTime? BanEndAt { get; set; }
+
+    public bool IsPermanentBan { get; set; }
+
     public virtual Admin? Admin { get; set; }
 
     public virtual Landlord? Landlord { get; set; }
