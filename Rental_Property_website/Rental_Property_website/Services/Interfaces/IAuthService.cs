@@ -8,4 +8,5 @@ public interface IAuthService
     Task<AuthResponseDto> VerifyOtpAsync(VerifyOtpDto dto);
     Task<string> ResendOtpAsync(ResendOtpDto dto);
     Task<AuthResponseDto> LoginAsync(LoginDto dto);
+    void Logout(string? jti, DateTimeOffset? expiresAtUtc);
 }

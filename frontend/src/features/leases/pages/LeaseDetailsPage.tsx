@@ -313,8 +313,18 @@ export const LeaseDetailsPage: React.FC = () => {
             </button>
           )}
           {isTenant && (
-            <Link to="/tenant/invoices" className="btn btn-primary">
-              Pay Invoices
+            <>
+              <Link to="/tenant/invoices" className="btn btn-primary">
+                Pay Invoices
+              </Link>
+              <Link to={`/tenant/complaints?leaseId=${lease.leaseId}`} className="btn btn-outline">
+                File Complaint
+              </Link>
+            </>
+          )}
+          {isLandlord && (
+            <Link to={`/landlord/complaints?leaseId=${lease.leaseId}`} className="btn btn-outline">
+              File Complaint
             </Link>
           )}
           <Link to={listPath} className="btn btn-outline">

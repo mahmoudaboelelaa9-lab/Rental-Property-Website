@@ -27,4 +27,9 @@ export const authApi = {
     const { data } = await apiClient.post<{ message: string }>("/auth/resend-otp", { email });
     return data;
   },
+
+  async logout(): Promise<{ message: string }> {
+    const { data } = await apiClient.post<{ message: string }>("/auth/logout");
+    return data;
+  },
 };

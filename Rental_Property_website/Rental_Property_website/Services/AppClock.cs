@@ -25,5 +25,21 @@ public static class AppClock
 
     public static DateTime LocalNow => TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, EgyptTimeZone);
 
+    public static DateTime LocalNowSeconds => TruncateToSeconds(LocalNow);
+
     public static DateOnly LocalToday => DateOnly.FromDateTime(LocalNow);
+
+    public static DateTime ToLocalTime(DateTime value)
+    {
+        var converted = value.Kind switch
+        {
+            DateTimeKind.Utc => TimeZoneInfo.ConvertTimeFromUtc(value, EgyptTimeZone),
+            DateTimeKind.Local => TimeZoneInfo.ConvertTime(value, EgyptTimeZone),
+            _ => value
+        };
+        return TruncateToSeconds(converted);
+    }
+
+    public static DateTime TruncateToSeconds(DateTime value)
+        => new(value.Year, value.Month, value.Day, value.Hour, value.Minute, value.Second, DateTimeKind.Unspecified);
 }

@@ -1,4 +1,6 @@
-﻿using Microsoft.AspNetCore.Authorization;
+﻿using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Rental_Property_website.DTOs.Auth;
 using Rental_Property_website.Services.Interfaces;
@@ -32,4 +34,18 @@ public class AuthController : ControllerBase
     [HttpPost("login")]
     public async Task<ActionResult<AuthResponseDto>> Login([FromBody] LoginDto dto)
         => Ok(await _authService.LoginAsync(dto));
+
+    [HttpPost("logout")]
+    [Authorize]
+    public IActionResult Logout()
+    {
+        var jti = User.FindFirstValue(JwtRegisteredClaimNames.Jti);
+        var expRaw = User.FindFirstValue(JwtRegisteredClaimNames.Exp);
+        DateTimeOffset? expiresAtUtc = long.TryParse(expRaw, out var expSeconds)
+            ? DateTimeOffset.FromUnixTimeSeconds(expSeconds)
+            : null;
+
+        _authService.Logout(jti, expiresAtUtc);
+        return Ok(new { message = "Logged out successfully." });
+    }
 }

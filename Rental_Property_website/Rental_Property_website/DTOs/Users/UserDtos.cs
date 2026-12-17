@@ -49,6 +49,15 @@ public class CreateAdminDto
     public string? Phone { get; set; }
 
     public DateOnly? DateOfBirth { get; set; }
+
+    [MaxLength(20)]
+    public string Role { get; set; } = "Admin";
+}
+
+public class UpdateUserStatusDto
+{
+    [Required, MaxLength(20)]
+    public string Status { get; set; } = string.Empty;
 }
 
 public class UserReviewItemDto
@@ -93,7 +102,8 @@ public class UserListItemDto
     public bool IsBanned { get; set; }
     public DateTime? BanEndAt { get; set; }
     public bool IsPermanentBan { get; set; }
-    public int NonBanPenaltyCount { get; set; }
+    public int PriorPenaltyCount { get; set; }
+    public int NonBanPenaltyCount => PriorPenaltyCount;
     public decimal? AvgRating { get; set; }
     public int? ReviewCount { get; set; }
 }

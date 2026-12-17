@@ -13,6 +13,7 @@ export interface BanErrorPayload {
 }
 
 export const BAN_STORAGE_KEY = "sakan_ban_notice";
+export const BAN_NOTICE_EVENT = "sakan:ban-notice";
 
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
@@ -41,7 +42,16 @@ apiClient.interceptors.response.use(
         data?.code === "USER_BANNED_TEMPORARY" ||
         data?.code === "ACCOUNT_INACTIVE")
     ) {
-      sessionStorage.setItem(BAN_STORAGE_KEY, JSON.stringify(data));
+      const payload: BanErrorPayload = {
+        code: data.code,
+        message: data.message || "Your account is restricted.",
+        reason: data.reason ?? null,
+        isPermanent: data.isPermanent,
+        banEndAt: data.banEndAt ?? null,
+        status: data.status,
+      };
+      sessionStorage.setItem(BAN_STORAGE_KEY, JSON.stringify(payload));
+      window.dispatchEvent(new CustomEvent<BanErrorPayload>(BAN_NOTICE_EVENT, { detail: payload }));
       if (!window.location.pathname.includes("/login") && !window.location.pathname.includes("/banned")) {
         localStorage.removeItem("token");
         localStorage.removeItem("user");

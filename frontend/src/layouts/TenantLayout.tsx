@@ -1,20 +1,17 @@
 import React from "react";
-import { Outlet } from "react-router-dom";
-import { AppNavbar, type NavItem } from "./AppNavbar";
+import type { NavItem } from "./AppNavbar";
+import { AppShell } from "./AppShell";
 
 export const TENANT_NAV_LINKS: NavItem[] = [
-  { to: "/properties", label: "Explore Properties" },
-  { to: "/applications", label: "My Applications" },
-  { to: "/viewings", label: "My Viewings" },
-  { to: "/leases", label: "My Leases" },
-  { to: "/tenant/invoices", label: "Pay Rent & Invoices" },
+  { to: "/properties", label: "Explore Properties", icon: "home", section: "Rentals" },
+  { to: "/applications", label: "My Applications", icon: "file-text", section: "Rentals" },
+  { to: "/viewings", label: "My Viewings", icon: "calendar", section: "Rentals" },
+  { to: "/leases", label: "My Leases", icon: "clipboard", section: "Rentals" },
+  { to: "/tenant/invoices", label: "Pay Rent & Invoices", icon: "credit-card", section: "Billing" },
+  { to: "/tenant/complaints", label: "My Complaints", icon: "message-square", section: "Governance" },
+  { to: "/tenant/penalties", label: "My Penalties", icon: "gavel", section: "Governance" },
 ];
 
 export const TenantLayout: React.FC = () => (
-  <>
-    <AppNavbar links={TENANT_NAV_LINKS} />
-    <main>
-      <Outlet />
-    </main>
-  </>
+  <AppShell roleLabel="Tenant Portal" roleVariant="tenant" links={TENANT_NAV_LINKS} />
 );

@@ -1,3 +1,4 @@
+using Rental_Property_website.Security;
 using Rental_Property_website.Services;
 using Rental_Property_website.Services.BackgroundJobs;
 using Rental_Property_website.Services.Implementations;
@@ -9,6 +10,10 @@ public static class ServiceCollectionExtensions
 {
     public static IServiceCollection AddApplicationServices(this IServiceCollection services)
     {
+        // Security Singletons (JWT Revocation & Auth Cache)
+        services.AddSingleton<ITokenRevocationStore, TokenRevocationStore>();
+        services.AddSingleton<IUserAuthCache, UserAuthCache>();
+
         // Auth, Security & User Management
         services.AddScoped<ITokenService, TokenService>();
         services.AddScoped<EmailService>();
@@ -29,8 +34,14 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IPaymentService, PaymentService>();
         services.AddScoped<IAdminInvoiceService, AdminInvoiceService>();
 
+        // Governance: Complaints, Penalties & User Bans
+        services.AddScoped<IComplaintService, ComplaintService>();
+        services.AddScoped<IPenaltyService, PenaltyService>();
+        services.AddScoped<IBanService, BanService>();
+
         // Background Lifecycle Jobs
         services.AddHostedService<ViewingLifecycleBackgroundService>();
+        services.AddHostedService<BanExpiryBackgroundService>();
 
         return services;
     }

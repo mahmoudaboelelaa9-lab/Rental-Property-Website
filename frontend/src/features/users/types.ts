@@ -39,9 +39,19 @@ export interface UserListItem {
   isBanned: boolean;
   banEndAt?: string | null;
   isPermanentBan: boolean;
+  priorPenaltyCount: number;
   nonBanPenaltyCount: number;
   avgRating?: number | null;
   reviewCount?: number | null;
+}
+
+export interface AdminUsersFilter {
+  role?: string;
+  status?: string;
+  isBanned?: boolean;
+  search?: string;
+  page?: number;
+  pageSize?: number;
 }
 
 export interface UpdateProfilePayload {
@@ -65,4 +75,7 @@ export interface CreateAdminPayload {
   password: string;
   phone?: string;
   dateOfBirth?: string;
+  role?: "Admin" | "Landlord";
 }
+
+export type AdminManageableStatus = "Active" | "Suspended" | "Deactivated";

@@ -1,7 +1,7 @@
 # Rental Property Management Platform — Implementation Checklist & Progress Tracker
 
 - **Audit Date:** 2026-12-17
-- **Active Git Branch:** `feat/module5-billing-and-sps`
+- **Active Git Branch:** `feat/module6-governance-and-auth`
 - **Reference Plan:** `project_docs/PROJECT_FULL_PLAN.md`
 - **Audit Mode:** Code-verified against actual files in `Rental_Property_website/` and `frontend/src/`.
 
@@ -16,42 +16,38 @@
 
 | Area / Module | Done `[x]` | Partial `[~]` | Missing `[ ]` | Total Tracked | Status Snapshot |
 |---|---:|---:|---:|---:|---|
-| **Non-Negotiable Business Rules (Sec 1.2)** | 2 | 3 | 2 | 7 | Auth/Ban enforcement, Zero-ID GUI & Admin Invoice +/- done; Penalty/Ban write & Maintenance-to-Expenses pending |
+| **Non-Negotiable Business Rules (Sec 1.2)** | 5 | 1 | 1 | 7 | PBKDF2 + Logout revocation, Direct/Complaint Penalties, Ban-Requires-Penalty + Dual Auto-Unban, Admin Invoice +/- & Zero-ID GUI done; Maintenance-to-Expenses & Landlord Expenses UI pending |
 | **EF Core Baseline + 5 Required SP Migrations (Sec 2.3)** | 3 | 0 | 3 | 6 | `InitialBaseline`, `AddSpTenantGetInvoices` & `AddSpApplicationApprove` applied on MonsterASP.NET & wired; 3 SPs remaining |
-| **Module 0 — Foundation & Shared Infrastructure** | 9 | 2 | 7 | 18 | Clean layered API, `AppDbContext`, `PagedResult<T>`, SQL 50051–50066 error mapping, 4 layouts & modular routes done |
-| **Module 1 — Auth, Profile & Admin Users** | 10 | 4 | 3 | 17 | OTP Signup, 3-step Login, Password Change, Profile & Admin Users largely done; Logout revocation & Admin user status/Landlord creation pending |
+| **Module 0 — Foundation & Shared Infrastructure** | 12 | 1 | 5 | 18 | Clean layered API, `TokenRevocationStore`, 30s `UserAuthCache` + `BanCheckMiddleware`, `BanBannerContext`, `PagedResult<T>`, SQL 50051–50066 error mapping, 4 layouts & modular routes done |
+| **Module 1 — Auth, Profile & Admin Users** | 17 | 0 | 0 | 17 | 100% Complete — OTP Signup, 3-step Login, Logout JWT revocation, Profile/Password, paginated Admin Users directory with Prior Penalties, Admin/Landlord creation & status management |
 | **Module 2 — Properties, Amenities & Moderation** | 7 | 7 | 3 | 17 | Full Landlord/Admin Property & Amenity CRUD done; `sp_Property_Search`, districts endpoint, flagged properties queue & amenity 409 guard pending |
 | **Module 3 — Viewings & Three-Way Reviews** | 6 | 2 | 8 | 16 | Viewings + auto-lifecycle complete; entire Three-Way Reviews write/management suite missing |
 | **Module 4 — Applications, Leases & Co-Occupants** | 9 | 5 | 4 | 18 | `ApplicationService` wired to `sp_Application_Approve` (applied); Lease Termination Approval flow & Leases UI strong; occupant alignment, Tenant Directory & daily lease job pending |
 | **Module 5 — Tenant Billing, Payments & Adjustments** | 7 | 0 | 0 | 7 | 100% Complete — `sp_Tenant_GetInvoices` applied on MonsterASP.NET; 3 Services, 3 Controllers, 3 Pages & 2 Modals verified |
-| **Module 6 — Complaints, Penalties & User Bans** | 1 | 0 | 7 | 8 | Login & middleware ban enforcement done; Complaints, Penalties, Ban Issuance/Lift & `BanExpiryBackgroundService` missing |
+| **Module 6 — Complaints, Penalties & User Bans** | 8 | 0 | 0 | 8 | 100% Complete — Complaints Queue, Direct/Complaint Penalties (Tenant Invoices vs. Landlord Expenses), Strict Ban-Requires-Penalty, Lift Ban & 5-min `BanExpiryBackgroundService` |
 | **Module 7 — Maintenance, Inspections & Deposits** | 0 | 0 | 7 | 7 | Models mapped; Maintenance, Move-Out Inspections & Deposit Settlement module not yet built |
 | **Module 8 — Service Catalog, Orders & Expenses** | 0 | 0 | 7 | 7 | Models mapped; Service Catalog, Marketplace Orders & Landlord Expenses module not yet built |
 | **Module 9 — 14 GUI Reports (M1–M10, D1–D4) + 3 Pages** | 0 | 0 | 17 | 17 | **0 / 10** Managerial Reports and **0 / 4** Detailed Reports implemented |
-| **Pre-Submission & `DB_Project.pdf` Deliverables (Sec 6)** | 4 | 5 | 8 | 17 | PBKDF2, Zero-ID GUI & Admin Invoice +/- done; 2/5 SP migrations applied & live; 3 SPs & final docs pending |
-| **GRAND TOTAL** | **58** | **28** | **76** | **162** | **~36% Fully Done · ~17% Partial · ~47% Remaining** |
+| **Pre-Submission & `DB_Project.pdf` Deliverables (Sec 6)** | 8 | 3 | 6 | 17 | Auth, Admin/Landlord creation, Direct Penalties, Ban-Requires-Penalty, Dual Auto-Unban & Invoice +/- done; 2/5 SP migrations applied; final docs pending |
+| **GRAND TOTAL** | **82** | **19** | **61** | **162** | **~51% Fully Done · ~12% Partial · ~38% Remaining** |
 
 > **Implemented Code Footprint Today:**
-> - **Backend:** 17 thin Controllers, 12 Services (10 interface+impl pairs + `EmailService` + `LeaseLifecycleHelper`/`ViewingLifecycleHelper`/`AppClock`), 1 Background Job (`ViewingLifecycleBackgroundService`), 2 Middleware (`ExceptionHandlingMiddleware`, `BanCheckMiddleware`), 4 applied EF Core Migrations (`InitialBaseline`, `AddLeasePendingTerminationStatus`, `AddSpTenantGetInvoices`, `AddSpApplicationApprove`).
-> - **Frontend:** 23 standalone multi-page route components across 8 feature folders (`auth`, `users`, `properties`, `amenities`, `viewings`, `applications`, `leases`, `billing`), 4 role layouts, 5 modular route files under `src/routes/`.
+> - **Backend:** 20 thin Controllers, 15 Services (13 interface+impl pairs + `EmailService` + `LeaseLifecycleHelper`/`ViewingLifecycleHelper`/`AppClock`), 2 Security Singletons (`TokenRevocationStore`, `UserAuthCache`), 2 Background Jobs (`ViewingLifecycleBackgroundService`, `BanExpiryBackgroundService`), 2 Middleware (`ExceptionHandlingMiddleware`, `BanCheckMiddleware`), 4 applied EF Core Migrations (`InitialBaseline`, `AddLeasePendingTerminationStatus`, `AddSpTenantGetInvoices`, `AddSpApplicationApprove`).
+> - **Frontend:** 27 standalone multi-page route components across 9 feature folders (`auth`, `users`, `properties`, `amenities`, `viewings`, `applications`, `leases`, `billing`, `governance`), `BanBannerContext`, 4 role layouts, 5 modular route files under `src/routes/`.
 
 ---
 
 ## 2. Non-Negotiable Business Rules Audit (Section 1.2)
 
-- [ ] **Rule 1 — Direct & Complaint-Based Penalties (Tenant vs. Landlord):** `Penalty` model & `AppDbContext` columns (`AdminId`, nullable `ComplaintId`, computed `Source`) are mapped, but `PenaltyService`, `PenaltiesController`, and Admin Penalty UI are not implemented yet.
-- [~] **Rule 2 — Ban as a Penalty (Strict Ban-Requires-Penalty + Dual Auto-Unban):**
-  - **Done:** `Users` strictly maps the 3 ban columns (`IsBanned`, `BanEndAt`, `IsPermanentBan`) + `AccountStatus`; `Penalty` maps full ban audit metadata; `AuthService.LoginAsync` implements the exact 3-step credential → ban → status flow with on-demand auto-unban; `BanCheckMiddleware` blocks active bans and auto-unbans expired temporary bans; `LoginPage` & `BannedAccountPage` render permanent vs. `banEndAt` notices.
-  - **Gap:** `BanService` (with mandatory `Type != "Ban"` prior-penalty check & Admin-cannot-be-banned guard), `BansController`, `BanExpiryBackgroundService` (5-min scheduled job), `Admin/BansManagementPage` / `IssueBanModal`, and `BanCheckMiddleware` 30s `IMemoryCache` eviction are missing.
+- [x] **Rule 1 — Direct & Complaint-Based Penalties (Tenant vs. Landlord):** Implemented via `PenaltyService` (`POST /api/admin/penalties`) supporting both Direct (`ComplaintId == null`) and Complaint-Linked penalties, strictly routing Tenant penalties to `Invoices` (adjusting existing via `AdjustInvoiceInternalAsync(..., recordPenalty: false)` or creating `Penalty Adjustment` invoice) and Landlord `Addition` penalties to `Expenses` (`Category = "Penalty"`).
+- [x] **Rule 2 — Ban as a Penalty (Strict Ban-Requires-Penalty + Dual Auto-Unban):** Enforced end-to-end via `BanService` (mandatory `Type != "Ban"` prior-penalty check, Admin-unbannable guard, atomic `Penalty` + `Users` 3-column ban write, early `LiftBanAsync`), 3-step `AuthService.LoginAsync` (using `AppClock.LocalNow`), 30s cached `BanCheckMiddleware` with instant eviction & on-demand auto-unban, 5-minute `BanExpiryBackgroundService`, and `AdminBansPage` / `IssueBanModal` disabling 0-penalty users.
 - [x] **Rule 3 — Admin Tenant Invoice Increase / Decrease (+/-):** Fully implemented via `AdminInvoiceService.AdjustInvoiceInternalAsync` (`POST /api/admin/invoices/{id}/adjust`), updating `OriginalAmount`/`AdjustmentTotal`/`AmountToPay`/`Status`, inserting a matching `Penalty` (`Addition`/`Deduction`) audit row, and rendered in `Admin/AdjustInvoiceModal` with live preview.
 - [~] **Rule 4 — Strict Separation (Invoices = Tenant-Only, Expenses = Landlord-Only):**
-  - **Done:** Finalized EF Core models, `ApplicationService`, and full Module 5 Billing (`Invoices` strictly Tenant-only) enforce separation; zero Landlord invoice or Tenant expense code exists.
-  - **Gap:** Full enforcement across all modules completes once Module 6 (Landlord Penalty → Expense) and Module 8 (Landlord Expenses) are implemented.
+  - **Done:** Finalized EF Core models, `ApplicationService`, full Module 5 Billing (`Invoices` strictly Tenant-only), and Module 6 `PenaltyService` (Landlord `Addition` → `Expenses`, rejects `InvoiceId` for Landlords) enforce separation; zero Landlord invoice or Tenant expense code exists.
+  - **Gap:** Full coverage across all modules completes once Module 8 (Landlord Expenses UI & Service) is implemented.
 - [ ] **Rule 5 — Maintenance-to-Expenses Integration:** `MaintenanceRequest` (`LeaseId`, `EstimatedCost`, `ActualCost`, `ResolvedDate`) and `Expense` (`LandlordId`, `Category`, `PenaltyId`) are mapped in `AppDbContext`, but `MaintenanceService`, `sp_Maintenance_RecordCost`, and Landlord Maintenance/Expenses screens are missing.
-- [~] **Rule 6 — PBKDF2-Only Auth + Logout Token Revocation:**
-  - **Done:** `TokenService` uses `PasswordHasher<User>` (Identity V3 PBKDF2-HMAC-SHA512) with legacy plaintext fallback completely removed (verified live: raw DB hashes return `401`).
-  - **Gap:** `TokenService.GenerateToken` does not emit a `jti` claim, `TokenRevocationStore` does not exist, and `POST /api/auth/logout` is missing (logout currently clears `localStorage` client-side only).
-- [x] **Rule 7 — Human-Readable Operation-Oriented GUI & Zero Direct DB Access:** Verified across all 20 currently implemented pages — zero raw database IDs are rendered to users (all tables/cards/links display Names, Addresses, Districts, Dates), navigation menus are role- and operation-oriented, and all operations go through the ASP.NET Core API.
+- [x] **Rule 6 — PBKDF2-Only Auth + Logout Token Revocation:** `TokenService` enforces PBKDF2-HMAC-SHA512 strictly (zero plaintext fallback) and emits unique `jti` claims; `TokenRevocationStore` + `POST /api/auth/logout` + `BanCheckMiddleware` (`401 TOKEN_REVOKED`) revoke logged-out tokens immediately until expiration.
+- [x] **Rule 7 — Human-Readable Operation-Oriented GUI & Zero Direct DB Access:** Verified across all 27 currently implemented pages — zero raw database IDs are rendered to users (all tables/cards/modals/pickers display Names, Addresses, Districts, Dates), navigation menus are role- and operation-oriented, and all operations go through the ASP.NET Core API.
 
 ---
 
@@ -76,21 +72,21 @@
 - [x] `Program.cs` DI, JWT Bearer Auth, Swagger Bearer Auth, and CORS (`UseCors("AllowAll")` placed before `ExceptionHandlingMiddleware`).
 - [x] `Data/AppDbContext.cs` synced 100% with all 25 EER tables, finalized columns (`Users`, `Penalty`, `Invoices`, `Maintenance_Request`, `Expenses`), `CK_Lease_Contract_Status` (with `'Pending Termination'`), and 3 active rating views (`vw_Rental_Property_Ratings`, `vw_Landlord_Ratings`, `vw_Tenant_Ratings`).
 - [x] Empty EF Core `InitialBaseline` migration created and applied (`__EFMigrationsHistory` active on MonsterASP.NET).
-- [x] `Services/Implementations/TokenService.cs` — strict PBKDF2 hashing/verification (zero plaintext fallback).
-- [ ] `Security/TokenRevocationStore.cs` — server-side JWT `jti` revocation blacklist via `IMemoryCache`.
+- [x] `Services/Implementations/TokenService.cs` — strict PBKDF2 hashing/verification (zero plaintext fallback) + unique `jti` claim.
+- [x] `Security/TokenRevocationStore.cs` — server-side JWT `jti` revocation blacklist via `IMemoryCache` (Singleton) + `Security/UserAuthCache.cs` (30s auth state cache with explicit eviction).
 - [ ] `Security/AuthPolicies.cs` — named authorization policies (`AdminOnly`, `LandlordOnly`, etc.); controllers currently use inline `[Authorize(Roles = "...")]`.
 - [x] `Middleware/ExceptionHandlingMiddleware.cs` — maps `ApiException` (`400`/`401`/`403`/`404`/`409`/`429`), `DbUpdateException`, and SQL Server SP `SqlException` error numbers `50051–50066` cleanly to structured `400`/`403`/`404`/`409` JSON error payloads.
-- [~] `Middleware/BanCheckMiddleware.cs` — enforces live `Users` 3-column ban state, on-demand auto-unban of expired temp bans, and `AccountStatus`; **Gap:** queries DB on every authenticated request without 30s `IMemoryCache` caching + explicit eviction hooks.
+- [x] `Middleware/BanCheckMiddleware.cs` — checks `TokenRevocationStore` (`401 TOKEN_REVOKED`), uses 30s `IUserAuthCache` with immediate eviction hooks, enforces `AppClock.LocalNow` on-demand auto-unban of expired temp bans, and returns structured `403` codes (`USER_BANNED_PERMANENT`, `USER_BANNED_TEMPORARY`, `ACCOUNT_INACTIVE`).
 - [ ] `Validators/` (FluentValidation) — currently using DataAnnotations (`[Range]`, `[Required]`, `[MaxLength]`) + service checks; FluentValidation package not installed.
-- [~] `DTOs/Common/PagedResult.cs` — `PagedResult<T>` implemented and used on `/api/admin/invoices`; **Gap:** `ApiError`/`LookupItemDto` and pagination on older list endpoints pending.
+- [~] `DTOs/Common/PagedResult.cs` — `PagedResult<T>` implemented and used across `/api/admin/invoices`, `/api/admin/users`, `/api/admin/complaints`, `/api/admin/penalties`, `/api/admin/bans`; **Gap:** `ApiError`/`LookupItemDto` and pagination on older list endpoints pending.
 
 **Frontend:**
-- [x] `src/api/axiosClient.ts` — base URL, JWT interceptor, 401 redirect, 403 `USER_BANNED_*` / `ACCOUNT_INACTIVE` handling, error extractors.
-- [x] `src/auth/AuthContext.tsx` & `src/auth/ProtectedRoute.tsx` — role-aware guards.
+- [x] `src/api/axiosClient.ts` — base URL, JWT interceptor, 401 redirect, 403 `USER_BANNED_*` / `ACCOUNT_INACTIVE` handling + `BanBannerContext` event dispatch, error extractors.
+- [x] `src/auth/AuthContext.tsx` & `src/auth/ProtectedRoute.tsx` — role-aware guards + server-side logout invocation.
 - [x] Role Layouts (`PublicLayout`, `TenantLayout`, `LandlordLayout`, `AdminLayout`), `AppNavbar`, and modular route files (`src/routes/AppRoutes.tsx`, `publicRoutes.tsx`, `tenantRoutes.tsx`, `landlordRoutes.tsx`, `adminRoutes.tsx`).
 - [x] Shared UI utilities implemented: `StatusBadge.tsx`, `ConfirmDialog.tsx`, `PasswordInput.tsx`, `ApplyNowBanner.tsx`, `ThemeContext.tsx`, `src/utils/validation.ts`.
 - [ ] TanStack Query (`@tanstack/react-query` & `src/api/queryClient.ts`) — not installed; pages use `useState`/`useEffect`.
-- [ ] `src/auth/BanBannerContext.tsx` — currently uses `sessionStorage` (`BAN_STORAGE_KEY`) + `/banned` route instead of React context.
+- [x] `src/auth/BanBannerContext.tsx` — React Context synced with `sessionStorage` & axios interceptor powering `BannedAccountPage` (`/banned`) and `LoginPage` ban notices.
 - [ ] Shared `DataTable.tsx` (sorting, filtering, group-by, pagination, CSV export) & `src/utils/csvExport.ts`.
 - [ ] Shared `EntitySelect.tsx`, `FormModal.tsx`, `ToastProvider.tsx`, `KpiCard.tsx`, `ChartCard.tsx` (and `recharts` package not yet installed in `frontend/package.json`).
 
@@ -100,24 +96,24 @@
 
 **Backend (`AuthController`, `UsersController`, `AdminUsersController`, `AuthService`, `UserService`):**
 - [x] `POST /api/auth/register` (+ Gmail OTP `verify-otp`, `resend-otp`) — hashes password via PBKDF2 and atomically inserts `Users` + `Tenant`/`Landlord`.
-- [x] `POST /api/auth/login` — exact 3-step check: PBKDF2 password first (`401`) → Permanent/Active Temp Ban block (`403`) or atomic on-demand auto-unban of expired temp ban → `AccountStatus` check (`403`) → JWT.
-- [ ] `POST /api/auth/logout` — server-side JWT token revocation.
+- [x] `POST /api/auth/login` — exact 3-step check (`AppClock.LocalNow`): PBKDF2 password first (`401`) → Permanent/Active Temp Ban block (`403`) or atomic on-demand auto-unban + cache eviction → `AccountStatus` check (`403`) → JWT with `jti`.
+- [x] `POST /api/auth/logout` — server-side JWT `jti` token revocation via `TokenRevocationStore` until token expiry.
 - [x] `PUT /api/users/me/password` — verifies old password hash and stores new PBKDF2 hash.
 - [x] `GET /api/users/me` & `GET /api/users/{id}` — EF Core projection returning `FullName`, computed `Age`, role, `AccountStatus`, ban flags, ratings, and recent reviews.
 - [x] `PUT /api/users/me` — updates personal info with username uniqueness & DOB bounds validation.
-- [~] `GET /api/admin/users` *(plan route: `/api/users`)* — returns full directory with `AccountStatus`, ban flags, `NonBanPenaltyCount`, ratings, `?role=`, `?search=`; **Gap:** missing `?status=`, `?isBanned=`, and `?page=` pagination parameters.
-- [~] `POST /api/admin/users/admin` *(plan route: `/api/users/admin`)* — creates new `Admin` accounts with hashed password; **Gap:** no Admin endpoint/option to create a `Landlord` account (Landlords currently register via public OTP flow).
-- [ ] `PATCH /api/admin/users/{id}/status` — Admin updating non-admin `AccountStatus` (`Active` / `Suspended` / `Deactivated`) with self-deactivation guard.
-- [ ] Cache eviction hook on status change (paired with `BanCheckMiddleware` cache).
+- [x] `GET /api/admin/users` & `GET /api/users` — paginated directory supporting `?role=&status=&isBanned=&search=&page=&pageSize=`, returning `AccountStatus`, ban flags, `PriorPenaltyCount`, and ratings.
+- [x] `POST /api/admin/users`, `POST /api/admin/users/admin` & `POST /api/users/admin` — Admin creates `Admin` OR `Landlord` accounts with PBKDF2 password hashing.
+- [x] `PATCH /api/admin/users/{id}/status` — Admin updates non-admin `AccountStatus` (`Active` / `Suspended` / `Deactivated`) with self-modification, Admin-protection, and active-ban guards.
+- [x] Cache eviction hook on status/ban changes (`IUserAuthCache.Evict(userId)` integrated in `UserService`, `BanService`, `AuthService`, `BanCheckMiddleware`, `BanExpiryBackgroundService`).
 
 **Frontend (`features/auth/`, `features/users/`):**
-- [x] `LoginPage` (`/login`) — role-based redirect + explicit `USER_BANNED_PERMANENT` / `USER_BANNED_TEMPORARY` (`banEndAt` + reason) / `ACCOUNT_INACTIVE` messages.
+- [x] `LoginPage` (`/login`) — role-based redirect + explicit `USER_BANNED_PERMANENT` / `USER_BANNED_TEMPORARY` (`banEndAt` + reason) / `ACCOUNT_INACTIVE` banners synced with `BanBannerContext`.
 - [x] `RegisterPage` (`/register`) — 2-step Gmail OTP registration with Tenant/Landlord selector.
 - [x] `ChangePasswordPage` (`/profile/change-password`) — standalone route & password update form.
 - [x] `ProfilePage` (`/profile`, `/users/:id`) — personal info editor + reviews/rating panel.
-- [x] `BannedAccountPage` (`/banned`) — clear permanent/temporary ban display + reason + return to login.
-- [~] `AdminUsersPage` (`/admin/users`) — displays Full Name, Username, Email, Role, Account Status, Ban badge, Prior Penalty count; **Gap:** missing status/ban filters, inline Change Account Status action, and Ban/Lift Ban shortcut.
-- [~] `AdminCreateAdminPage` (`/admin/users/new`) — standalone Create Admin form works; **Gap:** missing role selector to also provision `Landlord` accounts from Admin UI.
+- [x] `BannedAccountPage` (`/banned`) — powered by `BanBannerContext`, displays permanent/temporary ban badge, `Ban_End_At`, reason & Sign Out button calling `/api/auth/logout`.
+- [x] `AdminUsersPage` (`/admin/users`) — search + Role/Status/Ban filters + pagination, displays Prior Penalty count, inline Change Account Status (`ConfirmDialog`), `Ban User` / `Lift Ban` shortcuts, and `+ Create Admin / Landlord` modal (`CreateUserModal`).
+- [x] `AdminCreateAdminPage` (`/admin/users/new`) — standalone form with `Platform Admin` / `Landlord` role selector.
 
 ---
 
@@ -214,14 +210,14 @@
 
 ### Module 6 — Complaints, Direct/Complaint Penalties & User Bans (Admin Governance)
 
-- [ ] `ComplaintService` & `ComplaintsController` (`POST /api/complaints`, `GET /api/complaints/mine`, `GET /api/admin/complaints`, `PATCH /api/admin/complaints/{id}/status`).
-- [ ] `Shared/FileComplaintModal`, `Shared/MyComplaintsPage`, `Admin/ComplaintsQueuePage`.
-- [ ] `PenaltyService` & `PenaltiesController` (`POST /api/admin/penalties` direct or complaint-based, Tenant Invoice vs. Landlord Expense; `GET /api/admin/penalties`; `GET /api/penalties/mine`).
-- [ ] `Shared/MyPenaltiesPage` & `Admin/PenaltiesManagementPage` (`Issue Penalty` Modal).
-- [x] Login 3-step ban check + on-demand auto-unban (`AuthService.LoginAsync`, `BanCheckMiddleware`, `LoginPage`, `BannedAccountPage`).
-- [ ] `BanService` & `BansController` (`POST /api/admin/bans` enforcing mandatory Ban-Requires-Penalty prerequisite & Admin ban block, `GET /api/admin/bans`, `PATCH /api/admin/bans/{userId}/lift`).
-- [ ] `BanExpiryBackgroundService` (scheduled 5-minute EF Core auto-unban job).
-- [ ] `Admin/BansManagementPage` & `IssueBanModal` (showing prior non-ban penalty count & disabling 0-penalty users).
+- [x] `ComplaintService` & `ComplaintsController` (`POST /api/complaints`, `GET /api/complaints/mine`, `GET /api/complaints/my-leases`, `GET /api/admin/complaints`, `PATCH /api/admin/complaints/{id}/status`).
+- [x] `FileComplaintModal`, `MyComplaintsAndPenaltiesPage` (`/tenant/complaints`, `/landlord/complaints`), `AdminComplaintsQueuePage` (`/admin/complaints` with status transitions & one-click Penalty/Ban/Adjust Invoice CTAs).
+- [x] `PenaltyService` & `PenaltiesController` (`POST /api/admin/penalties` direct or complaint-based, Tenant Invoice vs. Landlord Expense strict separation; `GET /api/admin/penalties`; `GET /api/admin/penalties/tenant-targets/{tenantId}`; `GET /api/penalties/mine`).
+- [x] `MyComplaintsAndPenaltiesPage` (`/tenant/penalties`, `/landlord/penalties`) & `AdminPenaltiesPage` (`/admin/penalties` + `IssuePenaltyModal` with Direct/Complaint toggle and strict Landlord Expense notice).
+- [x] Login 3-step ban check + on-demand auto-unban (`AuthService.LoginAsync`, `BanCheckMiddleware`, `BanBannerContext`, `LoginPage`, `BannedAccountPage`).
+- [x] `BanService` & `BansController` (`POST /api/admin/bans` enforcing mandatory Ban-Requires-Penalty prerequisite & Admin ban block, `GET /api/admin/bans`, `PATCH /api/admin/bans/{userId}/lift`).
+- [x] `BanExpiryBackgroundService` (scheduled 5-minute EF Core auto-unban job with `IUserAuthCache` eviction).
+- [x] `AdminBansPage` (`/admin/bans`) & `IssueBanModal` (showing prior non-ban penalty count & disabling 0-penalty users).
 
 ---
 
@@ -290,10 +286,10 @@ The following enhancements are already implemented and verified beyond the basel
 
 ### A. 12 Pre-Submission Verification Items
 - [x] **1. PBKDF2 Login & Raw Hash Rejection:** Verified live on Tenant, Landlord, and Admin accounts; raw DB hash returns `401`.
-- [~] **2. Admin Creates Admin & Landlord from UI:** Admin creation works (`/admin/users/new`); **Gap:** Landlord creation from Admin UI not yet added.
-- [ ] **3. Direct Penalty (No Complaint) on Tenant & Landlord:** Missing (Module 6).
-- [ ] **4. Ban User with Strict Ban-Requires-Penalty Rule:** Missing (Module 6).
-- [~] **5. Login 3-Step Ban Check + Dual Auto-Unban:** Login 3-step & on-demand `BanCheckMiddleware` auto-unban implemented; **Gap:** `BanExpiryBackgroundService` scheduled job missing.
+- [x] **2. Admin Creates Admin & Landlord from UI:** Supported via `AdminUsersPage` (`CreateUserModal`) and `/admin/users/new` (`POST /api/admin/users` & `POST /api/users/admin`).
+- [x] **3. Direct Penalty (No Complaint) on Tenant & Landlord:** Implemented (`POST /api/admin/penalties` + `IssuePenaltyModal` Direct/Complaint toggle; Tenant → `Invoices`, Landlord Addition → `Expenses`).
+- [x] **4. Ban User with Strict Ban-Requires-Penalty Rule:** Implemented (`POST /api/admin/bans`, `PATCH /api/admin/bans/{userId}/lift`, `AdminBansPage` & `IssueBanModal` blocking 0-penalty users and Admins).
+- [x] **5. Login 3-Step Ban Check + Dual Auto-Unban:** Implemented end-to-end (`AuthService.LoginAsync` + cached `BanCheckMiddleware` on-demand auto-unban + 5-min `BanExpiryBackgroundService` + `BanBannerContext`).
 - [x] **6. Admin Increase & Decrease Tenant Invoice with `Penalty` Audit:** Implemented (`POST /api/admin/invoices/{id}/adjust` + `Admin/AdjustInvoiceModal` + `Penalty` audit row).
 - [x] **7. Zero Landlord Invoices & Zero Tenant Expenses:** Enforced in finalized schema, EF Core models, and all implemented code (must remain enforced when building Modules 6 & 8).
 - [ ] **8. Maintenance → Landlord Expenses via `sp_Maintenance_RecordCost`:** Missing (Module 7).

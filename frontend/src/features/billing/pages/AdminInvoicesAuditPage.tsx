@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { extractErrorMessage } from "../../../api/axiosClient";
 import { ConfirmDialog } from "../../../components/ConfirmDialog";
 import { StatusBadge } from "../../../components/StatusBadge";
@@ -14,12 +14,13 @@ import {
 } from "../types";
 
 export const AdminInvoicesAuditPage: React.FC = () => {
+  const [searchParams] = useSearchParams();
   const [items, setItems] = useState<AdminInvoiceItem[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [page, setPage] = useState(1);
 
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(() => searchParams.get("search") ?? "");
   const [district, setDistrict] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [typeFilter, setTypeFilter] = useState("");
