@@ -31,6 +31,7 @@ public class DetailedReportService : IDetailedReportService
         DistrictInvoicesReportQuery query,
         CancellationToken ct)
     {
+        var todayUtc = DateOnly.FromDateTime(DateTime.UtcNow);
         var invQuery = _context.Invoices.AsNoTracking().AsQueryable();
 
         if (!string.IsNullOrWhiteSpace(query.District))
@@ -42,7 +43,15 @@ public class DetailedReportService : IDetailedReportService
         if (!string.IsNullOrWhiteSpace(query.Status))
         {
             var st = TenantInvoiceService.NormalizeStatus(query.Status);
-            invQuery = invQuery.Where(i => i.Status == st);
+            invQuery = st switch
+            {
+                "Overdue" => invQuery.Where(i =>
+                    i.Status == "Overdue" ||
+                    ((i.Status == "Unpaid" || i.Status == "Partially Paid") && i.DueDate < todayUtc)),
+                "Unpaid" => invQuery.Where(i => i.Status == "Unpaid" && i.DueDate >= todayUtc),
+                "Partially Paid" => invQuery.Where(i => i.Status == "Partially Paid" && i.DueDate >= todayUtc),
+                _ => invQuery.Where(i => i.Status == st)
+            };
         }
 
         if (!string.IsNullOrWhiteSpace(query.Type))
@@ -62,6 +71,7 @@ public class DetailedReportService : IDetailedReportService
             {
                 District = i.Lease.Application.Property.District,
                 i.Status,
+                i.DueDate,
                 i.Type,
                 OriginalAmount = i.OriginalAmount ?? i.AmountToPay,
                 i.AdjustmentTotal,
@@ -72,24 +82,45 @@ public class DetailedReportService : IDetailedReportService
             })
             .ToListAsync(ct);
 
-        var grouped = raw
-            .GroupBy(x => new { x.District, x.Status, x.Type })
-            .Select(g =>
+        var normalized = raw.Select(x =>
+        {
+            var effectiveStatus =
+                (x.Status == "Unpaid" || x.Status == "Partially Paid") &&
+                x.DueDate < todayUtc &&
+                x.AmountToPay > x.PaidAmount
+                    ? "Overdue"
+                    : x.Status;
+
+            var balanceDue = effectiveStatus == "Cancelled"
+                ? 0m
+                : Math.Max(0m, x.AmountToPay - x.PaidAmount);
+
+            return new
             {
-                var billed = g.Sum(x => x.AmountToPay);
-                var paid = g.Sum(x => x.PaidAmount);
-                return new D1DistrictInvoiceRowDto
-                {
-                    District = g.Key.District,
-                    Status = g.Key.Status,
-                    Type = g.Key.Type,
-                    InvoiceCount = g.Count(),
-                    OriginalTotal = decimal.Round(g.Sum(x => x.OriginalAmount), 2),
-                    NetAdjustments = decimal.Round(g.Sum(x => x.AdjustmentTotal), 2),
-                    BilledTotal = decimal.Round(billed, 2),
-                    PaidTotal = decimal.Round(paid, 2),
-                    BalanceDue = decimal.Round(billed - paid, 2)
-                };
+                x.District,
+                Status = effectiveStatus,
+                x.Type,
+                x.OriginalAmount,
+                x.AdjustmentTotal,
+                x.AmountToPay,
+                x.PaidAmount,
+                BalanceDue = balanceDue
+            };
+        });
+
+        var grouped = normalized
+            .GroupBy(x => new { x.District, x.Status, x.Type })
+            .Select(g => new D1DistrictInvoiceRowDto
+            {
+                District = g.Key.District,
+                Status = g.Key.Status,
+                Type = g.Key.Type,
+                InvoiceCount = g.Count(),
+                OriginalTotal = decimal.Round(g.Sum(x => x.OriginalAmount), 2),
+                NetAdjustments = decimal.Round(g.Sum(x => x.AdjustmentTotal), 2),
+                BilledTotal = decimal.Round(g.Sum(x => x.AmountToPay), 2),
+                PaidTotal = decimal.Round(g.Sum(x => x.PaidAmount), 2),
+                BalanceDue = decimal.Round(g.Sum(x => x.BalanceDue), 2)
             });
 
         var asc = IsAsc(query.SortDir);
@@ -219,39 +250,57 @@ public class DetailedReportService : IDetailedReportService
                 throw new ForbiddenException("Access denied. You can only view statements for your own properties.");
         }
 
-        // Top-level portfolio KPI summary via sp_Landlord_GetFinancialSummary (with resilient EF fallback)
+        // Top-level KPI summary: uses sp_Landlord_GetFinancialSummary for portfolio view,
+        // or property-scoped EF aggregation when filtered to a single property.
         D2PortfolioSummaryDto portfolioSummary;
-        try
+        if (query.PropertyId.HasValue)
         {
-            var rows = await _context.Database
-                .SqlQueryRaw<LandlordFinancialSummaryRowDto>(
-                    "EXEC [dbo].[sp_Landlord_GetFinancialSummary] @Landlord_ID, @From_Date, @To_Date",
-                    new SqlParameter("@Landlord_ID", SqlDbType.Int) { Value = landlordId },
-                    new SqlParameter("@From_Date", SqlDbType.Date)
-                    {
-                        Value = query.From.HasValue ? query.From.Value.ToDateTime(TimeOnly.MinValue) : DBNull.Value
-                    },
-                    new SqlParameter("@To_Date", SqlDbType.Date)
-                    {
-                        Value = query.To.HasValue ? query.To.Value.ToDateTime(TimeOnly.MinValue) : DBNull.Value
-                    })
-                .ToListAsync(ct);
-
-            var sp = rows.FirstOrDefault() ?? new LandlordFinancialSummaryRowDto();
-            portfolioSummary = new D2PortfolioSummaryDto
-            {
-                TotalRentCollected = sp.TotalRentCollected,
-                TotalOverdueBalance = sp.TotalOverdueBalance,
-                TotalExpenses = sp.TotalExpenses,
-                NetIncome = sp.NetIncome
-            };
+            portfolioSummary = await ComputePortfolioSummaryFallbackAsync(
+                landlordId,
+                query.PropertyId.Value,
+                query.From,
+                query.To,
+                ct);
         }
-        catch (SqlException ex) when (ex.Number == 2812)
+        else
         {
-            _logger.LogWarning(
-                "Stored procedure dbo.sp_Landlord_GetFinancialSummary not found (SQL {SqlNumber}); computing D2 portfolio summary via EF Core.",
-                ex.Number);
-            portfolioSummary = await ComputePortfolioSummaryFallbackAsync(landlordId, query.From, query.To, ct);
+            try
+            {
+                var rows = await _context.Database
+                    .SqlQueryRaw<LandlordFinancialSummaryRowDto>(
+                        "EXEC [dbo].[sp_Landlord_GetFinancialSummary] @Landlord_ID, @From_Date, @To_Date",
+                        new SqlParameter("@Landlord_ID", SqlDbType.Int) { Value = landlordId },
+                        new SqlParameter("@From_Date", SqlDbType.Date)
+                        {
+                            Value = query.From.HasValue ? query.From.Value.ToDateTime(TimeOnly.MinValue) : DBNull.Value
+                        },
+                        new SqlParameter("@To_Date", SqlDbType.Date)
+                        {
+                            Value = query.To.HasValue ? query.To.Value.ToDateTime(TimeOnly.MinValue) : DBNull.Value
+                        })
+                    .ToListAsync(ct);
+
+                var sp = rows.FirstOrDefault() ?? new LandlordFinancialSummaryRowDto();
+                portfolioSummary = new D2PortfolioSummaryDto
+                {
+                    TotalRentCollected = sp.TotalRentCollected,
+                    TotalOverdueBalance = sp.TotalOverdueBalance,
+                    TotalExpenses = sp.TotalExpenses,
+                    NetIncome = sp.NetIncome
+                };
+            }
+            catch (SqlException ex) when (ex.Number == 2812)
+            {
+                _logger.LogWarning(
+                    "Stored procedure dbo.sp_Landlord_GetFinancialSummary not found (SQL {SqlNumber}); computing D2 portfolio summary via EF Core.",
+                    ex.Number);
+                portfolioSummary = await ComputePortfolioSummaryFallbackAsync(
+                    landlordId,
+                    null,
+                    query.From,
+                    query.To,
+                    ct);
+            }
         }
 
         // Completed Rent Payments scoped strictly to landlordId
@@ -408,6 +457,7 @@ public class DetailedReportService : IDetailedReportService
 
     private async Task<D2PortfolioSummaryDto> ComputePortfolioSummaryFallbackAsync(
         int landlordId,
+        int? propertyId,
         DateOnly? from,
         DateOnly? to,
         CancellationToken ct)
@@ -415,11 +465,20 @@ public class DetailedReportService : IDetailedReportService
         var payQuery = _context.RentPayments
             .AsNoTracking()
             .Where(p => p.Status == "Completed" && p.Invoice.Lease.Application.Property.LandlordId == landlordId);
+        if (propertyId.HasValue)
+            payQuery = payQuery.Where(p => p.Invoice.Lease.Application.PropertyId == propertyId.Value);
         if (from.HasValue) payQuery = payQuery.Where(p => p.PaymentDate >= from.Value);
         if (to.HasValue) payQuery = payQuery.Where(p => p.PaymentDate <= to.Value);
         var rentCollected = await payQuery.SumAsync(p => (decimal?)p.AmountPaid, ct) ?? 0m;
 
         var expQuery = _context.Expenses.AsNoTracking().Where(e => e.LandlordId == landlordId);
+        if (propertyId.HasValue)
+        {
+            var pid = propertyId.Value;
+            expQuery = expQuery.Where(e =>
+                (e.MaintenanceReq != null && e.MaintenanceReq.Lease != null && e.MaintenanceReq.Lease.Application.PropertyId == pid) ||
+                (e.Order != null && e.Order.MaintenanceReq != null && e.Order.MaintenanceReq.Lease != null && e.Order.MaintenanceReq.Lease.Application.PropertyId == pid));
+        }
         if (from.HasValue) expQuery = expQuery.Where(e => e.ExpenseDate >= from.Value);
         if (to.HasValue) expQuery = expQuery.Where(e => e.ExpenseDate <= to.Value);
         var totalExp = await expQuery.SumAsync(e => (decimal?)e.Amount, ct) ?? 0m;
@@ -430,6 +489,8 @@ public class DetailedReportService : IDetailedReportService
             .Where(i =>
                 i.Lease.Application.Property.LandlordId == landlordId &&
                 (i.Status == "Overdue" || ((i.Status == "Unpaid" || i.Status == "Partially Paid") && i.DueDate < todayUtc)));
+        if (propertyId.HasValue)
+            overdueQuery = overdueQuery.Where(i => i.Lease.Application.PropertyId == propertyId.Value);
         if (from.HasValue) overdueQuery = overdueQuery.Where(i => i.DueDate >= from.Value);
         if (to.HasValue) overdueQuery = overdueQuery.Where(i => i.DueDate <= to.Value);
 
@@ -740,7 +801,7 @@ public class DetailedReportService : IDetailedReportService
         CancellationToken ct)
     {
         DateTime? fromDt = query.From.HasValue ? query.From.Value.ToDateTime(TimeOnly.MinValue) : null;
-        DateTime? toDt = query.To.HasValue ? query.To.Value.ToDateTime(TimeOnly.MaxValue) : null;
+        DateTime? toExclusive = query.To.HasValue ? query.To.Value.AddDays(1).ToDateTime(TimeOnly.MinValue) : null;
 
         var penQuery = _context.Penalties.AsNoTracking().AsQueryable();
 
@@ -770,8 +831,8 @@ public class DetailedReportService : IDetailedReportService
         if (fromDt.HasValue)
             penQuery = penQuery.Where(p => p.IssuedAt >= fromDt.Value);
 
-        if (toDt.HasValue)
-            penQuery = penQuery.Where(p => p.IssuedAt <= toDt.Value);
+        if (toExclusive.HasValue)
+            penQuery = penQuery.Where(p => p.IssuedAt < toExclusive.Value);
 
         var tokens = SearchQueryHelper.Tokenize(query.Search);
         foreach (var rawToken in tokens)
@@ -816,6 +877,8 @@ public class DetailedReportService : IDetailedReportService
             })
             .ToListAsync(ct);
 
+        var nowUtc = DateTime.UtcNow;
+
         var rows = raw.Select(p =>
         {
             string banSummary = "—";
@@ -826,7 +889,13 @@ public class DetailedReportService : IDetailedReportService
                     : $"{p.BanStartAt:yyyy-MM-dd HH:mm} → {(p.BanEndAt.HasValue ? p.BanEndAt.Value.ToString("yyyy-MM-dd HH:mm") : "Open")}";
             }
 
-            var status = p.PenaltyType == "Ban" ? (p.BanStatus ?? "Active") : "Applied";
+            var effectiveBanStatus = p.BanStatus ?? "Active";
+            if (effectiveBanStatus == "Active" && !p.IsPermanentBan && p.BanEndAt.HasValue && p.BanEndAt.Value <= nowUtc)
+            {
+                effectiveBanStatus = "Expired";
+            }
+
+            var status = p.PenaltyType == "Ban" ? effectiveBanStatus : "Applied";
 
             return new D4GovernanceLedgerRowDto
             {

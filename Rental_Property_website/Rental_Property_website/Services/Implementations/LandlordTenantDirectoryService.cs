@@ -192,18 +192,6 @@ public class LandlordTenantDirectoryService : ILandlordTenantDirectoryService
                 MonthlyRent = l.Application.MonthlyRent,
                 SecurityDeposit = l.SecurityDeposit,
                 Status = l.Status,
-                TotalBilled = l.Invoices
-                    .Where(i => i.Status != "Cancelled")
-                    .Sum(i => (decimal?)i.AmountToPay) ?? 0m,
-                TotalPaid = l.Invoices
-                    .SelectMany(i => i.RentPayments)
-                    .Where(p => p.Status == "Completed")
-                    .Sum(p => (decimal?)p.AmountPaid) ?? 0m,
-                OverdueBalance = l.Invoices
-                    .Where(i => i.Status == "Overdue")
-                    .Sum(i => (decimal?)(i.AmountToPay - (i.RentPayments
-                        .Where(p => p.Status == "Completed")
-                        .Sum(p => (decimal?)p.AmountPaid) ?? 0m))) ?? 0m,
                 Occupants = l.LeaseOccupants
                     .OrderBy(o => o.OccupantNo)
                     .Select(o => new LeaseOccupantDto
@@ -222,10 +210,41 @@ public class LandlordTenantDirectoryService : ILandlordTenantDirectoryService
         if (leaseRows.Count == 0)
             throw new ForbiddenException("Access denied. You can only view details for tenants who have leased one of your properties.");
 
+        var leaseIds = leaseRows.Select(l => l.LeaseId).ToList();
+
+        var invoiceRows = await _context.Invoices
+            .AsNoTracking()
+            .Where(i => leaseIds.Contains(i.LeaseId))
+            .Select(i => new
+            {
+                i.LeaseId,
+                i.Status,
+                i.AmountToPay,
+                PaidAmount = i.RentPayments
+                    .Where(p => p.Status == "Completed")
+                    .Sum(p => (decimal?)p.AmountPaid) ?? 0m
+            })
+            .ToListAsync(ct);
+
+        var invoicesByLease = invoiceRows
+            .GroupBy(i => i.LeaseId)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
         foreach (var lease in leaseRows)
         {
-            if (lease.OverdueBalance < 0m)
-                lease.OverdueBalance = 0m;
+            if (invoicesByLease.TryGetValue(lease.LeaseId, out var leaseInvoices))
+            {
+                lease.TotalBilled = leaseInvoices
+                    .Where(i => i.Status != "Cancelled")
+                    .Sum(i => i.AmountToPay);
+
+                lease.TotalPaid = leaseInvoices
+                    .Sum(i => i.PaidAmount);
+
+                lease.OverdueBalance = leaseInvoices
+                    .Where(i => i.Status == "Overdue")
+                    .Sum(i => Math.Max(0m, i.AmountToPay - i.PaidAmount));
+            }
 
             foreach (var occ in lease.Occupants)
                 occ.Age = LeaseService.ComputeAge(occ.DateOfBirth);

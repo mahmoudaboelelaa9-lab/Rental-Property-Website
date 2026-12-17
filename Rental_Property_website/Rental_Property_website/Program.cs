@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -25,7 +24,7 @@ builder.Services.Configure<CorsOptions>(builder.Configuration.GetSection(CorsOpt
 
 var configuredJwtKey = builder.Configuration[$"{JwtOptions.SectionName}:Key"];
 string effectiveJwtKey;
-var usingEphemeralDevKey = false;
+var usingDefaultDevKey = false;
 
 if (!string.IsNullOrWhiteSpace(configuredJwtKey))
 {
@@ -37,9 +36,9 @@ if (!string.IsNullOrWhiteSpace(configuredJwtKey))
 }
 else if (builder.Environment.IsDevelopment())
 {
-    // Ephemeral dev-only signing key so no secret is ever hardcoded in source or appsettings.json.
-    effectiveJwtKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(48));
-    usingEphemeralDevKey = true;
+    // Deterministic dev-only fallback so sessions survive backend restarts across all teammate machines.
+    effectiveJwtKey = "Sakan-Local-Development-Only-Jwt-Signing-Key-Do-Not-Use-In-Production-2026!";
+    usingDefaultDevKey = true;
 }
 else
 {
@@ -75,9 +74,9 @@ if (allowedOrigins.Length == 0)
 }
 
 builder.Services.AddControllers(options =>
-    {
-        options.Filters.Add<FluentValidationActionFilter>();
-    })
+{
+    options.Filters.Add<FluentValidationActionFilter>();
+})
     .ConfigureApiBehaviorOptions(options =>
     {
         options.InvalidModelStateResponseFactory = context =>
@@ -116,7 +115,6 @@ if (!string.IsNullOrWhiteSpace(rawConnectionString))
 {
     var csb = new SqlConnectionStringBuilder(rawConnectionString)
     {
-        Pooling = false,
         ConnectTimeout = 30,
         ConnectRetryCount = 3,
         ConnectRetryInterval = 5
@@ -275,11 +273,11 @@ builder.Services.AddSwaggerGen(c =>
 
 var app = builder.Build();
 
-if (usingEphemeralDevKey)
+if (usingDefaultDevKey)
 {
-    app.Logger.LogWarning(
-        "Jwt:Key is not set in configuration; generated a temporary Development signing key. " +
-        "Set a persistent key via: dotnet user-secrets set \"Jwt:Key\" \"<32+-char-secret>\"");
+    app.Logger.LogInformation(
+        "Jwt:Key is not set in configuration; using the default Development signing key. " +
+        "Configure Jwt:Key via User Secrets or environment variables before deploying outside Development.");
 }
 
 app.UseCors("FrontendCors");

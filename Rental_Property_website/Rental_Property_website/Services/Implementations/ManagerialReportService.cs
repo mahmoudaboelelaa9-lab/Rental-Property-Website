@@ -36,7 +36,7 @@ public class ManagerialReportService : IManagerialReportService
             throw new BadRequestException("Start date ('from') cannot be after end date ('to').");
     }
 
-    // M1: Platform Overview
+    // M1: Platform Overview (Current Snapshot)
     public async Task<M1PlatformOverviewReportDto> GetPlatformOverviewAsync(CancellationToken ct = default)
     {
         await LeaseLifecycleHelper.SyncExpiredLeasesAsync(_context, ct);
@@ -140,6 +140,7 @@ public class ManagerialReportService : IManagerialReportService
             {
                 i.InvoiceId,
                 i.IssueDate,
+                i.DueDate,
                 i.AmountToPay,
                 i.Status,
                 PaidAmount = i.RentPayments
@@ -148,6 +149,7 @@ public class ManagerialReportService : IManagerialReportService
             })
             .ToListAsync(ct);
 
+        var todayUtc = DateOnly.FromDateTime(DateTime.UtcNow);
         var count = payments.Count;
         var totalCollected = count > 0 ? decimal.Round(payments.Sum(p => p.AmountPaid), 2) : 0m;
         var avgPay = count > 0 ? decimal.Round(payments.Average(p => p.AmountPaid), 2) : 0m;
@@ -158,7 +160,13 @@ public class ManagerialReportService : IManagerialReportService
         var billedPaid = decimal.Round(invoices.Sum(i => i.PaidAmount), 2);
         var collectionRate = totalBilled > 0m ? decimal.Round((billedPaid / totalBilled) * 100m, 1) : 0m;
 
-        var overdueInvoices = invoices.Where(i => i.Status == "Overdue").ToList();
+        var overdueInvoices = invoices
+            .Where(i =>
+                i.AmountToPay > i.PaidAmount &&
+                (i.Status == "Overdue" ||
+                 ((i.Status == "Unpaid" || i.Status == "Partially Paid") && i.DueDate < todayUtc)))
+            .ToList();
+
         var overdueBalance = decimal.Round(
             overdueInvoices.Sum(i => Math.Max(0m, i.AmountToPay - i.PaidAmount)),
             2);
@@ -212,7 +220,7 @@ public class ManagerialReportService : IManagerialReportService
         };
     }
 
-    // M3: District Pricing Benchmark
+    // M3: District Pricing Benchmark (Current Snapshot)
     public async Task<M3DistrictPricingReportDto> GetDistrictPricingAsync(CancellationToken ct = default)
     {
         var props = await _context.RentalProperties
@@ -253,7 +261,7 @@ public class ManagerialReportService : IManagerialReportService
         };
     }
 
-    // M4: District Occupancy & Inventory
+    // M4: District Occupancy & Inventory (Current Snapshot)
     public async Task<M4DistrictOccupancyReportDto> GetDistrictOccupancyAsync(CancellationToken ct = default)
     {
         await LeaseLifecycleHelper.SyncExpiredLeasesAsync(_context, ct);
@@ -304,7 +312,7 @@ public class ManagerialReportService : IManagerialReportService
         };
     }
 
-    // M5: Platform Three-Way Ratings Benchmark
+    // M5: Platform Three-Way Ratings Benchmark (Current Snapshot)
     public async Task<M5RatingsBenchmarkReportDto> GetRatingsBenchmarkAsync(CancellationToken ct = default)
     {
         var propRatings = await _context.VwRentalPropertyRatings
@@ -445,18 +453,19 @@ public class ManagerialReportService : IManagerialReportService
             .GroupBy(r => r.District)
             .Select(g =>
             {
-                var districtActuals = g.Where(x => x.ActualCost.HasValue).Select(x => x.ActualCost!.Value).ToList();
-                var districtTotalCost = districtActuals.Count > 0
-                    ? districtActuals.Sum()
-                    : g.Sum(x => expenseByReq.GetValueOrDefault(x.ReqId));
+                var effectiveCosts = g
+                    .Select(x => x.ActualCost ?? (expenseByReq.TryGetValue(x.ReqId, out var exp) ? exp : (decimal?)null))
+                    .Where(c => c.HasValue)
+                    .Select(c => c!.Value)
+                    .ToList();
 
                 return new DistrictMaintenanceKpiItemDto
                 {
                     District = g.Key,
                     RequestCount = g.Count(),
                     ResolvedCount = g.Count(x => x.Status == "Resolved" || x.Status == "Closed"),
-                    TotalCost = decimal.Round(districtTotalCost, 2),
-                    AvgCost = districtActuals.Count > 0 ? decimal.Round(districtActuals.Average(), 2) : 0m
+                    TotalCost = decimal.Round(effectiveCosts.Sum(), 2),
+                    AvgCost = effectiveCosts.Count > 0 ? decimal.Round(effectiveCosts.Average(), 2) : 0m
                 };
             })
             .OrderByDescending(d => d.RequestCount)
@@ -562,13 +571,13 @@ public class ManagerialReportService : IManagerialReportService
         ValidateRange(query);
 
         DateTime? fromDt = query.From.HasValue ? query.From.Value.ToDateTime(TimeOnly.MinValue) : null;
-        DateTime? toDt = query.To.HasValue ? query.To.Value.ToDateTime(TimeOnly.MaxValue) : null;
+        DateTime? toExclusive = query.To.HasValue ? query.To.Value.AddDays(1).ToDateTime(TimeOnly.MinValue) : null;
 
         var complaintQuery = _context.Complaints.AsNoTracking().AsQueryable();
         if (fromDt.HasValue)
             complaintQuery = complaintQuery.Where(c => c.CreatedAt >= fromDt.Value);
-        if (toDt.HasValue)
-            complaintQuery = complaintQuery.Where(c => c.CreatedAt <= toDt.Value);
+        if (toExclusive.HasValue)
+            complaintQuery = complaintQuery.Where(c => c.CreatedAt < toExclusive.Value);
 
         var complaints = await complaintQuery
             .Select(c => new
@@ -583,8 +592,8 @@ public class ManagerialReportService : IManagerialReportService
         var penaltyQuery = _context.Penalties.AsNoTracking().AsQueryable();
         if (fromDt.HasValue)
             penaltyQuery = penaltyQuery.Where(p => p.IssuedAt >= fromDt.Value);
-        if (toDt.HasValue)
-            penaltyQuery = penaltyQuery.Where(p => p.IssuedAt <= toDt.Value);
+        if (toExclusive.HasValue)
+            penaltyQuery = penaltyQuery.Where(p => p.IssuedAt < toExclusive.Value);
 
         var penalties = await penaltyQuery
             .Select(p => new
@@ -593,9 +602,12 @@ public class ManagerialReportService : IManagerialReportService
                 p.Amount,
                 p.ComplaintId,
                 p.IsPermanentBan,
+                p.BanEndAt,
                 p.BanStatus
             })
             .ToListAsync(ct);
+
+        var nowUtc = DateTime.UtcNow;
 
         var resolutionHours = complaints
             .Where(c => c.ResolvedAt.HasValue)
@@ -606,6 +618,9 @@ public class ManagerialReportService : IManagerialReportService
         var directPenalties = financialPenalties.Where(p => p.ComplaintId == null).ToList();
         var complaintPenalties = financialPenalties.Where(p => p.ComplaintId != null).ToList();
         var bans = penalties.Where(p => p.Type == "Ban").ToList();
+        var activeBans = bans
+            .Where(b => b.BanStatus == "Active" && (b.IsPermanentBan || !b.BanEndAt.HasValue || b.BanEndAt.Value > nowUtc))
+            .ToList();
 
         var totalComplaints = complaints.Count;
         var openC = complaints.Count(c => c.Status == "Open");
@@ -643,9 +658,9 @@ public class ManagerialReportService : IManagerialReportService
             ComplaintPenaltiesCount = complaintPenalties.Count,
             ComplaintPenaltiesAmount = decimal.Round(complaintPenalties.Sum(p => p.Amount), 2),
             TotalBansIssued = bans.Count,
-            ActiveBansCount = bans.Count(b => b.BanStatus == "Active"),
-            PermanentBansCount = bans.Count(b => b.BanStatus == "Active" && b.IsPermanentBan),
-            TemporaryActiveBansCount = bans.Count(b => b.BanStatus == "Active" && !b.IsPermanentBan),
+            ActiveBansCount = activeBans.Count,
+            PermanentBansCount = activeBans.Count(b => b.IsPermanentBan),
+            TemporaryActiveBansCount = activeBans.Count(b => !b.IsPermanentBan),
             ComplaintsByStatus = ToShareList(
                 [("Open", openC), ("In Progress", progC), ("Resolved", resC), ("Dismissed", disC)],
                 totalComplaints),
@@ -819,7 +834,7 @@ public class ManagerialReportService : IManagerialReportService
         var deposits = leases.Select(l => l.SecurityDeposit).ToList();
         var activeLeases = leases.Count(l => l.Status == "Active" || l.Status == "Pending Termination");
 
-        var funnelBase = totalViewings > 0 ? totalViewings : (totalApps > 0 ? totalApps : Math.Max(1, leases.Count));
+        var funnelBase = Math.Max(1, Math.Max(totalViewings, Math.Max(totalApps, leases.Count)));
         var funnel = new List<FunnelStageItemDto>
         {
             new() { Stage = "Viewings Scheduled", Count = totalViewings, ConversionPercent = Pct(totalViewings, funnelBase) },
@@ -871,53 +886,53 @@ public class ManagerialReportService : IManagerialReportService
         {
             case "m1":
             case "platform-overview":
-            {
-                var r = await GetPlatformOverviewAsync(ct);
-                var rows = r.UsersByRole.Select(x => ("Users by Role", x.Label, x.Count, x.SharePercent))
-                    .Concat(r.PropertiesByStatus.Select(x => ("Properties by Status", x.Label, x.Count, x.SharePercent)))
-                    .Concat(r.LeasesByStatus.Select(x => ("Leases by Status", x.Label, x.Count, x.SharePercent)))
-                    .ToList();
-                var bytes = CsvExportHelper.BuildCsvBytes(rows, [
-                    ("Category", x => x.Item1),
+                {
+                    var r = await GetPlatformOverviewAsync(ct);
+                    var rows = r.UsersByRole.Select(x => ("Users by Role", x.Label, x.Count, x.SharePercent))
+                        .Concat(r.PropertiesByStatus.Select(x => ("Properties by Status", x.Label, x.Count, x.SharePercent)))
+                        .Concat(r.LeasesByStatus.Select(x => ("Leases by Status", x.Label, x.Count, x.SharePercent)))
+                        .ToList();
+                    var bytes = CsvExportHelper.BuildCsvBytes(rows, [
+                        ("Category", x => x.Item1),
                     ("Label", x => x.Label),
                     ("Count", x => x.Count),
                     ("Share %", x => x.SharePercent)
-                ]);
-                return (bytes, CsvExportHelper.BuildSafeFileName("m1-platform-overview"));
-            }
+                    ]);
+                    return (bytes, CsvExportHelper.BuildSafeFileName("m1-platform-overview"));
+                }
             case "m2":
             case "revenue-collection":
-            {
-                var r = await GetRevenueCollectionAsync(query, ct);
-                var bytes = CsvExportHelper.BuildCsvBytes(r.ByPaymentMethod, [
-                    ("Payment Method", x => x.Method),
+                {
+                    var r = await GetRevenueCollectionAsync(query, ct);
+                    var bytes = CsvExportHelper.BuildCsvBytes(r.ByPaymentMethod, [
+                        ("Payment Method", x => x.Method),
                     ("Payments Count", x => x.Count),
                     ("Total Collected (EGP)", x => x.TotalAmount),
                     ("Average Payment (EGP)", x => x.AverageAmount)
-                ]);
-                return (bytes, CsvExportHelper.BuildSafeFileName("m2-revenue-collection"));
-            }
+                    ]);
+                    return (bytes, CsvExportHelper.BuildSafeFileName("m2-revenue-collection"));
+                }
             case "m3":
             case "district-pricing":
-            {
-                var r = await GetDistrictPricingAsync(ct);
-                var bytes = CsvExportHelper.BuildCsvBytes(r.Districts, [
-                    ("District", x => x.District),
+                {
+                    var r = await GetDistrictPricingAsync(ct);
+                    var bytes = CsvExportHelper.BuildCsvBytes(r.Districts, [
+                        ("District", x => x.District),
                     ("Properties Count", x => x.PropertyCount),
                     ("Min Rent (EGP)", x => x.MinRent),
                     ("Max Rent (EGP)", x => x.MaxRent),
                     ("Avg Rent (EGP)", x => x.AvgRent),
                     ("Avg Size (m2)", x => x.AvgSize),
                     ("Avg Price Per m2 (EGP)", x => x.AvgPricePerSqm)
-                ]);
-                return (bytes, CsvExportHelper.BuildSafeFileName("m3-district-pricing"));
-            }
+                    ]);
+                    return (bytes, CsvExportHelper.BuildSafeFileName("m3-district-pricing"));
+                }
             case "m4":
             case "district-occupancy":
-            {
-                var r = await GetDistrictOccupancyAsync(ct);
-                var bytes = CsvExportHelper.BuildCsvBytes(r.Districts, [
-                    ("District", x => x.District),
+                {
+                    var r = await GetDistrictOccupancyAsync(ct);
+                    var bytes = CsvExportHelper.BuildCsvBytes(r.Districts, [
+                        ("District", x => x.District),
                     ("Total Properties", x => x.TotalProperties),
                     ("Rented", x => x.RentedCount),
                     ("Available", x => x.AvailableCount),
@@ -925,96 +940,96 @@ public class ManagerialReportService : IManagerialReportService
                     ("Pending Approval", x => x.PendingApprovalCount),
                     ("Inactive", x => x.InactiveCount),
                     ("Occupancy Rate %", x => x.OccupancyRatePercent)
-                ]);
-                return (bytes, CsvExportHelper.BuildSafeFileName("m4-district-occupancy"));
-            }
+                    ]);
+                    return (bytes, CsvExportHelper.BuildSafeFileName("m4-district-occupancy"));
+                }
             case "m5":
             case "ratings-benchmark":
-            {
-                var r = await GetRatingsBenchmarkAsync(ct);
-                var rows = r.TopProperties.Select(x => ("Top Properties", x.Name, x.Subtitle ?? "", x.AvgRating, x.ReviewCount))
-                    .Concat(r.BottomProperties.Select(x => ("Bottom Properties", x.Name, x.Subtitle ?? "", x.AvgRating, x.ReviewCount)))
-                    .Concat(r.TopLandlords.Select(x => ("Top Landlords", x.Name, x.Subtitle ?? "", x.AvgRating, x.ReviewCount)))
-                    .Concat(r.BottomLandlords.Select(x => ("Bottom Landlords", x.Name, x.Subtitle ?? "", x.AvgRating, x.ReviewCount)))
-                    .Concat(r.TopTenants.Select(x => ("Top Tenants", x.Name, x.Subtitle ?? "", x.AvgRating, x.ReviewCount)))
-                    .Concat(r.BottomTenants.Select(x => ("Bottom Tenants", x.Name, x.Subtitle ?? "", x.AvgRating, x.ReviewCount)))
-                    .ToList();
-                var bytes = CsvExportHelper.BuildCsvBytes(rows, [
-                    ("Benchmark Group", x => x.Item1),
+                {
+                    var r = await GetRatingsBenchmarkAsync(ct);
+                    var rows = r.TopProperties.Select(x => ("Top Properties", x.Name, x.Subtitle ?? "", x.AvgRating, x.ReviewCount))
+                        .Concat(r.BottomProperties.Select(x => ("Bottom Properties", x.Name, x.Subtitle ?? "", x.AvgRating, x.ReviewCount)))
+                        .Concat(r.TopLandlords.Select(x => ("Top Landlords", x.Name, x.Subtitle ?? "", x.AvgRating, x.ReviewCount)))
+                        .Concat(r.BottomLandlords.Select(x => ("Bottom Landlords", x.Name, x.Subtitle ?? "", x.AvgRating, x.ReviewCount)))
+                        .Concat(r.TopTenants.Select(x => ("Top Tenants", x.Name, x.Subtitle ?? "", x.AvgRating, x.ReviewCount)))
+                        .Concat(r.BottomTenants.Select(x => ("Bottom Tenants", x.Name, x.Subtitle ?? "", x.AvgRating, x.ReviewCount)))
+                        .ToList();
+                    var bytes = CsvExportHelper.BuildCsvBytes(rows, [
+                        ("Benchmark Group", x => x.Item1),
                     ("Entity Name", x => x.Name),
                     ("Detail", x => x.Item3),
                     ("Average Rating", x => x.AvgRating),
                     ("Review Count", x => x.ReviewCount)
-                ]);
-                return (bytes, CsvExportHelper.BuildSafeFileName("m5-ratings-benchmark"));
-            }
+                    ]);
+                    return (bytes, CsvExportHelper.BuildSafeFileName("m5-ratings-benchmark"));
+                }
             case "m6":
             case "maintenance-kpis":
-            {
-                var r = await GetMaintenanceKpisAsync(query, ct);
-                var bytes = CsvExportHelper.BuildCsvBytes(r.ByDistrict, [
-                    ("District", x => x.District),
+                {
+                    var r = await GetMaintenanceKpisAsync(query, ct);
+                    var bytes = CsvExportHelper.BuildCsvBytes(r.ByDistrict, [
+                        ("District", x => x.District),
                     ("Total Requests", x => x.RequestCount),
                     ("Resolved/Closed", x => x.ResolvedCount),
                     ("Total Cost (EGP)", x => x.TotalCost),
                     ("Avg Actual Cost (EGP)", x => x.AvgCost)
-                ]);
-                return (bytes, CsvExportHelper.BuildSafeFileName("m6-maintenance-kpis"));
-            }
+                    ]);
+                    return (bytes, CsvExportHelper.BuildSafeFileName("m6-maintenance-kpis"));
+                }
             case "m7":
             case "marketplace-kpis":
-            {
-                var r = await GetMarketplaceKpisAsync(query, ct);
-                var bytes = CsvExportHelper.BuildCsvBytes(r.Categories, [
-                    ("Service Category", x => x.Category),
+                {
+                    var r = await GetMarketplaceKpisAsync(query, ct);
+                    var bytes = CsvExportHelper.BuildCsvBytes(r.Categories, [
+                        ("Service Category", x => x.Category),
                     ("Order Line Items", x => x.LineItemsCount),
                     ("Total Quantity", x => x.TotalQuantity),
                     ("Total Spend (EGP)", x => x.TotalSpend),
                     ("Avg Unit Price (EGP)", x => x.AvgUnitPrice),
                     ("Spend Share %", x => x.SharePercent)
-                ]);
-                return (bytes, CsvExportHelper.BuildSafeFileName("m7-marketplace-kpis"));
-            }
+                    ]);
+                    return (bytes, CsvExportHelper.BuildSafeFileName("m7-marketplace-kpis"));
+                }
             case "m8":
             case "governance-kpis":
-            {
-                var r = await GetGovernanceKpisAsync(query, ct);
-                var rows = r.ComplaintsByStatus.Select(x => ("Complaints by Status", x.Label, x.Count, x.SharePercent))
-                    .Concat(r.ComplaintsByRole.Select(x => ("Complaints by Filed Role", x.Label, x.Count, x.SharePercent)))
-                    .Concat(r.PenaltiesBySource.Select(x => ("Financial Penalties by Source", x.Label, x.Count, x.SharePercent)))
-                    .ToList();
-                var bytes = CsvExportHelper.BuildCsvBytes(rows, [
-                    ("Dimension", x => x.Item1),
+                {
+                    var r = await GetGovernanceKpisAsync(query, ct);
+                    var rows = r.ComplaintsByStatus.Select(x => ("Complaints by Status", x.Label, x.Count, x.SharePercent))
+                        .Concat(r.ComplaintsByRole.Select(x => ("Complaints by Filed Role", x.Label, x.Count, x.SharePercent)))
+                        .Concat(r.PenaltiesBySource.Select(x => ("Financial Penalties by Source", x.Label, x.Count, x.SharePercent)))
+                        .ToList();
+                    var bytes = CsvExportHelper.BuildCsvBytes(rows, [
+                        ("Dimension", x => x.Item1),
                     ("Label", x => x.Label),
                     ("Count", x => x.Count),
                     ("Share %", x => x.SharePercent)
-                ]);
-                return (bytes, CsvExportHelper.BuildSafeFileName("m8-governance-kpis"));
-            }
+                    ]);
+                    return (bytes, CsvExportHelper.BuildSafeFileName("m8-governance-kpis"));
+                }
             case "m9":
             case "landlord-net-benchmark":
-            {
-                var r = await GetLandlordNetBenchmarkAsync(query, ct);
-                var bytes = CsvExportHelper.BuildCsvBytes(r.Landlords, [
-                    ("Landlord Name", x => x.LandlordName),
+                {
+                    var r = await GetLandlordNetBenchmarkAsync(query, ct);
+                    var bytes = CsvExportHelper.BuildCsvBytes(r.Landlords, [
+                        ("Landlord Name", x => x.LandlordName),
                     ("Properties Count", x => x.PropertyCount),
                     ("Rent Collected (EGP)", x => x.RentCollected),
                     ("Total Expenses (EGP)", x => x.TotalExpenses),
                     ("Net Income (EGP)", x => x.NetIncome)
-                ]);
-                return (bytes, CsvExportHelper.BuildSafeFileName("m9-landlord-net-benchmark"));
-            }
+                    ]);
+                    return (bytes, CsvExportHelper.BuildSafeFileName("m9-landlord-net-benchmark"));
+                }
             case "m10":
             case "leasing-funnel":
-            {
-                var r = await GetLeasingFunnelAsync(query, ct);
-                var bytes = CsvExportHelper.BuildCsvBytes(r.FunnelStages, [
-                    ("Funnel Stage", x => x.Stage),
+                {
+                    var r = await GetLeasingFunnelAsync(query, ct);
+                    var bytes = CsvExportHelper.BuildCsvBytes(r.FunnelStages, [
+                        ("Funnel Stage", x => x.Stage),
                     ("Count", x => x.Count),
                     ("Conversion %", x => x.ConversionPercent)
-                ]);
-                return (bytes, CsvExportHelper.BuildSafeFileName("m10-leasing-funnel"));
-            }
+                    ]);
+                    return (bytes, CsvExportHelper.BuildSafeFileName("m10-leasing-funnel"));
+                }
             default:
                 throw new NotFoundException($"Unknown managerial report key '{reportKey}'.");
         }

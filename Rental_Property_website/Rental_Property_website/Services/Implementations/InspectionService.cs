@@ -15,6 +15,13 @@ public class InspectionService : IInspectionService
     private readonly AppDbContext _context;
     private readonly ILogger<InspectionService> _logger;
 
+    private static readonly string[] EligibleLeaseStatuses =
+    [
+        "Expired",
+        "Terminated",
+        "Pending Termination"
+    ];
+
     public InspectionService(AppDbContext context, ILogger<InspectionService> logger)
     {
         _context = context;
@@ -28,11 +35,14 @@ public class InspectionService : IInspectionService
         if (!await _context.Landlords.AsNoTracking().AnyAsync(l => l.UserId == landlordId, ct))
             throw new ForbiddenException("Access denied. Only landlords can manage move-out inspections.");
 
+        await LeaseLifecycleHelper.SyncExpiredLeasesAsync(_context, ct);
+
         return await _context.LeaseContracts
             .AsNoTracking()
             .Where(l =>
                 l.Application.Property.LandlordId == landlordId &&
-                l.InspectionReport == null)
+                l.InspectionReport == null &&
+                EligibleLeaseStatuses.Contains(l.Status))
             .OrderByDescending(l => l.EndDate)
             .ThenByDescending(l => l.LeaseId)
             .Take(100)
@@ -147,12 +157,15 @@ public class InspectionService : IInspectionService
         if (!await _context.Landlords.AsNoTracking().AnyAsync(l => l.UserId == landlordId, ct))
             throw new ForbiddenException("Access denied. Only landlords can create inspection reports.");
 
+        await LeaseLifecycleHelper.SyncExpiredLeasesAsync(_context, ct);
+
         var lease = await _context.LeaseContracts
             .AsNoTracking()
             .Where(l => l.LeaseId == dto.LeaseId)
             .Select(l => new
             {
                 l.LeaseId,
+                l.Status,
                 OwnerLandlordId = l.Application.Property.LandlordId,
                 HasReport = l.InspectionReport != null
             })
@@ -163,6 +176,10 @@ public class InspectionService : IInspectionService
 
         if (lease.OwnerLandlordId != landlordId)
             throw new ForbiddenException("Access denied. You can only create inspection reports for your own properties.");
+
+        if (!EligibleLeaseStatuses.Contains(lease.Status, StringComparer.OrdinalIgnoreCase))
+            throw new BadRequestException(
+                "Move-out inspection reports can only be created for Expired, Terminated, or Pending Termination leases.");
 
         if (lease.HasReport)
             throw new ConflictException("A move-out inspection report already exists for this lease.");
