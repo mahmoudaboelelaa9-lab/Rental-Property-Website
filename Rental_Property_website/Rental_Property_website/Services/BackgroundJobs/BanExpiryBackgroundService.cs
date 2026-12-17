@@ -31,7 +31,7 @@ public sealed class BanExpiryBackgroundService : BackgroundService
     {
         try
         {
-            using var scope = _scopeFactory.CreateScope();
+            await using var scope = _scopeFactory.CreateAsyncScope();
             var banService = scope.ServiceProvider.GetRequiredService<IBanService>();
             var expiredCount = await banService.SyncExpiredBansAsync(ct);
             if (expiredCount > 0)

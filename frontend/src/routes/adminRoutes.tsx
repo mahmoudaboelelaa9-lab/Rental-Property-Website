@@ -7,6 +7,7 @@ import { AdminComplaintsQueuePage } from "../features/governance/pages/AdminComp
 import { AdminPenaltiesPage } from "../features/governance/pages/AdminPenaltiesPage";
 import { LeaseDetailsPage } from "../features/leases/pages/LeaseDetailsPage";
 import { LeasesListPage } from "../features/leases/pages/LeasesListPage";
+import { AdminServiceCatalogPage } from "../features/marketplace/pages/AdminServiceCatalogPage";
 import { AdminPropertiesPage } from "../features/properties/pages/AdminPropertiesPage";
 import { AdminCreateAdminPage } from "../features/users/pages/AdminCreateAdminPage";
 import { AdminUsersPage } from "../features/users/pages/AdminUsersPage";
@@ -22,6 +23,7 @@ export const adminRoutes: RouteObject[] = [
         children: [
           { path: "/admin/properties", element: <AdminPropertiesPage /> },
           { path: "/admin/amenities", element: <AdminAmenitiesPage /> },
+          { path: "/admin/catalog", element: <AdminServiceCatalogPage /> },
           { path: "/admin/viewings", element: <AdminViewingsPage /> },
           { path: "/admin/leases", element: <LeasesListPage /> },
           { path: "/admin/leases/:leaseId", element: <LeaseDetailsPage /> },

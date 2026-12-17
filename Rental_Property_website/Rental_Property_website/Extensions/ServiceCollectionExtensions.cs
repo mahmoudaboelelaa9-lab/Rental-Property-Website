@@ -39,6 +39,11 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IPenaltyService, PenaltyService>();
         services.AddScoped<IBanService, BanService>();
 
+        // Module 8: Service Catalog, Service Orders & Landlord Expenses
+        services.AddScoped<IServiceCatalogService, ServiceCatalogService>();
+        services.AddScoped<IServiceOrderService, ServiceOrderService>();
+        services.AddScoped<ILandlordExpenseService, LandlordExpenseService>();
+
         // Background Lifecycle Jobs
         services.AddHostedService<ViewingLifecycleBackgroundService>();
         services.AddHostedService<BanExpiryBackgroundService>();

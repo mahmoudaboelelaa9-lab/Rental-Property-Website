@@ -31,7 +31,7 @@ public sealed class ViewingLifecycleBackgroundService : BackgroundService
     {
         try
         {
-            using var scope = _scopeFactory.CreateScope();
+            await using var scope = _scopeFactory.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var updated = await ViewingLifecycleHelper.SyncElapsedViewingsAsync(db, ct);
             if (updated > 0)

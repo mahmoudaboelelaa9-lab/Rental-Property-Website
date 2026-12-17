@@ -142,7 +142,7 @@ public partial class AppDbContext : DbContext
 
         modelBuilder.Entity<Expense>(entity =>
         {
-            entity.ToTable("Expenses");
+            entity.ToTable("Expenses", tb => tb.HasTrigger("TR_Expenses_ValidateOwnership"));
 
             entity.HasIndex(e => e.MaintenanceReqId, "UQ_Expenses_MaintReq")
                 .IsUnique()
@@ -221,7 +221,7 @@ public partial class AppDbContext : DbContext
 
         modelBuilder.Entity<Invoice>(entity =>
         {
-            entity.ToTable("Invoices");
+            entity.ToTable("Invoices", tb => tb.HasTrigger("TR_Invoices_Validate"));
 
             entity.Property(e => e.InvoiceId).HasColumnName("Invoice_ID");
             entity.Property(e => e.AdjustmentNotes)
@@ -334,7 +334,7 @@ public partial class AppDbContext : DbContext
         modelBuilder.Entity<LeaseOccupant>(entity =>
         {
             entity.HasKey(e => new { e.LeaseId, e.OccupantNo });
-            entity.ToTable("Lease_Occupant");
+            entity.ToTable("Lease_Occupant", tb => tb.HasTrigger("TR_Lease_Occupant_Validate"));
 
             entity.Property(e => e.LeaseId).HasColumnName("Lease_ID");
             entity.Property(e => e.OccupantNo).HasColumnName("Occupant_No");
@@ -355,7 +355,7 @@ public partial class AppDbContext : DbContext
         modelBuilder.Entity<MaintenanceRequest>(entity =>
         {
             entity.HasKey(e => e.ReqId);
-            entity.ToTable("Maintenance_Request");
+            entity.ToTable("Maintenance_Request", tb => tb.HasTrigger("TR_Maintenance_Request_Validate"));
 
             entity.HasIndex(e => new { e.ReportId, e.ItemNo }, "UQ_Maintenance_Request_Damage")
                 .IsUnique()
@@ -403,7 +403,7 @@ public partial class AppDbContext : DbContext
         modelBuilder.Entity<OrderItem>(entity =>
         {
             entity.HasKey(e => new { e.OrderId, e.PackageId });
-            entity.ToTable("Order_Item");
+            entity.ToTable("Order_Item", tb => tb.HasTrigger("TR_Order_Item_Validate"));
 
             entity.Property(e => e.OrderId).HasColumnName("Order_ID");
             entity.Property(e => e.PackageId).HasColumnName("Package_ID");
@@ -423,7 +423,7 @@ public partial class AppDbContext : DbContext
 
         modelBuilder.Entity<Penalty>(entity =>
         {
-            entity.ToTable("Penalty");
+            entity.ToTable("Penalty", tb => tb.HasTrigger("TR_Penalty_Validate"));
 
             entity.HasIndex(e => e.InvoiceId, "IX_Penalty_Invoice")
                 .HasFilter("([Invoice_ID] IS NOT NULL)");
@@ -551,7 +551,7 @@ public partial class AppDbContext : DbContext
         modelBuilder.Entity<RentPayment>(entity =>
         {
             entity.HasKey(e => e.PaymentId);
-            entity.ToTable("Rent_Payment");
+            entity.ToTable("Rent_Payment", tb => tb.HasTrigger("TR_Rent_Payment_Validate"));
 
             entity.HasIndex(e => e.TransactionRef, "UQ_Rent_Payment_TxRef")
                 .IsUnique()
@@ -662,7 +662,7 @@ public partial class AppDbContext : DbContext
         modelBuilder.Entity<ServiceOrder>(entity =>
         {
             entity.HasKey(e => e.OrderId);
-            entity.ToTable("Service_Order");
+            entity.ToTable("Service_Order", tb => tb.HasTrigger("TR_Service_Order_Validate"));
 
             entity.HasIndex(e => e.MaintenanceReqId, "UQ_Service_Order_MaintReq")
                 .IsUnique()

@@ -57,7 +57,6 @@ export interface AdminUsersFilter {
 export interface UpdateProfilePayload {
   fName: string;
   lName: string;
-  userName: string;
   phone?: string | null;
   dateOfBirth?: string | null;
 }

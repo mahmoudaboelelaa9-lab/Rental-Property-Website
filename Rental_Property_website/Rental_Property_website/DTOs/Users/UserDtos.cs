@@ -10,9 +10,6 @@ public class UpdateProfileDto
     [Required, MaxLength(50)]
     public string LName { get; set; } = string.Empty;
 
-    [Required, MinLength(3), MaxLength(50)]
-    public string UserName { get; set; } = string.Empty;
-
     [MaxLength(20)]
     public string? Phone { get; set; }
 

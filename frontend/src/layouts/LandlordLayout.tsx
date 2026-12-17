@@ -9,6 +9,10 @@ export const LANDLORD_NAV_LINKS: NavItem[] = [
   { to: "/landlord/leases", label: "My Leases", icon: "clipboard", section: "Portfolio" },
   { to: "/landlord/payments", label: "Rent Payments", icon: "credit-card", section: "Finance" },
   { to: "/landlord/overdue", label: "Overdue Balances", icon: "alert-circle", section: "Finance" },
+  { to: "/landlord/expenses", label: "Property Expenses", icon: "wallet", section: "Finance" },
+  { to: "/landlord/finance", label: "Financial Summary", icon: "pie-chart", section: "Finance" },
+  { to: "/landlord/marketplace", label: "Service Marketplace", icon: "shopping-bag", section: "Services" },
+  { to: "/landlord/orders", label: "My Service Orders", icon: "package", section: "Services" },
   { to: "/landlord/complaints", label: "My Complaints", icon: "message-square", section: "Governance" },
   { to: "/landlord/penalties", label: "My Penalties", icon: "gavel", section: "Governance" },
 ];

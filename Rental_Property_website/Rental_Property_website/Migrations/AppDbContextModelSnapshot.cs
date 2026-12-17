@@ -216,7 +216,12 @@ namespace Rental_Property_website.Migrations
                         .IsUnique()
                         .HasFilter("([Penalty_ID] IS NOT NULL)");
 
-                    b.ToTable("Expenses", (string)null);
+                    b.ToTable("Expenses", (string)null, t =>
+                        {
+                            t.HasTrigger("TR_Expenses_ValidateOwnership");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("Rental_Property_website.Models.InspectionReport", b =>
@@ -327,7 +332,12 @@ namespace Rental_Property_website.Migrations
 
                     b.HasIndex("LeaseId");
 
-                    b.ToTable("Invoices", (string)null);
+                    b.ToTable("Invoices", (string)null, t =>
+                        {
+                            t.HasTrigger("TR_Invoices_Validate");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("Rental_Property_website.Models.Landlord", b =>
@@ -454,7 +464,12 @@ namespace Rental_Property_website.Migrations
 
                     b.HasKey("LeaseId", "OccupantNo");
 
-                    b.ToTable("Lease_Occupant", (string)null);
+                    b.ToTable("Lease_Occupant", (string)null, t =>
+                        {
+                            t.HasTrigger("TR_Lease_Occupant_Validate");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("Rental_Property_website.Models.MaintenanceRequest", b =>
@@ -527,7 +542,12 @@ namespace Rental_Property_website.Migrations
                         .IsUnique()
                         .HasFilter("([Report_ID] IS NOT NULL AND [Item_No] IS NOT NULL)");
 
-                    b.ToTable("Maintenance_Request", (string)null);
+                    b.ToTable("Maintenance_Request", (string)null, t =>
+                        {
+                            t.HasTrigger("TR_Maintenance_Request_Validate");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("Rental_Property_website.Models.OrderItem", b =>
@@ -552,7 +572,12 @@ namespace Rental_Property_website.Migrations
 
                     b.HasIndex("PackageId");
 
-                    b.ToTable("Order_Item", (string)null);
+                    b.ToTable("Order_Item", (string)null, t =>
+                        {
+                            t.HasTrigger("TR_Order_Item_Validate");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("Rental_Property_website.Models.Penalty", b =>
@@ -657,7 +682,12 @@ namespace Rental_Property_website.Migrations
                     b.HasIndex(new[] { "TenantId" }, "IX_Penalty_Tenant")
                         .HasFilter("([Tenant_ID] IS NOT NULL)");
 
-                    b.ToTable("Penalty", (string)null);
+                    b.ToTable("Penalty", (string)null, t =>
+                        {
+                            t.HasTrigger("TR_Penalty_Validate");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("Rental_Property_website.Models.PropertyReview", b =>
@@ -777,7 +807,12 @@ namespace Rental_Property_website.Migrations
                         .IsUnique()
                         .HasFilter("([Transaction_Ref] IS NOT NULL)");
 
-                    b.ToTable("Rent_Payment", (string)null);
+                    b.ToTable("Rent_Payment", (string)null, t =>
+                        {
+                            t.HasTrigger("TR_Rent_Payment_Validate");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("Rental_Property_website.Models.RentalApplication", b =>
@@ -934,7 +969,12 @@ namespace Rental_Property_website.Migrations
                         .IsUnique()
                         .HasFilter("([Maintenance_Req_ID] IS NOT NULL)");
 
-                    b.ToTable("Service_Order", (string)null);
+                    b.ToTable("Service_Order", (string)null, t =>
+                        {
+                            t.HasTrigger("TR_Service_Order_Validate");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("Rental_Property_website.Models.ServicePackage", b =>

@@ -1,0 +1,332 @@
+using System.Data;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Rental_Property_website.Data;
+using Rental_Property_website.DTOs.Expenses;
+using Rental_Property_website.Exceptions;
+using Rental_Property_website.Models;
+using Rental_Property_website.Services.Interfaces;
+
+namespace Rental_Property_website.Services.Implementations;
+
+public class LandlordExpenseService : ILandlordExpenseService
+{
+    private readonly AppDbContext _context;
+
+    private static readonly Dictionary<string, string> ValidCategories = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Maintenance"] = "Maintenance",
+        ["Service Order"] = "Service Order",
+        ["Penalty"] = "Penalty",
+        ["Other"] = "Other"
+    };
+
+    public LandlordExpenseService(AppDbContext context)
+    {
+        _context = context;
+    }
+
+    public async Task<List<LandlordExpenseDto>> GetMyExpensesAsync(
+        int landlordId,
+        string? category = null,
+        DateOnly? from = null,
+        DateOnly? to = null)
+    {
+        await EnsureLandlordAsync(landlordId);
+        ValidateDateRange(from, to);
+
+        var query = _context.Expenses
+            .AsNoTracking()
+            .Where(e => e.LandlordId == landlordId);
+
+        if (!string.IsNullOrWhiteSpace(category))
+        {
+            if (!ValidCategories.TryGetValue(category.Trim(), out var normalizedCategory))
+                throw new BadRequestException("Invalid expense category. Allowed: Maintenance, Service Order, Penalty, Other.");
+
+            query = query.Where(e => e.Category == normalizedCategory);
+        }
+
+        if (from.HasValue)
+            query = query.Where(e => e.ExpenseDate >= from.Value);
+
+        if (to.HasValue)
+            query = query.Where(e => e.ExpenseDate <= to.Value);
+
+        return await ProjectExpenses(query)
+            .OrderByDescending(e => e.ExpenseDate)
+            .ThenByDescending(e => e.ExpenseId)
+            .ToListAsync();
+    }
+
+    public async Task<LandlordExpenseDto> CreateManualExpenseAsync(int landlordId, CreateLandlordExpenseDto dto)
+    {
+        await EnsureLandlordAsync(landlordId);
+
+        var (amount, expenseDate, description) = ValidateManualExpenseInput(dto.Amount, dto.ExpenseDate, dto.Description);
+
+        var expense = new Expense
+        {
+            LandlordId = landlordId,
+            Category = "Other",
+            OrderId = null,
+            MaintenanceReqId = null,
+            PenaltyId = null,
+            ExpenseDate = expenseDate,
+            Amount = amount,
+            Description = description
+        };
+
+        _context.Expenses.Add(expense);
+        await _context.SaveChangesAsync();
+
+        return await LoadExpenseByIdAsync(expense.ExpenseId);
+    }
+
+    public async Task<LandlordExpenseDto> UpdateManualExpenseAsync(int landlordId, int expenseId, UpdateLandlordExpenseDto dto)
+    {
+        await EnsureLandlordAsync(landlordId);
+
+        var expense = await _context.Expenses.FirstOrDefaultAsync(e => e.ExpenseId == expenseId);
+        if (expense == null)
+            throw new NotFoundException("Expense record not found.");
+
+        if (expense.LandlordId != landlordId)
+            throw new ForbiddenException("Access denied. You can only manage your own property expenses.");
+
+        if (!IsManualExpense(expense))
+            throw new BadRequestException($"System-generated '{expense.Category}' expenses are read-only and cannot be edited.");
+
+        var (amount, expenseDate, description) = ValidateManualExpenseInput(dto.Amount, dto.ExpenseDate, dto.Description);
+
+        expense.Amount = amount;
+        expense.ExpenseDate = expenseDate;
+        expense.Description = description;
+
+        await _context.SaveChangesAsync();
+        return await LoadExpenseByIdAsync(expense.ExpenseId);
+    }
+
+    public async Task DeleteManualExpenseAsync(int landlordId, int expenseId)
+    {
+        await EnsureLandlordAsync(landlordId);
+
+        var expense = await _context.Expenses.FirstOrDefaultAsync(e => e.ExpenseId == expenseId);
+        if (expense == null)
+            throw new NotFoundException("Expense record not found.");
+
+        if (expense.LandlordId != landlordId)
+            throw new ForbiddenException("Access denied. You can only delete your own property expenses.");
+
+        if (!IsManualExpense(expense))
+            throw new BadRequestException($"System-generated '{expense.Category}' expenses are read-only and cannot be deleted.");
+
+        _context.Expenses.Remove(expense);
+        await _context.SaveChangesAsync();
+    }
+
+    public async Task ValidateExpenseOwnershipAsync(
+        int landlordId,
+        int? orderId,
+        int? maintenanceReqId,
+        int? penaltyId)
+    {
+        await EnsureLandlordAsync(landlordId);
+
+        if (orderId.HasValue)
+        {
+            var orderLandlordId = await _context.ServiceOrders
+                .AsNoTracking()
+                .Where(o => o.OrderId == orderId.Value)
+                .Select(o => (int?)o.LandlordId)
+                .FirstOrDefaultAsync();
+
+            if (!orderLandlordId.HasValue)
+                throw new NotFoundException("Referenced service order was not found.");
+
+            if (orderLandlordId.Value != landlordId)
+                throw new ForbiddenException("Referenced service order does not belong to this landlord.");
+        }
+
+        if (maintenanceReqId.HasValue)
+        {
+            var maintLandlordId = await _context.MaintenanceRequests
+                .AsNoTracking()
+                .Where(m => m.ReqId == maintenanceReqId.Value)
+                .Select(m => m.Lease != null ? (int?)m.Lease.Application.Property.LandlordId : null)
+                .FirstOrDefaultAsync();
+
+            if (!maintLandlordId.HasValue)
+                throw new NotFoundException("Referenced maintenance request or lease was not found.");
+
+            if (maintLandlordId.Value != landlordId)
+                throw new ForbiddenException("Referenced maintenance request does not belong to this landlord.");
+        }
+
+        if (penaltyId.HasValue)
+        {
+            var penaltyLandlordId = await _context.Penalties
+                .AsNoTracking()
+                .Where(p => p.PenaltyId == penaltyId.Value)
+                .Select(p => p.LandlordId)
+                .FirstOrDefaultAsync();
+
+            if (!penaltyLandlordId.HasValue)
+                throw new ForbiddenException("Referenced penalty does not belong to a landlord.");
+
+            if (penaltyLandlordId.Value != landlordId)
+                throw new ForbiddenException("Referenced penalty does not belong to this landlord.");
+        }
+    }
+
+    public async Task<LandlordFinancialSummaryDto> GetFinancialSummaryAsync(
+        int landlordId,
+        DateOnly? from = null,
+        DateOnly? to = null)
+    {
+        await EnsureLandlordAsync(landlordId);
+        ValidateDateRange(from, to);
+
+        var landlordParam = new SqlParameter("@Landlord_ID", SqlDbType.Int) { Value = landlordId };
+        var fromParam = new SqlParameter("@From_Date", SqlDbType.Date)
+        {
+            Value = from.HasValue ? from.Value.ToDateTime(TimeOnly.MinValue) : DBNull.Value
+        };
+        var toParam = new SqlParameter("@To_Date", SqlDbType.Date)
+        {
+            Value = to.HasValue ? to.Value.ToDateTime(TimeOnly.MinValue) : DBNull.Value
+        };
+
+        var rows = await _context.Database
+            .SqlQueryRaw<LandlordFinancialSummaryRowDto>(
+                "EXEC [dbo].[sp_Landlord_GetFinancialSummary] @Landlord_ID, @From_Date, @To_Date",
+                landlordParam,
+                fromParam,
+                toParam)
+            .ToListAsync();
+
+        var spSummary = rows.FirstOrDefault() ?? new LandlordFinancialSummaryRowDto();
+
+        var expenseQuery = _context.Expenses
+            .AsNoTracking()
+            .Where(e => e.LandlordId == landlordId);
+
+        if (from.HasValue)
+            expenseQuery = expenseQuery.Where(e => e.ExpenseDate >= from.Value);
+
+        if (to.HasValue)
+            expenseQuery = expenseQuery.Where(e => e.ExpenseDate <= to.Value);
+
+        var rawBreakdown = await expenseQuery
+            .GroupBy(e => e.Category)
+            .Select(g => new
+            {
+                Category = g.Key,
+                Count = g.Count(),
+                TotalAmount = g.Sum(x => x.Amount),
+                AverageAmount = g.Average(x => x.Amount),
+                MinAmount = g.Min(x => x.Amount),
+                MaxAmount = g.Max(x => x.Amount)
+            })
+            .OrderByDescending(x => x.TotalAmount)
+            .ToListAsync();
+
+        var totalExpenseSum = rawBreakdown.Sum(x => x.TotalAmount);
+        var breakdown = rawBreakdown.Select(x => new ExpenseCategoryBreakdownDto
+        {
+            Category = x.Category,
+            Count = x.Count,
+            TotalAmount = decimal.Round(x.TotalAmount, 2),
+            AverageAmount = decimal.Round(x.AverageAmount, 2),
+            MinAmount = decimal.Round(x.MinAmount, 2),
+            MaxAmount = decimal.Round(x.MaxAmount, 2),
+            SharePercent = totalExpenseSum > 0m
+                ? decimal.Round((x.TotalAmount / totalExpenseSum) * 100m, 1)
+                : 0m
+        }).ToList();
+
+        return new LandlordFinancialSummaryDto
+        {
+            FromDate = from,
+            ToDate = to,
+            TotalRentCollected = spSummary.TotalRentCollected,
+            TotalOverdueBalance = spSummary.TotalOverdueBalance,
+            TotalExpenses = spSummary.TotalExpenses,
+            NetIncome = spSummary.NetIncome,
+            ExpenseCount = rawBreakdown.Sum(x => x.Count),
+            CategoryBreakdown = breakdown
+        };
+    }
+
+    private async Task EnsureLandlordAsync(int landlordId)
+    {
+        if (!await _context.Landlords.AnyAsync(l => l.UserId == landlordId))
+            throw new ForbiddenException("Access denied. Expenses and financial summaries are strictly for Landlords only.");
+    }
+
+    private static void ValidateDateRange(DateOnly? from, DateOnly? to)
+    {
+        if (from.HasValue && to.HasValue && from.Value > to.Value)
+            throw new BadRequestException("Start date ('from') cannot be after end date ('to').");
+    }
+
+    private static bool IsManualExpense(Expense expense) =>
+        expense.Category.Equals("Other", StringComparison.OrdinalIgnoreCase) &&
+        !expense.OrderId.HasValue &&
+        !expense.MaintenanceReqId.HasValue &&
+        !expense.PenaltyId.HasValue;
+
+    private static (decimal Amount, DateOnly ExpenseDate, string Description) ValidateManualExpenseInput(
+        decimal amount,
+        DateOnly? rawDate,
+        string rawDescription)
+    {
+        if (amount < 0.01m || amount > 1000000m)
+            throw new BadRequestException("Expense amount must be between 0.01 and 1,000,000 EGP.");
+
+        var description = rawDescription?.Trim() ?? string.Empty;
+        if (description.Length < 3 || description.Length > 500)
+            throw new BadRequestException("Expense description must be between 3 and 500 characters.");
+
+        var today = AppClock.LocalToday;
+        var expenseDate = rawDate ?? today;
+        if (expenseDate < new DateOnly(2000, 1, 1) || expenseDate > today.AddDays(1))
+            throw new BadRequestException($"Expense date must be between 2000-01-01 and {today.AddDays(1):yyyy-MM-dd}.");
+
+        return (amount, expenseDate, description);
+    }
+
+    private async Task<LandlordExpenseDto> LoadExpenseByIdAsync(int expenseId)
+    {
+        var dto = await ProjectExpenses(_context.Expenses.AsNoTracking().Where(e => e.ExpenseId == expenseId))
+            .FirstOrDefaultAsync();
+        return dto ?? throw new NotFoundException("Expense record not found.");
+    }
+
+    private static IQueryable<LandlordExpenseDto> ProjectExpenses(IQueryable<Expense> query)
+    {
+        return query.Select(e => new LandlordExpenseDto
+        {
+            ExpenseId = e.ExpenseId,
+            LandlordId = e.LandlordId,
+            LandlordName = e.Landlord.User.Fname + " " + e.Landlord.User.Lname,
+            ExpenseDate = e.ExpenseDate,
+            Amount = e.Amount,
+            Category = e.Category,
+            Description = e.Description,
+            OrderId = e.OrderId,
+            OrderSummary = e.Order != null
+                ? string.Join(", ", e.Order.OrderItems.Select(oi => oi.Package.Title + " x" + oi.Quantity))
+                : null,
+            MaintenanceReqId = e.MaintenanceReqId,
+            MaintenanceSummary = e.MaintenanceReq != null
+                ? (e.MaintenanceReq.Lease != null
+                    ? e.MaintenanceReq.Lease.Application.Property.Address + " — " + e.MaintenanceReq.Description
+                    : e.MaintenanceReq.Description)
+                : null,
+            PenaltyId = e.PenaltyId,
+            PenaltyReason = e.Penalty != null ? e.Penalty.Reason : null,
+            IsManual = e.Category == "Other" && e.OrderId == null && e.MaintenanceReqId == null && e.PenaltyId == null
+        });
+    }
+}

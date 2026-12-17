@@ -167,6 +167,11 @@ public class UserService : IUserService
         if (user == null)
             throw new NotFoundException("User not found.");
 
+        var fName = dto.FName.Trim();
+        var lName = dto.LName.Trim();
+        if (string.IsNullOrEmpty(fName) || string.IsNullOrEmpty(lName))
+            throw new BadRequestException("First name and last name are required.");
+
         if (dto.DateOfBirth.HasValue)
         {
             var today = AppClock.LocalToday;
@@ -174,15 +179,8 @@ public class UserService : IUserService
                 throw new BadRequestException("Date of birth must be between 1900-01-01 and today.");
         }
 
-        var normalizedUserName = dto.UserName.Trim();
-        var usernameTaken = await _context.Users
-            .AnyAsync(u => u.UserId != userId && u.UserName.ToLower() == normalizedUserName.ToLower());
-        if (usernameTaken)
-            throw new ConflictException("Username is already taken.");
-
-        user.Fname = dto.FName.Trim();
-        user.Lname = dto.LName.Trim();
-        user.UserName = normalizedUserName;
+        user.Fname = fName;
+        user.Lname = lName;
         user.Phone = string.IsNullOrWhiteSpace(dto.Phone) ? null : dto.Phone.Trim();
         user.DateOfBirth = dto.DateOfBirth;
 

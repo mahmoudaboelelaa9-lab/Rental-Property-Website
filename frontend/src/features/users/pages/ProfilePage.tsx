@@ -20,7 +20,6 @@ export const ProfilePage: React.FC = () => {
   const [form, setForm] = useState({
     fName: "",
     lName: "",
-    userName: "",
     phone: "",
     dateOfBirth: "",
   });
@@ -37,7 +36,6 @@ export const ProfilePage: React.FC = () => {
         setForm({
           fName: data.fName,
           lName: data.lName,
-          userName: data.userName,
           phone: data.phone || "",
           dateOfBirth: data.dateOfBirth || "",
         });
@@ -55,7 +53,6 @@ export const ProfilePage: React.FC = () => {
       const updated = await usersApi.updateMe({
         fName: form.fName.trim(),
         lName: form.lName.trim(),
-        userName: form.userName.trim(),
         phone: form.phone.trim() || null,
         dateOfBirth: form.dateOfBirth || null,
       });
@@ -162,13 +159,16 @@ export const ProfilePage: React.FC = () => {
               </div>
 
               <label>
-                Username *
+                Username
                 <input
-                  required
-                  minLength={3}
-                  value={form.userName}
-                  onChange={(e) => setForm({ ...form, userName: e.target.value })}
+                  type="text"
+                  value={profile.userName}
+                  readOnly
+                  disabled
+                  aria-readonly="true"
+                  className="input-readonly"
                 />
+                <span className="field-hint">Username cannot be changed after registration.</span>
               </label>
 
               <div className="form-row">

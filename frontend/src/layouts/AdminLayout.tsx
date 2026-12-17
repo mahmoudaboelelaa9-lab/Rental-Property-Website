@@ -5,6 +5,7 @@ import { AppShell } from "./AppShell";
 export const ADMIN_NAV_LINKS: NavItem[] = [
   { to: "/admin/properties", label: "Properties", icon: "building", section: "Operations" },
   { to: "/admin/amenities", label: "Amenities", icon: "sparkles", section: "Operations" },
+  { to: "/admin/catalog", label: "Service Catalog", icon: "package", section: "Operations" },
   { to: "/admin/viewings", label: "Viewings", icon: "calendar", section: "Operations" },
   { to: "/admin/leases", label: "Leases", icon: "clipboard", section: "Operations" },
   { to: "/admin/invoices", label: "Invoices & Payments", icon: "credit-card", section: "Billing" },

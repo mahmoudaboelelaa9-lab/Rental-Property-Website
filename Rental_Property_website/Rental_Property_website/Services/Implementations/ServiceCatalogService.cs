@@ -1,0 +1,190 @@
+using Microsoft.EntityFrameworkCore;
+using Rental_Property_website.Data;
+using Rental_Property_website.DTOs.Marketplace;
+using Rental_Property_website.Exceptions;
+using Rental_Property_website.Models;
+using Rental_Property_website.Services.Interfaces;
+
+namespace Rental_Property_website.Services.Implementations;
+
+public class ServiceCatalogService : IServiceCatalogService
+{
+    private readonly AppDbContext _context;
+
+    public ServiceCatalogService(AppDbContext context)
+    {
+        _context = context;
+    }
+
+    public async Task<List<ServicePackageDto>> GetActiveCatalogAsync(string? category = null, string? q = null)
+    {
+        var query = _context.ServicePackages
+            .AsNoTracking()
+            .Where(p => p.IsActive);
+
+        if (!string.IsNullOrWhiteSpace(category))
+        {
+            var cat = category.Trim().ToLower();
+            query = query.Where(p => p.ServiceCategory.ToLower() == cat);
+        }
+
+        var tokens = SearchQueryHelper.Tokenize(q);
+        foreach (var rawToken in tokens)
+        {
+            var token = rawToken;
+            query = query.Where(p =>
+                p.Title.ToLower().Contains(token) ||
+                p.ServiceCategory.ToLower().Contains(token) ||
+                (p.Description != null && p.Description.ToLower().Contains(token)) ||
+                (p.EstimatedTime != null && p.EstimatedTime.ToLower().Contains(token)));
+        }
+
+        return await ProjectPackages(query)
+            .OrderBy(p => p.ServiceCategory)
+            .ThenBy(p => p.Title)
+            .ToListAsync();
+    }
+
+    public async Task<List<ServicePackageDto>> GetAllAdminCatalogAsync(
+        string? category = null,
+        bool? isActive = null,
+        string? q = null)
+    {
+        var query = _context.ServicePackages.AsNoTracking().AsQueryable();
+
+        if (!string.IsNullOrWhiteSpace(category))
+        {
+            var cat = category.Trim().ToLower();
+            query = query.Where(p => p.ServiceCategory.ToLower() == cat);
+        }
+
+        if (isActive.HasValue)
+            query = query.Where(p => p.IsActive == isActive.Value);
+
+        var tokens = SearchQueryHelper.Tokenize(q);
+        foreach (var rawToken in tokens)
+        {
+            var token = rawToken;
+            query = query.Where(p =>
+                p.Title.ToLower().Contains(token) ||
+                p.ServiceCategory.ToLower().Contains(token) ||
+                (p.Description != null && p.Description.ToLower().Contains(token)) ||
+                (p.EstimatedTime != null && p.EstimatedTime.ToLower().Contains(token)) ||
+                (p.Admin.User.Fname + " " + p.Admin.User.Lname).ToLower().Contains(token));
+        }
+
+        return await ProjectPackages(query)
+            .OrderByDescending(p => p.IsActive)
+            .ThenBy(p => p.ServiceCategory)
+            .ThenBy(p => p.Title)
+            .ToListAsync();
+    }
+
+    public async Task<ServicePackageDto> CreatePackageAsync(int adminId, CreateServicePackageDto dto)
+    {
+        if (!await _context.Admins.AnyAsync(a => a.UserId == adminId))
+            throw new ForbiddenException("Access denied. Only admins can manage the service catalog.");
+
+        var title = dto.Title.Trim();
+        var category = dto.ServiceCategory.Trim();
+        if (string.IsNullOrEmpty(title) || string.IsNullOrEmpty(category))
+            throw new BadRequestException("Title and service category are required.");
+
+        if (dto.Price < 0.01m || dto.Price > 1000000m)
+            throw new BadRequestException("Price must be between 0.01 and 1,000,000 EGP.");
+
+        var description = string.IsNullOrWhiteSpace(dto.Description) ? null : dto.Description.Trim();
+        if (description != null && description.Length > 500)
+            throw new BadRequestException("Description cannot exceed 500 characters.");
+
+        var estimatedTime = string.IsNullOrWhiteSpace(dto.EstimatedTime) ? null : dto.EstimatedTime.Trim();
+        if (estimatedTime != null && estimatedTime.Length > 50)
+            throw new BadRequestException("Estimated time cannot exceed 50 characters.");
+
+        var package = new ServicePackage
+        {
+            AdminId = adminId,
+            AddedDate = AppClock.LocalToday,
+            Title = title,
+            ServiceCategory = category,
+            Description = description,
+            EstimatedTime = estimatedTime,
+            Price = dto.Price,
+            IsActive = dto.IsActive
+        };
+
+        _context.ServicePackages.Add(package);
+        await _context.SaveChangesAsync();
+
+        return await LoadPackageByIdAsync(package.PackageId);
+    }
+
+    public async Task<ServicePackageDto> UpdatePackageAsync(int packageId, UpdateServicePackageDto dto)
+    {
+        var package = await _context.ServicePackages.FindAsync(packageId);
+        if (package == null)
+            throw new NotFoundException("Service package not found.");
+
+        var title = dto.Title.Trim();
+        var category = dto.ServiceCategory.Trim();
+        if (string.IsNullOrEmpty(title) || string.IsNullOrEmpty(category))
+            throw new BadRequestException("Title and service category are required.");
+
+        if (dto.Price < 0.01m || dto.Price > 1000000m)
+            throw new BadRequestException("Price must be between 0.01 and 1,000,000 EGP.");
+
+        var description = string.IsNullOrWhiteSpace(dto.Description) ? null : dto.Description.Trim();
+        if (description != null && description.Length > 500)
+            throw new BadRequestException("Description cannot exceed 500 characters.");
+
+        var estimatedTime = string.IsNullOrWhiteSpace(dto.EstimatedTime) ? null : dto.EstimatedTime.Trim();
+        if (estimatedTime != null && estimatedTime.Length > 50)
+            throw new BadRequestException("Estimated time cannot exceed 50 characters.");
+
+        package.Title = title;
+        package.ServiceCategory = category;
+        package.Description = description;
+        package.EstimatedTime = estimatedTime;
+        package.Price = dto.Price;
+
+        await _context.SaveChangesAsync();
+        return await LoadPackageByIdAsync(package.PackageId);
+    }
+
+    public async Task<ServicePackageDto> TogglePackageAsync(int packageId, bool? isActive = null)
+    {
+        var package = await _context.ServicePackages.FindAsync(packageId);
+        if (package == null)
+            throw new NotFoundException("Service package not found.");
+
+        package.IsActive = isActive ?? !package.IsActive;
+        await _context.SaveChangesAsync();
+
+        return await LoadPackageByIdAsync(package.PackageId);
+    }
+
+    private async Task<ServicePackageDto> LoadPackageByIdAsync(int packageId)
+    {
+        var dto = await ProjectPackages(_context.ServicePackages.AsNoTracking().Where(p => p.PackageId == packageId))
+            .FirstOrDefaultAsync();
+        return dto ?? throw new NotFoundException("Service package not found.");
+    }
+
+    private static IQueryable<ServicePackageDto> ProjectPackages(IQueryable<ServicePackage> query)
+    {
+        return query.Select(p => new ServicePackageDto
+        {
+            PackageId = p.PackageId,
+            AdminId = p.AdminId,
+            AdminName = p.Admin.User.Fname + " " + p.Admin.User.Lname,
+            AddedDate = p.AddedDate,
+            Title = p.Title,
+            ServiceCategory = p.ServiceCategory,
+            Description = p.Description,
+            EstimatedTime = p.EstimatedTime,
+            Price = p.Price,
+            IsActive = p.IsActive,
+            OrderUsageCount = p.OrderItems.Count()
+        });
+    }
+}

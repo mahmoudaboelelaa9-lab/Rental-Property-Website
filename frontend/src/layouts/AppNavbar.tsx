@@ -15,7 +15,11 @@ export type NavIconName =
   | "message-square"
   | "gavel"
   | "ban"
-  | "users";
+  | "users"
+  | "package"
+  | "shopping-bag"
+  | "wallet"
+  | "pie-chart";
 
 export interface NavItem {
   to: string;
