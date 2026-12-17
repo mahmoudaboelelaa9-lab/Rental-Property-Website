@@ -1,20 +1,18 @@
 import React from "react";
-import { Outlet } from "react-router-dom";
-import { AppNavbar, type NavItem } from "./AppNavbar";
+import type { NavItem } from "./AppNavbar";
+import { AppShell } from "./AppShell";
 
 export const LANDLORD_NAV_LINKS: NavItem[] = [
-  { to: "/landlord/properties", label: "My Properties", end: true },
-  { to: "/landlord/viewings", label: "Viewing Requests" },
-  { to: "/landlord/applications", label: "Applications" },
-  { to: "/landlord/leases", label: "My Leases" },
-  { to: "/landlord/payments", label: "Rent Payments & Overdue" },
+  { to: "/landlord/properties", label: "My Properties", end: true, icon: "building", section: "Portfolio" },
+  { to: "/landlord/viewings", label: "Viewing Requests", icon: "calendar", section: "Portfolio" },
+  { to: "/landlord/applications", label: "Applications", icon: "file-text", section: "Portfolio" },
+  { to: "/landlord/leases", label: "My Leases", icon: "clipboard", section: "Portfolio" },
+  { to: "/landlord/payments", label: "Rent Payments", icon: "credit-card", section: "Finance" },
+  { to: "/landlord/overdue", label: "Overdue Balances", icon: "alert-circle", section: "Finance" },
+  { to: "/landlord/complaints", label: "My Complaints", icon: "message-square", section: "Governance" },
+  { to: "/landlord/penalties", label: "My Penalties", icon: "gavel", section: "Governance" },
 ];
 
 export const LandlordLayout: React.FC = () => (
-  <>
-    <AppNavbar links={LANDLORD_NAV_LINKS} />
-    <main>
-      <Outlet />
-    </main>
-  </>
+  <AppShell roleLabel="Landlord Portal" roleVariant="landlord" links={LANDLORD_NAV_LINKS} />
 );

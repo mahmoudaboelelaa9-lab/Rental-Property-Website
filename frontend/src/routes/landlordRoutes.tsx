@@ -2,6 +2,7 @@ import type { RouteObject } from "react-router-dom";
 import { ProtectedRoute } from "../auth/ProtectedRoute";
 import { LandlordApplicationsPage } from "../features/applications/pages/LandlordApplicationsPage";
 import { LandlordPaymentsPage } from "../features/billing/pages/LandlordPaymentsPage";
+import { MyComplaintsAndPenaltiesPage } from "../features/governance/pages/MyComplaintsAndPenaltiesPage";
 import { LeaseDetailsPage } from "../features/leases/pages/LeaseDetailsPage";
 import { LeasesListPage } from "../features/leases/pages/LeasesListPage";
 import { LandlordPropertiesPage } from "../features/properties/pages/LandlordPropertiesPage";
@@ -25,6 +26,14 @@ export const landlordRoutes: RouteObject[] = [
           { path: "/landlord/leases/:leaseId", element: <LeaseDetailsPage /> },
           { path: "/landlord/payments", element: <LandlordPaymentsPage view="payments" /> },
           { path: "/landlord/overdue", element: <LandlordPaymentsPage view="overdue" /> },
+          {
+            path: "/landlord/complaints",
+            element: <MyComplaintsAndPenaltiesPage role="Landlord" view="complaints" />,
+          },
+          {
+            path: "/landlord/penalties",
+            element: <MyComplaintsAndPenaltiesPage role="Landlord" view="penalties" />,
+          },
         ],
       },
     ],

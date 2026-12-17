@@ -1,0 +1,188 @@
+import React, { useEffect, useState } from "react";
+import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { AppNavbar, type NavIconName, type NavItem } from "./AppNavbar";
+
+interface Props {
+  roleLabel: string;
+  roleVariant: "tenant" | "landlord" | "admin";
+  links: NavItem[];
+}
+
+const SidebarIcon: React.FC<{ name?: NavIconName }> = ({ name }) => {
+  const common = {
+    width: 17,
+    height: 17,
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.9,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+    "aria-hidden": true,
+    className: "sidebar-link-icon",
+  };
+
+  switch (name) {
+    case "home":
+      return (
+        <svg {...common}>
+          <path d="M3 10.5 12 3l9 7.5" />
+          <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5" />
+        </svg>
+      );
+    case "building":
+      return (
+        <svg {...common}>
+          <rect x="4" y="3" width="16" height="18" rx="2" />
+          <path d="M9 7h1m4 0h1M9 11h1m4 0h1M9 15h1m4 0h1M10 21v-3h4v3" />
+        </svg>
+      );
+    case "sparkles":
+      return (
+        <svg {...common}>
+          <path d="M12 3l1.8 4.8L19 9.5l-4.2 3.2L16 18l-4-2.8L8 18l1.2-5.3L5 9.5l5.2-1.7L12 3z" />
+        </svg>
+      );
+    case "calendar":
+      return (
+        <svg {...common}>
+          <rect x="3" y="4" width="18" height="18" rx="2" />
+          <path d="M16 2v4M8 2v4M3 10h18" />
+        </svg>
+      );
+    case "file-text":
+      return (
+        <svg {...common}>
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+          <polyline points="14 2 14 8 20 8" />
+          <line x1="8" y1="13" x2="16" y2="13" />
+          <line x1="8" y1="17" x2="13" y2="17" />
+        </svg>
+      );
+    case "clipboard":
+      return (
+        <svg {...common}>
+          <rect x="8" y="2" width="8" height="4" rx="1" />
+          <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+          <path d="M9 12h6M9 16h4" />
+        </svg>
+      );
+    case "credit-card":
+      return (
+        <svg {...common}>
+          <rect x="2" y="5" width="20" height="14" rx="2" />
+          <line x1="2" y1="10" x2="22" y2="10" />
+        </svg>
+      );
+    case "alert-circle":
+      return (
+        <svg {...common}>
+          <circle cx="12" cy="12" r="9" />
+          <line x1="12" y1="8" x2="12" y2="12" />
+          <line x1="12" y1="16" x2="12.01" y2="16" />
+        </svg>
+      );
+    case "message-square":
+      return (
+        <svg {...common}>
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+        </svg>
+      );
+    case "gavel":
+      return (
+        <svg {...common}>
+          <path d="m14 13-7.5 7.5a2.12 2.12 0 1 1-3-3L11 10" />
+          <path d="m16 16 6-6" />
+          <path d="m8 8 6-6" />
+          <path d="m9 7 8 8" />
+        </svg>
+      );
+    case "ban":
+      return (
+        <svg {...common}>
+          <circle cx="12" cy="12" r="9" />
+          <line x1="5.6" y1="5.6" x2="18.4" y2="18.4" />
+        </svg>
+      );
+    case "users":
+      return (
+        <svg {...common}>
+          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+          <circle cx="9" cy="7" r="4" />
+          <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+          <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+        </svg>
+      );
+    default:
+      return (
+        <svg {...common}>
+          <circle cx="12" cy="12" r="3" />
+        </svg>
+      );
+  }
+};
+
+export const AppShell: React.FC<Props> = ({ roleLabel, roleVariant, links }) => {
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const location = useLocation();
+
+  useEffect(() => {
+    setSidebarOpen(false);
+  }, [location.pathname]);
+
+  let lastSection: string | undefined;
+
+  return (
+    <div className="app-shell">
+      <AppNavbar
+        hasSidebar
+        sidebarOpen={sidebarOpen}
+        onToggleSidebar={() => setSidebarOpen((prev) => !prev)}
+      />
+
+      <div className="app-shell-body">
+        {sidebarOpen && (
+          <div
+            className="sidebar-backdrop"
+            aria-hidden="true"
+            onClick={() => setSidebarOpen(false)}
+          />
+        )}
+
+        <aside
+          className={`app-sidebar${sidebarOpen ? " open" : ""}`}
+          aria-label={`${roleLabel} navigation`}
+        >
+          <div className="sidebar-header">
+            <span className={`role-badge role-${roleVariant}`}>{roleLabel}</span>
+          </div>
+
+          <nav className="sidebar-nav">
+            {links.map((item) => {
+              const showSection = item.section && item.section !== lastSection;
+              lastSection = item.section;
+              return (
+                <React.Fragment key={item.to}>
+                  {showSection && <div className="sidebar-section-label">{item.section}</div>}
+                  <NavLink
+                    to={item.to}
+                    end={item.end}
+                    className={({ isActive }) => `sidebar-link${isActive ? " active" : ""}`}
+                    onClick={() => setSidebarOpen(false)}
+                  >
+                    <SidebarIcon name={item.icon} />
+                    <span>{item.label}</span>
+                  </NavLink>
+                </React.Fragment>
+              );
+            })}
+          </nav>
+        </aside>
+
+        <main className="app-main">
+          <Outlet />
+        </main>
+      </div>
+    </div>
+  );
+};

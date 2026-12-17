@@ -17,7 +17,7 @@ interface AuthContextValue {
   verifyOtp: (payload: VerifyOtpPayload) => Promise<AuthResponse>;
   resendOtp: (email: string) => Promise<{ message: string }>;
   updateStoredUser: (partial: Partial<AuthResponse>) => void;
-  logout: () => void;
+  logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -72,7 +72,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
   };
 
-  const logout = () => {
+  const logout = async () => {
+    const token = localStorage.getItem("token");
+    if (token) {
+      try {
+        await authApi.logout();
+      } catch {
+        // Ignore server errors on best-effort logout (e.g., already expired token)
+      }
+    }
     localStorage.removeItem("token");
     localStorage.removeItem("user");
     sessionStorage.removeItem(BAN_STORAGE_KEY);

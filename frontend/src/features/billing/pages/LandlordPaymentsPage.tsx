@@ -122,31 +122,42 @@ export const LandlordPaymentsPage: React.FC<Props> = ({ view }) => {
                 fetchData();
               }}
             >
-              <select
-                aria-label="Filter by property"
-                value={propertyId}
-                onChange={(e) => setPropertyId(e.target.value)}
-              >
-                <option value="">All My Properties</option>
-                {properties.map((p) => (
-                  <option key={p.propertyId} value={p.propertyId}>
-                    {p.address} ({p.district})
-                  </option>
-                ))}
-              </select>
+              <label className="toolbar-field-wide">
+                Property
+                <select
+                  aria-label="Filter by property"
+                  value={propertyId}
+                  onChange={(e) => setPropertyId(e.target.value)}
+                >
+                  <option value="">All My Properties</option>
+                  {properties.map((p) => (
+                    <option key={p.propertyId} value={p.propertyId}>
+                      {p.address} ({p.district})
+                    </option>
+                  ))}
+                </select>
+              </label>
 
-              <input
-                type="date"
-                aria-label="From date"
-                value={fromDate}
-                onChange={(e) => setFromDate(e.target.value)}
-              />
-              <input
-                type="date"
-                aria-label="To date"
-                value={toDate}
-                onChange={(e) => setToDate(e.target.value)}
-              />
+              <label className="toolbar-date-field">
+                From Date
+                <input
+                  type="date"
+                  aria-label="From date"
+                  value={fromDate}
+                  onChange={(e) => setFromDate(e.target.value)}
+                />
+              </label>
+
+              <label className="toolbar-date-field">
+                To Date
+                <input
+                  type="date"
+                  aria-label="To date"
+                  value={toDate}
+                  onChange={(e) => setToDate(e.target.value)}
+                />
+              </label>
+
               <button type="submit" className="btn btn-primary">
                 Apply Filters
               </button>

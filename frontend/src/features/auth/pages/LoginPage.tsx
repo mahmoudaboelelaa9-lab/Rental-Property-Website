@@ -6,6 +6,7 @@ import {
   type BanErrorPayload,
 } from "../../../api/axiosClient";
 import { useAuth } from "../../../auth/AuthContext";
+import { useBanBanner } from "../../../auth/BanBannerContext";
 import { PasswordInput } from "../../../components/PasswordInput";
 
 function formatBanEndDate(value?: string | null): string {
@@ -17,6 +18,7 @@ function formatBanEndDate(value?: string | null): string {
 
 export const LoginPage: React.FC = () => {
   const { login } = useAuth();
+  const { setBanNotice, clearBanNotice } = useBanBanner();
   const navigate = useNavigate();
 
   const [identifier, setIdentifier] = useState("");
@@ -29,6 +31,7 @@ export const LoginPage: React.FC = () => {
     e.preventDefault();
     setError("");
     setBanError(null);
+    clearBanNotice();
     setLoading(true);
     try {
       const data = await login({ identifier: identifier.trim(), password });
@@ -42,6 +45,7 @@ export const LoginPage: React.FC = () => {
     } catch (err) {
       const ban = extractBanError(err);
       if (ban) {
+        setBanNotice(ban);
         setBanError(ban);
       } else {
         setError(extractErrorMessage(err, "Login failed. Please verify your credentials."));

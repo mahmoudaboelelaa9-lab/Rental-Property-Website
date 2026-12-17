@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Rental_Property_website.DTOs.Common;
 using Rental_Property_website.DTOs.Users;
 using Rental_Property_website.Extensions;
 using Rental_Property_website.Services.Interfaces;
@@ -16,6 +17,25 @@ public class UsersController : ControllerBase
     public UsersController(IUserService userService)
     {
         _userService = userService;
+    }
+
+    [HttpGet]
+    [Authorize(Roles = "Admin")]
+    public async Task<ActionResult<PagedResult<UserListItemDto>>> GetAllUsers(
+        [FromQuery] string? role = null,
+        [FromQuery] string? status = null,
+        [FromQuery] bool? isBanned = null,
+        [FromQuery] string? search = null,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 25)
+        => Ok(await _userService.GetAllUsersAsync(role, status, isBanned, search, page, pageSize));
+
+    [HttpPost("admin")]
+    [Authorize(Roles = "Admin")]
+    public async Task<ActionResult<UserListItemDto>> CreateAdminOrLandlord([FromBody] CreateAdminDto dto)
+    {
+        var created = await _userService.CreateAdminOrLandlordAsync(dto);
+        return Created($"/api/users/{created.UserId}", created);
     }
 
     [HttpGet("me")]

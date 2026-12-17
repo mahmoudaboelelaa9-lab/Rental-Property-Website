@@ -1,5 +1,8 @@
 import { apiClient } from "../../api/axiosClient";
+import type { PagedResult } from "../billing/types";
 import type {
+  AdminManageableStatus,
+  AdminUsersFilter,
   ChangePasswordPayload,
   CreateAdminPayload,
   UpdateProfilePayload,
@@ -28,18 +31,29 @@ export const usersApi = {
     return data;
   },
 
-  async getAllUsers(role?: string, search?: string): Promise<UserListItem[]> {
-    const { data } = await apiClient.get<UserListItem[]>("/admin/users", {
-      params: { role: role || undefined, search: search || undefined },
+  async getAllUsers(filters: AdminUsersFilter = {}): Promise<PagedResult<UserListItem>> {
+    const { data } = await apiClient.get<PagedResult<UserListItem>>("/admin/users", {
+      params: {
+        role: filters.role || undefined,
+        status: filters.status || undefined,
+        isBanned: filters.isBanned === undefined ? undefined : filters.isBanned,
+        search: filters.search || undefined,
+        page: filters.page ?? 1,
+        pageSize: filters.pageSize ?? 25,
+      },
     });
     return data;
   },
 
-  async createAdmin(payload: CreateAdminPayload): Promise<UserListItem> {
-    const { data } = await apiClient.post<UserListItem>(
-      "/admin/users/admin",
-      payload
-    );
+  async createAdminOrLandlord(payload: CreateAdminPayload): Promise<UserListItem> {
+    const { data } = await apiClient.post<UserListItem>("/admin/users", payload);
+    return data;
+  },
+
+  async updateUserStatus(userId: number, status: AdminManageableStatus): Promise<UserListItem> {
+    const { data } = await apiClient.patch<UserListItem>(`/admin/users/${userId}/status`, {
+      status,
+    });
     return data;
   },
 };

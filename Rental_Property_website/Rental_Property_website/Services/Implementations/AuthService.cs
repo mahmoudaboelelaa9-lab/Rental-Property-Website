@@ -6,6 +6,7 @@ using Rental_Property_website.Data;
 using Rental_Property_website.DTOs.Auth;
 using Rental_Property_website.Exceptions;
 using Rental_Property_website.Models;
+using Rental_Property_website.Security;
 using Rental_Property_website.Services.Interfaces;
 
 namespace Rental_Property_website.Services.Implementations;
@@ -16,6 +17,8 @@ public class AuthService : IAuthService
     private readonly ITokenService _tokenService;
     private readonly EmailService _emailService;
     private readonly IMemoryCache _cache;
+    private readonly ITokenRevocationStore _tokenRevocationStore;
+    private readonly IUserAuthCache _userAuthCache;
 
     private const int OtpExpiryMinutes = 10;
     private const int ResendCooldownSeconds = 60;
@@ -28,12 +31,16 @@ public class AuthService : IAuthService
         AppDbContext context,
         ITokenService tokenService,
         EmailService emailService,
-        IMemoryCache cache)
+        IMemoryCache cache,
+        ITokenRevocationStore tokenRevocationStore,
+        IUserAuthCache userAuthCache)
     {
         _context = context;
         _tokenService = tokenService;
         _emailService = emailService;
         _cache = cache;
+        _tokenRevocationStore = tokenRevocationStore;
+        _userAuthCache = userAuthCache;
     }
 
     private sealed class PendingRegistration
@@ -71,7 +78,7 @@ public class AuthService : IAuthService
 
         if (dto.DateOfBirth.HasValue)
         {
-            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            var today = AppClock.LocalToday;
             if (dto.DateOfBirth.Value < new DateOnly(1900, 1, 1) || dto.DateOfBirth.Value > today)
                 throw new BadRequestException("Date of birth must be between 1900-01-01 and today.");
         }
@@ -255,7 +262,7 @@ public class AuthService : IAuthService
         // Step 2: Check Ban Status AFTER password succeeds
         if (user.IsBanned)
         {
-            var now = DateTime.UtcNow;
+            var now = AppClock.LocalNow;
 
             if (user.IsPermanentBan)
             {
@@ -276,7 +283,7 @@ public class AuthService : IAuthService
             if (user.BanEndAt.HasValue && user.BanEndAt.Value > now)
             {
                 var reason = await GetLatestActiveBanReasonAsync(user.UserId);
-                var msg = $"Your account is banned until {user.BanEndAt.Value:yyyy-MM-dd HH:mm} UTC.";
+                var msg = $"Your account is banned until {user.BanEndAt.Value:yyyy-MM-dd HH:mm}.";
                 throw new ForbiddenException(
                     msg,
                     "USER_BANNED_TEMPORARY",
@@ -307,6 +314,7 @@ public class AuthService : IAuthService
 
             await _context.SaveChangesAsync();
             await tx.CommitAsync();
+            _userAuthCache.Evict(user.UserId);
         }
 
         // Step 3: Check non-ban Account_Status
@@ -338,6 +346,16 @@ public class AuthService : IAuthService
             Role = role,
             AccountStatus = user.AccountStatus
         };
+    }
+
+    public void Logout(string? jti, DateTimeOffset? expiresAtUtc)
+    {
+        if (string.IsNullOrWhiteSpace(jti))
+            return;
+
+        _tokenRevocationStore.Revoke(
+            jti,
+            expiresAtUtc ?? DateTimeOffset.UtcNow.AddDays(7));
     }
 
     private Task<string?> GetLatestActiveBanReasonAsync(int userId)

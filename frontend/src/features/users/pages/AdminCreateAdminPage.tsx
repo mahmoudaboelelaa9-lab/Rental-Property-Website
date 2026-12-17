@@ -2,12 +2,14 @@ import React, { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { extractErrorMessage } from "../../../api/axiosClient";
 import { PasswordInput } from "../../../components/PasswordInput";
+import { getLocalTodayStr } from "../../../utils/validation";
 import { usersApi } from "../api";
 
 export const AdminCreateAdminPage: React.FC = () => {
   const navigate = useNavigate();
 
   const [form, setForm] = useState({
+    role: "Admin" as "Admin" | "Landlord",
     fName: "",
     lName: "",
     userName: "",
@@ -28,7 +30,8 @@ export const AdminCreateAdminPage: React.FC = () => {
     setError("");
     setSaving(true);
     try {
-      await usersApi.createAdmin({
+      await usersApi.createAdminOrLandlord({
+        role: form.role,
         fName: form.fName.trim(),
         lName: form.lName.trim(),
         userName: form.userName.trim(),
@@ -39,7 +42,7 @@ export const AdminCreateAdminPage: React.FC = () => {
       });
       navigate("/admin/users");
     } catch (err) {
-      setError(extractErrorMessage(err, "Failed to create admin account."));
+      setError(extractErrorMessage(err, `Failed to create ${form.role} account.`));
     } finally {
       setSaving(false);
     }
@@ -49,8 +52,8 @@ export const AdminCreateAdminPage: React.FC = () => {
     <div className="page-container">
       <div className="page-header">
         <div>
-          <h2>Create Admin Account</h2>
-          <p className="subtitle">Provision a new platform administrator</p>
+          <h2>Provision Platform Account</h2>
+          <p className="subtitle">Create a new Admin or Landlord account directly</p>
         </div>
         <Link to="/admin/users" className="btn btn-outline">
           ← Back to Users
@@ -61,25 +64,56 @@ export const AdminCreateAdminPage: React.FC = () => {
         {error && <div className="alert alert-error">{error}</div>}
 
         <form onSubmit={handleSubmit} className="form">
+          <div className="role-toggle">
+            <button
+              type="button"
+              className={`role-option ${form.role === "Admin" ? "active" : ""}`}
+              onClick={() => setForm((prev) => ({ ...prev, role: "Admin" }))}
+            >
+              Platform Admin
+            </button>
+            <button
+              type="button"
+              className={`role-option ${form.role === "Landlord" ? "active" : ""}`}
+              onClick={() => setForm((prev) => ({ ...prev, role: "Landlord" }))}
+            >
+              Landlord
+            </button>
+          </div>
+
           <div className="form-row">
             <label>
               First Name *
-              <input name="fName" required value={form.fName} onChange={handleChange} />
+              <input name="fName" required maxLength={50} value={form.fName} onChange={handleChange} />
             </label>
             <label>
               Last Name *
-              <input name="lName" required value={form.lName} onChange={handleChange} />
+              <input name="lName" required maxLength={50} value={form.lName} onChange={handleChange} />
             </label>
           </div>
 
           <div className="form-row">
             <label>
               Username *
-              <input name="userName" required minLength={3} value={form.userName} onChange={handleChange} />
+              <input
+                name="userName"
+                required
+                minLength={3}
+                maxLength={50}
+                value={form.userName}
+                onChange={handleChange}
+              />
             </label>
             <label>
               Email *
-              <input type="email" name="email" required value={form.email} onChange={handleChange} />
+              <input
+                type="email"
+                name="email"
+                required
+                maxLength={100}
+                value={form.email}
+                onChange={handleChange}
+              />
             </label>
           </div>
 
@@ -89,6 +123,7 @@ export const AdminCreateAdminPage: React.FC = () => {
               name="password"
               required
               minLength={6}
+              maxLength={100}
               value={form.password}
               onChange={handleChange}
             />
@@ -97,17 +132,24 @@ export const AdminCreateAdminPage: React.FC = () => {
           <div className="form-row">
             <label>
               Phone (Optional)
-              <input name="phone" value={form.phone} onChange={handleChange} />
+              <input name="phone" maxLength={20} value={form.phone} onChange={handleChange} />
             </label>
             <label>
               Date of Birth (Optional)
-              <input type="date" name="dateOfBirth" value={form.dateOfBirth} onChange={handleChange} />
+              <input
+                type="date"
+                name="dateOfBirth"
+                min="1900-01-01"
+                max={getLocalTodayStr()}
+                value={form.dateOfBirth}
+                onChange={handleChange}
+              />
             </label>
           </div>
 
           <div className="action-row">
             <button type="submit" className="btn btn-primary" disabled={saving}>
-              {saving ? "Creating..." : "Create Admin"}
+              {saving ? "Creating..." : `Create ${form.role}`}
             </button>
             <Link to="/admin/users" className="btn btn-outline">
               Cancel
