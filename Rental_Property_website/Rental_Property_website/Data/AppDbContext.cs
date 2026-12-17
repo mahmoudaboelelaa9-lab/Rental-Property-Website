@@ -303,7 +303,10 @@ public partial class AppDbContext : DbContext
         modelBuilder.Entity<LeaseContract>(entity =>
         {
             entity.HasKey(e => e.LeaseId);
-            entity.ToTable("Lease_Contract");
+            entity.ToTable("Lease_Contract", t =>
+                t.HasCheckConstraint(
+                    "CK_Lease_Contract_Status",
+                    "[Status] IN (N'Active', N'Pending Termination', N'Expired', N'Terminated', N'Renewed')"));
 
             entity.HasIndex(e => e.ApplicationId, "UQ_Lease_Contract_Application").IsUnique();
 

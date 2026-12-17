@@ -12,7 +12,7 @@ public class CreateApplicationDto
 
     public DateOnly? MoveInDate { get; set; }
 
-    [Range(1, 100000000, ErrorMessage = "Monthly rent must be between 1 and 100,000,000 EGP.")]
+    [Range(1, 1000000, ErrorMessage = "Monthly rent must be between 1 and 1,000,000 EGP.")]
     public decimal? MonthlyRent { get; set; }
 }
 
@@ -27,7 +27,7 @@ public class DecideApplicationDto
     [MaxLength(500)]
     public string? Notes { get; set; }
 
-    [Range(0, 100000000, ErrorMessage = "Security deposit must be between 0 and 100,000,000 EGP.")]
+    [Range(0, 1000000, ErrorMessage = "Security deposit must be between 0 and 1,000,000 EGP.")]
     public decimal? SecurityDeposit { get; set; }
 
     [MaxLength(1000)]

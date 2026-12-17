@@ -21,6 +21,9 @@ public class ViewingService : IViewingService
         _context = context;
     }
 
+    public Task<int> SyncElapsedViewingsAsync(CancellationToken ct = default)
+        => ViewingLifecycleHelper.SyncElapsedViewingsAsync(_context, ct);
+
     private static ViewingResponseDto MapToDto(PropertyViewing v)
     {
         return new ViewingResponseDto
@@ -54,11 +57,12 @@ public class ViewingService : IViewingService
         if (!TimeOnly.TryParse(dto.ViewingTime.Trim(), out var parsedTime))
             throw new BadRequestException("Invalid viewingTime format. Use HH:mm (e.g. 14:30).");
 
-        var today = DateOnly.FromDateTime(DateTime.Today);
-        if (dto.ViewingDate < today)
-            throw new BadRequestException("Viewing date cannot be in the past.");
+        var viewingDateTime = dto.ViewingDate.ToDateTime(parsedTime);
+        if (viewingDateTime <= AppClock.LocalNow)
+            throw new BadRequestException("Viewing date and time must be in the future.");
 
         await LeaseLifecycleHelper.SyncExpiredLeasesAsync(_context);
+        await SyncElapsedViewingsAsync();
 
         var property = await _context.RentalProperties
             .FirstOrDefaultAsync(p => p.PropertyId == dto.PropertyId);
@@ -130,6 +134,8 @@ public class ViewingService : IViewingService
 
     public async Task<List<ViewingResponseDto>> GetTenantViewingsAsync(int tenantId, string? status)
     {
+        await SyncElapsedViewingsAsync();
+
         var query = _context.PropertyViewings
             .AsNoTracking()
             .Include(v => v.Tenant).ThenInclude(t => t.User)
@@ -152,6 +158,8 @@ public class ViewingService : IViewingService
 
     public async Task<List<ViewingResponseDto>> GetLandlordViewingsAsync(int landlordId, string? status)
     {
+        await SyncElapsedViewingsAsync();
+
         var query = _context.PropertyViewings
             .AsNoTracking()
             .Include(v => v.Tenant).ThenInclude(t => t.User)
@@ -174,6 +182,8 @@ public class ViewingService : IViewingService
 
     public async Task<List<ViewingResponseDto>> GetAllForAdminAsync(string? status)
     {
+        await SyncElapsedViewingsAsync();
+
         var query = _context.PropertyViewings
             .AsNoTracking()
             .Include(v => v.Tenant).ThenInclude(t => t.User)
@@ -209,6 +219,7 @@ public class ViewingService : IViewingService
             throw new BadRequestException("Invalid status. Allowed: Scheduled, Completed, Cancelled, No-Show.");
 
         await LeaseLifecycleHelper.SyncExpiredLeasesAsync(_context);
+        await SyncElapsedViewingsAsync();
 
         var viewing = await _context.PropertyViewings
             .Include(v => v.Tenant).ThenInclude(t => t.User)
@@ -221,21 +232,36 @@ public class ViewingService : IViewingService
         if (viewing == null)
             throw new NotFoundException("Viewing appointment not found.");
 
+        var viewingDateTime = viewing.ViewingDate.ToDateTime(viewing.ViewingTime);
+        var now = AppClock.LocalNow;
+
         if (currentRole == "Tenant")
         {
             if (viewing.TenantId != currentUserId)
                 throw new ForbiddenException("You can only manage your own viewings.");
 
             if (normalizedStatus != "Cancelled")
-                throw new ForbiddenException("Tenants can only cancel their scheduled viewings.");
+                throw new BadRequestException("Tenants can only cancel their upcoming scheduled viewings.");
 
             if (viewing.Status != "Scheduled")
-                throw new BadRequestException("Only scheduled viewings can be cancelled.");
+                throw new BadRequestException($"Only scheduled viewings can be cancelled (Current status: {viewing.Status}).");
+
+            if (viewingDateTime <= now)
+                throw new BadRequestException("Cannot cancel a viewing whose scheduled date and time have already passed.");
         }
         else if (currentRole == "Landlord")
         {
             if (viewing.Property.LandlordId != currentUserId)
                 throw new ForbiddenException("You can only manage viewings for your own properties.");
+
+            if (normalizedStatus != "Cancelled")
+                throw new BadRequestException("Landlords can only cancel a scheduled viewing. Completed and No-Show statuses are updated automatically after the viewing time passes.");
+
+            if (viewing.Status != "Scheduled")
+                throw new BadRequestException($"Only scheduled viewings can be cancelled (Current status: {viewing.Status}).");
+
+            if (viewingDateTime <= now)
+                throw new BadRequestException("Cannot cancel a viewing whose scheduled date and time have already passed.");
         }
         else if (currentRole != "Admin")
         {

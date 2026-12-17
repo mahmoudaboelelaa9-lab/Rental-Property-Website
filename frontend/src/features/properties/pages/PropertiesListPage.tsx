@@ -2,6 +2,12 @@ import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { extractErrorMessage } from "../../../api/axiosClient";
 import { ApplyNowBanner } from "../../../components/ApplyNowBanner";
+import {
+  blockInvalidNumericKeys,
+  MAX_NUMERIC_VALUE,
+  MAX_ROOMS,
+  validateNumberRange,
+} from "../../../utils/validation";
 import { amenitiesApi } from "../../amenities/api";
 import type { Amenity } from "../../amenities/types";
 import { propertiesApi } from "../api";
@@ -12,6 +18,7 @@ export const PropertiesListPage: React.FC = () => {
   const [amenities, setAmenities] = useState<Amenity[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [filterError, setFilterError] = useState("");
 
   const [search, setSearch] = useState("");
   const [district, setDistrict] = useState("");
@@ -21,15 +28,42 @@ export const PropertiesListPage: React.FC = () => {
   const [amenityId, setAmenityId] = useState("");
 
   const fetchProperties = async () => {
+    setFilterError("");
+
+    const minPriceErr = validateNumberRange(minPrice, "Min price", 0, MAX_NUMERIC_VALUE);
+    if (minPriceErr) {
+      setFilterError(minPriceErr);
+      return;
+    }
+
+    const maxPriceErr = validateNumberRange(maxPrice, "Max price", 0, MAX_NUMERIC_VALUE);
+    if (maxPriceErr) {
+      setFilterError(maxPriceErr);
+      return;
+    }
+
+    if (minPrice.trim() && maxPrice.trim() && Number(minPrice) > Number(maxPrice)) {
+      setFilterError("Min price cannot be greater than max price.");
+      return;
+    }
+
+    const minRoomsErr = validateNumberRange(minRooms, "Min rooms", 0, MAX_ROOMS, {
+      integer: true,
+    });
+    if (minRoomsErr) {
+      setFilterError(minRoomsErr);
+      return;
+    }
+
     setLoading(true);
     setError("");
     try {
       const data = await propertiesApi.browse({
         search: search.trim() || undefined,
         district: district.trim() || undefined,
-        minPrice: minPrice ? Number(minPrice) : undefined,
-        maxPrice: maxPrice ? Number(maxPrice) : undefined,
-        minRooms: minRooms ? Number(minRooms) : undefined,
+        minPrice: minPrice.trim() !== "" ? Number(minPrice) : undefined,
+        maxPrice: maxPrice.trim() !== "" ? Number(maxPrice) : undefined,
+        minRooms: minRooms.trim() !== "" ? Number(minRooms) : undefined,
         amenityId: amenityId ? Number(amenityId) : undefined,
       });
       setProperties(data);
@@ -52,6 +86,7 @@ export const PropertiesListPage: React.FC = () => {
     setMaxPrice("");
     setMinRooms("");
     setAmenityId("");
+    setFilterError("");
     setLoading(true);
     propertiesApi
       .browse()
@@ -72,7 +107,9 @@ export const PropertiesListPage: React.FC = () => {
       <ApplyNowBanner />
 
       <div className="card" style={{ marginBottom: "1.5rem" }}>
+        {filterError && <div className="alert alert-error">{filterError}</div>}
         <form
+          noValidate
           onSubmit={(e) => {
             e.preventDefault();
             fetchProperties();
@@ -92,22 +129,31 @@ export const PropertiesListPage: React.FC = () => {
             <input
               type="number"
               min={0}
-              placeholder="Min Price (EGP)"
+              max={MAX_NUMERIC_VALUE}
+              step="0.01"
+              placeholder="Min Price (0 - 1,000,000)"
               value={minPrice}
+              onKeyDown={(e) => blockInvalidNumericKeys(e, true)}
               onChange={(e) => setMinPrice(e.target.value)}
             />
             <input
               type="number"
               min={0}
-              placeholder="Max Price (EGP)"
+              max={MAX_NUMERIC_VALUE}
+              step="0.01"
+              placeholder="Max Price (0 - 1,000,000)"
               value={maxPrice}
+              onKeyDown={(e) => blockInvalidNumericKeys(e, true)}
               onChange={(e) => setMaxPrice(e.target.value)}
             />
             <input
               type="number"
-              min={1}
-              placeholder="Min Rooms"
+              min={0}
+              max={MAX_ROOMS}
+              step={1}
+              placeholder="Min Rooms (0 - 20)"
               value={minRooms}
+              onKeyDown={(e) => blockInvalidNumericKeys(e, false)}
               onChange={(e) => setMinRooms(e.target.value)}
             />
             <select value={amenityId} onChange={(e) => setAmenityId(e.target.value)}>

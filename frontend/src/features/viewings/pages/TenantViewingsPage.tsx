@@ -1,12 +1,11 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { extractErrorMessage } from "../../../api/axiosClient";
+import { ConfirmDialog } from "../../../components/ConfirmDialog";
+import { StatusBadge } from "../../../components/StatusBadge";
+import { isViewingDateTimeInPastOrNow } from "../../../utils/validation";
 import { viewingsApi } from "../api";
 import type { PropertyViewing } from "../types";
-
-function getStatusClass(status: string) {
-  return `status-badge status-${status.toLowerCase().replace(/\s+/g, "-")}`;
-}
 
 export const TenantViewingsPage: React.FC = () => {
   const [viewings, setViewings] = useState<PropertyViewing[]>([]);
@@ -14,6 +13,8 @@ export const TenantViewingsPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [cancellingViewing, setCancellingViewing] = useState<PropertyViewing | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   const fetchViewings = async () => {
     setLoading(true);
@@ -32,19 +33,29 @@ export const TenantViewingsPage: React.FC = () => {
     fetchViewings();
   }, [statusFilter]);
 
-  const handleCancel = async (v: PropertyViewing) => {
-    if (!window.confirm("Cancel this scheduled viewing appointment?")) return;
+  const handleConfirmCancel = async () => {
+    if (!cancellingViewing) return;
     setError("");
     setSuccess("");
+    setSubmitting(true);
     try {
-      await viewingsApi.updateMyViewing(v.propertyId, v.tenantId, v.viewingDate, {
-        status: "Cancelled",
-        feedbackNotes: v.feedbackNotes || undefined,
-      });
+      await viewingsApi.updateMyViewing(
+        cancellingViewing.propertyId,
+        cancellingViewing.tenantId,
+        cancellingViewing.viewingDate,
+        {
+          status: "Cancelled",
+          feedbackNotes: cancellingViewing.feedbackNotes || undefined,
+        }
+      );
+      setCancellingViewing(null);
       setSuccess("Viewing appointment cancelled.");
       await fetchViewings();
     } catch (err) {
       setError(extractErrorMessage(err, "Failed to cancel viewing."));
+      setCancellingViewing(null);
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -97,45 +108,67 @@ export const TenantViewingsPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody>
-                {viewings.map((v) => (
-                  <tr key={`${v.propertyId}-${v.tenantId}-${v.viewingDate}`}>
-                    <td>
-                      <Link to={`/properties/${v.propertyId}`}>{v.propertyAddress}</Link>
-                      <div className="field-hint">
-                        {v.propertyDistrict} · {v.propertyPrice.toLocaleString()} EGP/mo
-                      </div>
-                    </td>
-                    <td>
-                      <Link to={`/users/${v.landlordId}`}>{v.landlordName}</Link>
-                      {v.landlordPhone && <div className="field-hint">{v.landlordPhone}</div>}
-                    </td>
-                    <td>
-                      {v.viewingDate}
-                      <div className="field-hint">{v.viewingTime}</div>
-                    </td>
-                    <td>
-                      <span className={getStatusClass(v.status)}>{v.status}</span>
-                    </td>
-                    <td>{v.feedbackNotes || "—"}</td>
-                    <td>
-                      {v.status === "Scheduled" ? (
-                        <button
-                          className="btn btn-danger btn-sm"
-                          onClick={() => handleCancel(v)}
-                        >
-                          Cancel
-                        </button>
-                      ) : (
-                        "—"
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                {viewings.map((v) => {
+                  const canCancel =
+                    v.status === "Scheduled" &&
+                    !isViewingDateTimeInPastOrNow(v.viewingDate, v.viewingTime);
+
+                  return (
+                    <tr key={`${v.propertyId}-${v.tenantId}-${v.viewingDate}`}>
+                      <td>
+                        <Link to={`/properties/${v.propertyId}`}>{v.propertyAddress}</Link>
+                        <div className="field-hint">
+                          {v.propertyDistrict} · {v.propertyPrice.toLocaleString()} EGP/mo
+                        </div>
+                      </td>
+                      <td>
+                        <Link to={`/users/${v.landlordId}`}>{v.landlordName}</Link>
+                        {v.landlordPhone && <div className="field-hint">{v.landlordPhone}</div>}
+                      </td>
+                      <td>
+                        {v.viewingDate}
+                        <div className="field-hint">{v.viewingTime}</div>
+                      </td>
+                      <td>
+                        <StatusBadge status={v.status} />
+                      </td>
+                      <td>{v.feedbackNotes || "—"}</td>
+                      <td>
+                        {canCancel ? (
+                          <button
+                            type="button"
+                            className="btn btn-danger btn-sm"
+                            onClick={() => setCancellingViewing(v)}
+                          >
+                            Cancel
+                          </button>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={cancellingViewing != null}
+        title="Cancel Viewing Appointment"
+        message={
+          cancellingViewing
+            ? `Are you sure you want to cancel your scheduled viewing at "${cancellingViewing.propertyAddress}" on ${cancellingViewing.viewingDate} at ${cancellingViewing.viewingTime}?`
+            : ""
+        }
+        confirmLabel="Cancel Viewing"
+        confirmVariant="danger"
+        busy={submitting}
+        onConfirm={handleConfirmCancel}
+        onCancel={() => setCancellingViewing(null)}
+      />
     </div>
   );
 };

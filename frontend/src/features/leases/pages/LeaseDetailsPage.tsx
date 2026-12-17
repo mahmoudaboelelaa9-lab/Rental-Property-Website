@@ -2,28 +2,38 @@ import React, { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { extractErrorMessage } from "../../../api/axiosClient";
 import { useAuth } from "../../../auth/AuthContext";
+import { ConfirmDialog } from "../../../components/ConfirmDialog";
+import { StatusBadge } from "../../../components/StatusBadge";
+import {
+  blockInvalidNumericKeys,
+  MAX_NUMERIC_VALUE,
+  validateNumberRange,
+} from "../../../utils/validation";
 import { leasesApi } from "../api";
 import type { LeaseDetail } from "../types";
 
-function getStatusClass(status: string) {
-  return `status-badge status-${status.toLowerCase().replace(/\s+/g, "-")}`;
-}
+type LeaseActionKind = "request" | "cancel" | "approve" | "reject" | "terminate";
 
 export const LeaseDetailsPage: React.FC = () => {
   const { leaseId } = useParams<{ leaseId: string }>();
   const { user } = useAuth();
   const isAdmin = user?.role === "Admin";
-  const listPath =
-    user?.role === "Admin"
-      ? "/admin/leases"
-      : user?.role === "Landlord"
-      ? "/landlord/leases"
-      : "/leases";
+  const isLandlord = user?.role === "Landlord";
+  const isTenant = user?.role === "Tenant";
+  const listPath = isAdmin
+    ? "/admin/leases"
+    : isLandlord
+    ? "/landlord/leases"
+    : "/leases";
 
   const [lease, setLease] = useState<LeaseDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+
+  // Termination confirmation dialog state
+  const [pendingAction, setPendingAction] = useState<LeaseActionKind | null>(null);
+  const [actionBusy, setActionBusy] = useState(false);
 
   // Admin edit state
   const [editStartDate, setEditStartDate] = useState("");
@@ -39,17 +49,21 @@ export const LeaseDetailsPage: React.FC = () => {
   const [dateOfBirth, setDateOfBirth] = useState("");
   const [addingOccupant, setAddingOccupant] = useState(false);
 
+  const applyLeaseData = (data: LeaseDetail) => {
+    setLease(data);
+    setEditStartDate(data.startDate);
+    setEditEndDate(data.endDate);
+    setEditDeposit(String(data.securityDeposit ?? 0));
+    setEditTerms(data.termsAndConditions || "");
+  };
+
   const fetchLease = async () => {
     if (!leaseId) return;
     setLoading(true);
     setError("");
     try {
       const data = await leasesApi.getById(Number(leaseId));
-      setLease(data);
-      setEditStartDate(data.startDate);
-      setEditEndDate(data.endDate);
-      setEditDeposit(String(data.securityDeposit ?? 0));
-      setEditTerms(data.termsAndConditions || "");
+      applyLeaseData(data);
     } catch (err) {
       setError(extractErrorMessage(err, "Failed to load lease details."));
     } finally {
@@ -66,6 +80,18 @@ export const LeaseDetailsPage: React.FC = () => {
     if (!lease) return;
     setError("");
     setSuccess("");
+
+    const depositErr = validateNumberRange(
+      editDeposit,
+      "Security deposit",
+      0,
+      MAX_NUMERIC_VALUE
+    );
+    if (depositErr) {
+      setError(depositErr);
+      return;
+    }
+
     setSavingLease(true);
     try {
       const res = await leasesApi.updateAsAdmin(lease.leaseId, {
@@ -83,19 +109,40 @@ export const LeaseDetailsPage: React.FC = () => {
     }
   };
 
-  const handleTerminate = async () => {
-    if (!lease) return;
-    if (!window.confirm("Terminate this active lease? The property will become Available again.")) {
-      return;
-    }
+  const handleConfirmLeaseAction = async () => {
+    if (!lease || !pendingAction) return;
     setError("");
     setSuccess("");
+    setActionBusy(true);
     try {
-      const res = await leasesApi.terminate(lease.leaseId);
-      setSuccess(res.message || "Lease terminated.");
-      await fetchLease();
+      let updated: LeaseDetail;
+      if (pendingAction === "request") {
+        updated = await leasesApi.requestLeaseTermination(lease.leaseId);
+        setSuccess("Termination request submitted. Lease is now Pending Termination awaiting Admin approval.");
+      } else if (pendingAction === "cancel") {
+        updated = await leasesApi.cancelLeaseTerminationRequest(lease.leaseId);
+        setSuccess("Termination request cancelled. Lease is Active again.");
+      } else if (pendingAction === "approve") {
+        updated = await leasesApi.approveLeaseTermination(lease.leaseId);
+        setSuccess(
+          `Termination approved. Lease is Terminated and property status is now ${updated.property.status}.`
+        );
+      } else if (pendingAction === "reject") {
+        updated = await leasesApi.rejectLeaseTermination(lease.leaseId);
+        setSuccess("Termination request rejected. Lease returned to Active status.");
+      } else {
+        updated = await leasesApi.terminate(lease.leaseId);
+        setSuccess(
+          `Lease terminated. Property status is now ${updated.property.status}.`
+        );
+      }
+      applyLeaseData(updated);
+      setPendingAction(null);
     } catch (err) {
-      setError(extractErrorMessage(err, "Failed to terminate lease."));
+      setError(extractErrorMessage(err, "Failed to process lease action."));
+      setPendingAction(null);
+    } finally {
+      setActionBusy(false);
     }
   };
 
@@ -159,8 +206,56 @@ export const LeaseDetailsPage: React.FC = () => {
   }
 
   const isActive = lease.status === "Active";
-  const canTerminate = isActive && (user?.role === "Admin" || user?.role === "Landlord");
-  const canEditOccupants = isActive && (user?.role === "Landlord" || user?.role === "Admin");
+  const isPendingTermination = lease.status === "Pending Termination";
+  const isOngoing = isActive || isPendingTermination;
+  const canEditOccupants = isOngoing && (isLandlord || isAdmin);
+
+  const dialogConfig = (() => {
+    switch (pendingAction) {
+      case "request":
+        return {
+          title: "Request Lease Termination",
+          message:
+            "Submitting this request will mark the lease as Pending Termination until an Admin reviews and approves it.",
+          confirmLabel: "Submit Termination Request",
+          confirmVariant: "warning" as const,
+        };
+      case "cancel":
+        return {
+          title: "Cancel Termination Request",
+          message:
+            "Are you sure you want to withdraw this termination request? The lease will return to Active status.",
+          confirmLabel: "Cancel Request",
+          confirmVariant: "primary" as const,
+        };
+      case "approve":
+        return {
+          title: "Approve Lease Termination",
+          message:
+            "Approving this request will terminate the lease and return the property to Available (if no other ongoing lease exists).",
+          confirmLabel: "Approve Termination",
+          confirmVariant: "danger" as const,
+        };
+      case "reject":
+        return {
+          title: "Reject Termination Request",
+          message:
+            "Rejecting this request will return the lease to Active status and keep the property as Rented.",
+          confirmLabel: "Reject Request",
+          confirmVariant: "primary" as const,
+        };
+      case "terminate":
+        return {
+          title: "Directly Terminate Lease",
+          message:
+            "Directly terminate this active lease? The lease will be marked Terminated and the property will return to Available (if no other ongoing lease exists).",
+          confirmLabel: "Terminate Lease",
+          confirmVariant: "danger" as const,
+        };
+      default:
+        return null;
+    }
+  })();
 
   return (
     <div className="page-container">
@@ -172,8 +267,48 @@ export const LeaseDetailsPage: React.FC = () => {
           </p>
         </div>
         <div className="action-row">
-          {canTerminate && (
-            <button className="btn btn-danger" onClick={handleTerminate}>
+          {isLandlord && isActive && (
+            <button
+              type="button"
+              className="btn btn-warning"
+              onClick={() => setPendingAction("request")}
+            >
+              Request Termination
+            </button>
+          )}
+          {isLandlord && isPendingTermination && (
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={() => setPendingAction("cancel")}
+            >
+              Cancel Request
+            </button>
+          )}
+          {isAdmin && isPendingTermination && (
+            <>
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={() => setPendingAction("approve")}
+              >
+                Approve Termination
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline"
+                onClick={() => setPendingAction("reject")}
+              >
+                Reject Request
+              </button>
+            </>
+          )}
+          {isAdmin && isActive && (
+            <button
+              type="button"
+              className="btn btn-danger"
+              onClick={() => setPendingAction("terminate")}
+            >
               Terminate Lease
             </button>
           )}
@@ -183,6 +318,29 @@ export const LeaseDetailsPage: React.FC = () => {
         </div>
       </div>
 
+      {isPendingTermination && isLandlord && (
+        <div className="alert alert-warning">
+          <strong>Pending Termination — Awaiting Admin Approval.</strong> The property remains{" "}
+          <strong>{lease.property.status || "Rented"}</strong> until an Admin reviews and approves
+          your termination request.
+        </div>
+      )}
+
+      {isPendingTermination && isAdmin && (
+        <div className="alert alert-warning">
+          <strong>Termination Request Pending Review.</strong> The landlord requested early
+          termination of this lease. Approve to terminate and release the property, or reject to
+          return the lease to Active.
+        </div>
+      )}
+
+      {isPendingTermination && isTenant && (
+        <div className="alert alert-warning">
+          <strong>Termination requested by landlord — awaiting Admin review.</strong> Your lease
+          remains in effect until an Admin completes the review.
+        </div>
+      )}
+
       {error && <div className="alert alert-error">{error}</div>}
       {success && <div className="alert alert-success">{success}</div>}
 
@@ -190,7 +348,7 @@ export const LeaseDetailsPage: React.FC = () => {
         <div className="card">
           <div className="property-card-top" style={{ marginBottom: "0.75rem" }}>
             <span className="district-tag">{lease.property.district}</span>
-            <span className={getStatusClass(lease.status)}>{lease.status}</span>
+            <StatusBadge status={lease.status} />
           </div>
 
           <h3>Contract Summary</h3>
@@ -198,6 +356,12 @@ export const LeaseDetailsPage: React.FC = () => {
             <p>
               <strong>Property:</strong>{" "}
               <Link to={`/properties/${lease.property.propertyId}`}>{lease.property.address}</Link>
+              {lease.property.status && (
+                <>
+                  {" "}
+                  <StatusBadge status={lease.property.status} />
+                </>
+              )}
             </p>
             <p>
               <strong>Tenant:</strong>{" "}
@@ -228,11 +392,11 @@ export const LeaseDetailsPage: React.FC = () => {
             </p>
           </div>
 
-          {isAdmin && isActive && (
+          {isAdmin && isOngoing && (
             <>
               <hr className="divider" />
               <h3>Admin Lease Editor</h3>
-              <form onSubmit={handleAdminSave} className="form" style={{ marginTop: "0.75rem" }}>
+              <form onSubmit={handleAdminSave} className="form" style={{ marginTop: "0.75rem" }} noValidate>
                 <div className="form-row">
                   <label>
                     Start Date
@@ -258,11 +422,15 @@ export const LeaseDetailsPage: React.FC = () => {
                   <input
                     type="number"
                     min={0}
-                    max={100000000}
+                    max={MAX_NUMERIC_VALUE}
                     step="0.01"
                     value={editDeposit}
+                    onKeyDown={(e) => blockInvalidNumericKeys(e, true)}
                     onChange={(e) => setEditDeposit(e.target.value)}
                   />
+                  <span className="field-hint">
+                    Allowed range: 0 to {MAX_NUMERIC_VALUE.toLocaleString()} EGP.
+                  </span>
                 </label>
 
                 <label>
@@ -380,6 +548,17 @@ export const LeaseDetailsPage: React.FC = () => {
           )}
         </div>
       </div>
+
+      <ConfirmDialog
+        open={dialogConfig != null}
+        title={dialogConfig?.title ?? ""}
+        message={dialogConfig?.message ?? ""}
+        confirmLabel={dialogConfig?.confirmLabel ?? "Confirm"}
+        confirmVariant={dialogConfig?.confirmVariant ?? "primary"}
+        busy={actionBusy}
+        onConfirm={handleConfirmLeaseAction}
+        onCancel={() => setPendingAction(null)}
+      />
     </div>
   );
 };

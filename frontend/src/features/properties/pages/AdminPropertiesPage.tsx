@@ -41,7 +41,11 @@ export const AdminPropertiesPage: React.FC = () => {
     setSuccess("");
     try {
       await propertiesApi.updateAdminStatus(id, status);
-      setSuccess(`Property status updated to "${status}".`);
+      setSuccess(
+        status === "Inactive"
+          ? 'Property status updated to "Inactive" and any scheduled viewings were automatically cancelled.'
+          : `Property status updated to "${status}".`
+      );
       await fetchProperties();
     } catch (err) {
       setError(extractErrorMessage(err, "Failed to update property status."));

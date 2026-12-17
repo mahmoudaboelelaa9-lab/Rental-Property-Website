@@ -2,24 +2,19 @@ import React, { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { extractErrorMessage } from "../../../api/axiosClient";
 import { useAuth } from "../../../auth/AuthContext";
+import { StatusBadge } from "../../../components/StatusBadge";
+import {
+  blockInvalidNumericKeys,
+  getLocalTodayStr,
+  getNextMinuteTimeStr,
+  isViewingDateTimeInPastOrNow,
+  MAX_NUMERIC_VALUE,
+  validateNumberRange,
+} from "../../../utils/validation";
 import { applicationsApi } from "../../applications/api";
 import { viewingsApi } from "../../viewings/api";
 import { propertiesApi } from "../api";
 import type { PropertyItem } from "../types";
-
-const MAX_MONEY = 100000000;
-
-function getLocalTodayStr(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
-
-function getStatusClass(status: string) {
-  return `status-badge status-${status.toLowerCase().replace(/\s+/g, "-")}`;
-}
 
 const infoBoxStyle: React.CSSProperties = {
   background: "var(--accent-soft-bg)",
@@ -53,6 +48,8 @@ export const PropertyDetailsPage: React.FC = () => {
   const [applySuccess, setApplySuccess] = useState("");
 
   const todayStr = getLocalTodayStr();
+  const minTimeForSelectedDate =
+    viewingDate === todayStr ? getNextMinuteTimeStr() : undefined;
 
   useEffect(() => {
     if (!id) return;
@@ -75,8 +72,14 @@ export const PropertyDetailsPage: React.FC = () => {
     setBookingError("");
     setBookingSuccess("");
 
-    if (viewingDate && viewingDate < todayStr) {
-      setBookingError("Viewing date cannot be in the past.");
+    const currentToday = getLocalTodayStr();
+    if (!viewingDate || viewingDate < currentToday) {
+      setBookingError("Viewing date and time must be in the future.");
+      return;
+    }
+
+    if (!viewingTime || isViewingDateTimeInPastOrNow(viewingDate, viewingTime)) {
+      setBookingError("Viewing date and time must be in the future. Please choose a later time.");
       return;
     }
 
@@ -105,13 +108,20 @@ export const PropertyDetailsPage: React.FC = () => {
     setApplyError("");
     setApplySuccess("");
 
-    const numericRent = monthlyRent ? Number(monthlyRent) : property.price;
-    if (Number.isNaN(numericRent) || numericRent < 1 || numericRent > MAX_MONEY) {
-      setApplyError(`Monthly rent must be between 1 and ${MAX_MONEY.toLocaleString()} EGP.`);
+    const rentErr = validateNumberRange(
+      monthlyRent,
+      "Proposed monthly rent",
+      1,
+      MAX_NUMERIC_VALUE,
+      { required: true }
+    );
+    if (rentErr) {
+      setApplyError(rentErr);
       return;
     }
 
-    if (moveInDate && moveInDate < todayStr) {
+    const numericRent = Number(monthlyRent);
+    if (moveInDate && moveInDate < getLocalTodayStr()) {
       setApplyError("Move-in date cannot be in the past.");
       return;
     }
@@ -163,7 +173,7 @@ export const PropertyDetailsPage: React.FC = () => {
         <div className="card">
           <div className="property-card-top" style={{ marginBottom: "0.75rem" }}>
             <span className="district-tag">{property.district}</span>
-            <span className={getStatusClass(property.status)}>{property.status}</span>
+            <StatusBadge status={property.status} />
           </div>
 
           <h2 style={{ marginBottom: "0.4rem" }}>{property.address}</h2>
@@ -271,7 +281,7 @@ export const PropertyDetailsPage: React.FC = () => {
                 This property is currently <strong>{property.status}</strong> and is not accepting rental applications.
               </div>
             ) : (
-              <form onSubmit={handleApplyToRent} className="form">
+              <form onSubmit={handleApplyToRent} className="form" noValidate>
                 {applyError && <div className="alert alert-error">{applyError}</div>}
                 {applySuccess && (
                   <div className="alert alert-success">
@@ -297,12 +307,16 @@ export const PropertyDetailsPage: React.FC = () => {
                   <input
                     type="number"
                     min={1}
-                    max={MAX_MONEY}
+                    max={MAX_NUMERIC_VALUE}
                     step="0.01"
                     required
                     value={monthlyRent}
+                    onKeyDown={(e) => blockInvalidNumericKeys(e, true)}
                     onChange={(e) => setMonthlyRent(e.target.value)}
                   />
+                  <span className="field-hint">
+                    Allowed range: 1 to {MAX_NUMERIC_VALUE.toLocaleString()} EGP.
+                  </span>
                 </label>
 
                 <label>
@@ -349,7 +363,7 @@ export const PropertyDetailsPage: React.FC = () => {
                 This property is currently <strong>{property.status}</strong> and cannot be booked for viewing.
               </div>
             ) : (
-              <form onSubmit={handleBookViewing} className="form">
+              <form onSubmit={handleBookViewing} className="form" noValidate>
                 {bookingError && <div className="alert alert-error">{bookingError}</div>}
                 {bookingSuccess && (
                   <div className="alert alert-success">
@@ -367,7 +381,18 @@ export const PropertyDetailsPage: React.FC = () => {
                     min={todayStr}
                     required
                     value={viewingDate}
-                    onChange={(e) => setViewingDate(e.target.value)}
+                    onChange={(e) => {
+                      const nextDate = e.target.value;
+                      setViewingDate(nextDate);
+                      setBookingError("");
+                      if (
+                        nextDate === todayStr &&
+                        viewingTime &&
+                        isViewingDateTimeInPastOrNow(nextDate, viewingTime)
+                      ) {
+                        setViewingTime(getNextMinuteTimeStr());
+                      }
+                    }}
                   />
                 </label>
 
@@ -375,10 +400,19 @@ export const PropertyDetailsPage: React.FC = () => {
                   Preferred Time
                   <input
                     type="time"
+                    min={minTimeForSelectedDate}
                     required
                     value={viewingTime}
-                    onChange={(e) => setViewingTime(e.target.value)}
+                    onChange={(e) => {
+                      setViewingTime(e.target.value);
+                      setBookingError("");
+                    }}
                   />
+                  {viewingDate === todayStr && (
+                    <span className="field-hint">
+                      For today, select a time after {getNextMinuteTimeStr()}.
+                    </span>
+                  )}
                 </label>
 
                 <label>

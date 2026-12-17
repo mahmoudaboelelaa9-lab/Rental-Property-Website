@@ -1,6 +1,14 @@
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { extractErrorMessage } from "../../../api/axiosClient";
+import {
+  blockInvalidNumericKeys,
+  MAX_BATHROOMS,
+  MAX_NUMERIC_VALUE,
+  MAX_OCCUPANTS,
+  MAX_ROOMS,
+  validateNumberRange,
+} from "../../../utils/validation";
 import { amenitiesApi } from "../../amenities/api";
 import type { Amenity } from "../../amenities/types";
 import { propertiesApi } from "../api";
@@ -95,7 +103,65 @@ export const LandlordPropertyFormPage: React.FC = () => {
     e.preventDefault();
     setError("");
 
-    const parsedMaxOccupants = form.maxOccupants ? Number(form.maxOccupants) : null;
+    if (!isEditingRented) {
+      if (!form.address.trim() || !form.district.trim()) {
+        setError("Address and District are required.");
+        return;
+      }
+
+      const priceErr = validateNumberRange(form.price, "Monthly price", 1, MAX_NUMERIC_VALUE, {
+        required: true,
+      });
+      if (priceErr) {
+        setError(priceErr);
+        return;
+      }
+
+      const sizeErr = validateNumberRange(form.size, "Size", 1, MAX_NUMERIC_VALUE, {
+        required: true,
+      });
+      if (sizeErr) {
+        setError(sizeErr);
+        return;
+      }
+
+      const roomsErr = validateNumberRange(form.roomsCount, "Rooms count", 1, MAX_ROOMS, {
+        required: true,
+        integer: true,
+      });
+      if (roomsErr) {
+        setError(roomsErr);
+        return;
+      }
+
+      const bathsErr = validateNumberRange(
+        form.bathroomsCount,
+        "Bathrooms count",
+        1,
+        MAX_BATHROOMS,
+        { required: true, integer: true }
+      );
+      if (bathsErr) {
+        setError(bathsErr);
+        return;
+      }
+    }
+
+    if (!isMaxOccupantsLockedUnlimited && form.maxOccupants.trim() !== "") {
+      const occErr = validateNumberRange(
+        form.maxOccupants,
+        "Max occupants",
+        minAllowedMaxOccupants,
+        MAX_OCCUPANTS,
+        { integer: true }
+      );
+      if (occErr) {
+        setError(occErr);
+        return;
+      }
+    }
+
+    const parsedMaxOccupants = form.maxOccupants.trim() !== "" ? Number(form.maxOccupants) : null;
 
     if (isEditingRented && editingProperty) {
       if (editingProperty.maxOccupants == null && parsedMaxOccupants != null) {
@@ -200,7 +266,7 @@ export const LandlordPropertyFormPage: React.FC = () => {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="form">
+        <form onSubmit={handleSubmit} className="form" noValidate>
           <div className="form-row">
             <label>
               Address *
@@ -234,12 +300,13 @@ export const LandlordPropertyFormPage: React.FC = () => {
               <input
                 type="number"
                 min={1}
-                max={100000000}
+                max={MAX_NUMERIC_VALUE}
                 step="0.01"
                 required
                 disabled={isEditingRented}
                 style={lockedFieldStyle}
                 value={form.price}
+                onKeyDown={(e) => blockInvalidNumericKeys(e, true)}
                 onChange={(e) => setForm({ ...form, price: e.target.value })}
               />
             </label>
@@ -248,12 +315,13 @@ export const LandlordPropertyFormPage: React.FC = () => {
               <input
                 type="number"
                 min={1}
-                max={100000}
+                max={MAX_NUMERIC_VALUE}
                 step="0.5"
                 required
                 disabled={isEditingRented}
                 style={lockedFieldStyle}
                 value={form.size}
+                onKeyDown={(e) => blockInvalidNumericKeys(e, true)}
                 onChange={(e) => setForm({ ...form, size: e.target.value })}
               />
             </label>
@@ -261,28 +329,32 @@ export const LandlordPropertyFormPage: React.FC = () => {
 
           <div className="form-row">
             <label>
-              Rooms *
+              Rooms * (1 - {MAX_ROOMS})
               <input
                 type="number"
                 min={1}
-                max={50}
+                max={MAX_ROOMS}
+                step={1}
                 required
                 disabled={isEditingRented}
                 style={lockedFieldStyle}
                 value={form.roomsCount}
+                onKeyDown={(e) => blockInvalidNumericKeys(e, false)}
                 onChange={(e) => setForm({ ...form, roomsCount: e.target.value })}
               />
             </label>
             <label>
-              Bathrooms *
+              Bathrooms * (1 - {MAX_BATHROOMS})
               <input
                 type="number"
                 min={1}
-                max={30}
+                max={MAX_BATHROOMS}
+                step={1}
                 required
                 disabled={isEditingRented}
                 style={lockedFieldStyle}
                 value={form.bathroomsCount}
+                onKeyDown={(e) => blockInvalidNumericKeys(e, false)}
                 onChange={(e) => setForm({ ...form, bathroomsCount: e.target.value })}
               />
             </label>
@@ -290,11 +362,12 @@ export const LandlordPropertyFormPage: React.FC = () => {
 
           <div className="form-row">
             <label>
-              Max Occupants (Optional)
+              Max Occupants (Optional, {minAllowedMaxOccupants} - {MAX_OCCUPANTS})
               <input
                 type="number"
                 min={minAllowedMaxOccupants}
-                max={100}
+                max={MAX_OCCUPANTS}
+                step={1}
                 disabled={isMaxOccupantsLockedUnlimited}
                 style={
                   isMaxOccupantsLockedUnlimited
@@ -303,6 +376,7 @@ export const LandlordPropertyFormPage: React.FC = () => {
                 }
                 placeholder={isMaxOccupantsLockedUnlimited ? "Unlimited (locked while rented)" : ""}
                 value={form.maxOccupants}
+                onKeyDown={(e) => blockInvalidNumericKeys(e, false)}
                 onChange={(e) => setForm({ ...form, maxOccupants: e.target.value })}
               />
               {isEditingRented && editingProperty?.maxOccupants != null && (
@@ -332,6 +406,11 @@ export const LandlordPropertyFormPage: React.FC = () => {
                     </>
                   )}
                 </select>
+                {!isEditingInactive && form.status === "Inactive" && (
+                  <span className="field-hint">
+                    Setting a property to Inactive automatically cancels all scheduled viewings.
+                  </span>
+                )}
               </label>
             )}
           </div>
