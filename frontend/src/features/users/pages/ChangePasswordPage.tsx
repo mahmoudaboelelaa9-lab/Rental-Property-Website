@@ -1,103 +1,120 @@
 import React, { useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useForm } from "react-hook-form";
 import { Link } from "react-router-dom";
-import { extractErrorMessage } from "../../../api/axiosClient";
+import { PageSeo } from "../../../components/common/PageSeo";
 import { PasswordInput } from "../../../components/PasswordInput";
+import { InlineSpinner } from "../../../components/skeleton";
+import { ROUTES } from "../../../constants/routes";
+import { useToast } from "../../../hooks/useToast";
+import { changePasswordSchema, type ChangePasswordFormValues } from "../../../schemas/userSchemas";
+import { getErrorMessage } from "../../../utils/ErrorHandling";
 import { usersApi } from "../api";
 
 export const ChangePasswordPage: React.FC = () => {
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
+  const toast = useToast();
+  const [serverError, setServerError] = useState("");
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError("");
-    setSuccess("");
+  const {
+    register,
+    handleSubmit,
+    reset,
+    formState: { errors, isSubmitting },
+  } = useForm<ChangePasswordFormValues>({
+    resolver: zodResolver(changePasswordSchema),
+    defaultValues: {
+      currentPassword: "",
+      newPassword: "",
+      confirmPassword: "",
+    },
+  });
 
-    if (newPassword.length < 6) {
-      setError("New password must be at least 6 characters.");
-      return;
-    }
-
-    if (newPassword !== confirmPassword) {
-      setError("New password and confirmation do not match.");
-      return;
-    }
-
-    setSaving(true);
+  const onSubmit = async (values: ChangePasswordFormValues) => {
+    setServerError("");
     try {
-      const res = await usersApi.changePassword({ currentPassword, newPassword });
-      setSuccess(res.message || "Password changed successfully.");
-      setCurrentPassword("");
-      setNewPassword("");
-      setConfirmPassword("");
+      const res = await usersApi.changePassword({
+        currentPassword: values.currentPassword,
+        newPassword: values.newPassword,
+      });
+      toast.success(res.message || "Password changed successfully.");
+      reset();
     } catch (err) {
-      setError(extractErrorMessage(err, "Failed to change password."));
-    } finally {
-      setSaving(false);
+      setServerError(getErrorMessage(err, "Unable to change password."));
     }
   };
 
   return (
-    <div className="page-container">
+    <div className="page-container" style={{ maxWidth: 520 }}>
+      <PageSeo title="Change Password" />
       <div className="page-header">
-        <div>
-          <h2>Change Password</h2>
-          <p className="subtitle">Update your account credentials securely</p>
-        </div>
-        <Link to="/profile" className="btn btn-outline">
+        <h1>Change Password</h1>
+        <Link to={ROUTES.PROFILE} className="btn btn-outline btn-sm">
           ← Back to Profile
         </Link>
       </div>
 
-      <div className="card" style={{ maxWidth: 520 }}>
-        {error && <div className="alert alert-error">{error}</div>}
-        {success && <div className="alert alert-success">{success}</div>}
-
-        <form onSubmit={handleSubmit} className="form">
-          <label>
-            Current Password *
-            <PasswordInput
-              required
-              autoComplete="current-password"
-              value={currentPassword}
-              onChange={(e) => setCurrentPassword(e.target.value)}
-            />
-          </label>
-
-          <label>
-            New Password * (min 6 chars)
-            <PasswordInput
-              required
-              minLength={6}
-              autoComplete="new-password"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-            />
-          </label>
-
-          <label>
-            Confirm New Password *
-            <PasswordInput
-              required
-              minLength={6}
-              autoComplete="new-password"
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-            />
-          </label>
-
-          <div className="action-row">
-            <button type="submit" className="btn btn-primary" disabled={saving}>
-              {saving ? "Updating..." : "Update Password"}
-            </button>
-            <Link to="/profile" className="btn btn-outline">
-              Cancel
-            </Link>
+      <div className="card">
+        {serverError && (
+          <div className="alert alert-error" role="alert">
+            {serverError}
           </div>
+        )}
+
+        <form onSubmit={handleSubmit(onSubmit)} data-testid="change-password-form" noValidate>
+          <div className="form-group">
+            <label htmlFor="cp-current">Current Password</label>
+            <PasswordInput
+              id="cp-current"
+              autoComplete="current-password"
+              aria-invalid={Boolean(errors.currentPassword)}
+              {...register("currentPassword")}
+            />
+            {errors.currentPassword && (
+              <p className="field-error" role="alert">
+                {errors.currentPassword.message}
+              </p>
+            )}
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="cp-new">New Password</label>
+            <PasswordInput
+              id="cp-new"
+              autoComplete="new-password"
+              aria-invalid={Boolean(errors.newPassword)}
+              {...register("newPassword")}
+            />
+            {errors.newPassword && (
+              <p className="field-error" role="alert">
+                {errors.newPassword.message}
+              </p>
+            )}
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="cp-confirm">Confirm New Password</label>
+            <PasswordInput
+              id="cp-confirm"
+              autoComplete="new-password"
+              aria-invalid={Boolean(errors.confirmPassword)}
+              {...register("confirmPassword")}
+            />
+            {errors.confirmPassword && (
+              <p className="field-error" role="alert">
+                {errors.confirmPassword.message}
+              </p>
+            )}
+          </div>
+
+          <button type="submit" className="btn btn-primary" disabled={isSubmitting}>
+            {isSubmitting ? (
+              <>
+                <InlineSpinner /> Updating...
+              </>
+            ) : (
+              "Update Password"
+            )}
+          </button>
         </form>
       </div>
     </div>

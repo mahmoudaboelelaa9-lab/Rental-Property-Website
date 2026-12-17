@@ -1,4 +1,5 @@
-import { apiClient } from "../../api/axiosClient";
+import { DEFAULT_PAGE_SIZE, OPTIONS_FETCH_PAGE_SIZE } from "../../constants/pagination";
+import { apiClient } from "../../services/apis/client";
 import type { PagedResponse } from "../../types/responses/PagedResponse";
 import type {
   AddOccupantPayload,
@@ -9,32 +10,65 @@ import type {
 } from "./types";
 
 export const leasesApi = {
-  async getMyLeases(status?: string): Promise<LeaseSummary[]> {
+  async getMyLeasesPaged(
+    params?: { status?: string; pageNumber?: number; pageSize?: number },
+    signal?: AbortSignal
+  ): Promise<PagedResponse<LeaseSummary>> {
     const { data } = await apiClient.get<PagedResponse<LeaseSummary>>("/leases/mine", {
-      params: { status: status || undefined, pageNumber: 1, pageSize: 100 },
+      signal,
+      params: {
+        status: params?.status || undefined,
+        pageNumber: params?.pageNumber ?? 1,
+        pageSize: params?.pageSize ?? DEFAULT_PAGE_SIZE,
+      },
     });
-    return data.items;
+    return data;
   },
 
-  async getAllAdminLeases(params?: {
-    status?: string;
-    district?: string;
-    q?: string;
-  }): Promise<LeaseSummary[]> {
+  async getMyLeases(status?: string, signal?: AbortSignal): Promise<LeaseSummary[]> {
+    const res = await this.getMyLeasesPaged(
+      { status, pageNumber: 1, pageSize: OPTIONS_FETCH_PAGE_SIZE },
+      signal
+    );
+    return res.items;
+  },
+
+  async getAllAdminLeasesPaged(
+    params?: {
+      status?: string;
+      district?: string;
+      q?: string;
+      pageNumber?: number;
+      pageSize?: number;
+    },
+    signal?: AbortSignal
+  ): Promise<PagedResponse<LeaseSummary>> {
     const { data } = await apiClient.get<PagedResponse<LeaseSummary>>("/admin/leases", {
+      signal,
       params: {
         status: params?.status || undefined,
         district: params?.district || undefined,
         q: params?.q || undefined,
-        pageNumber: 1,
-        pageSize: 100,
+        pageNumber: params?.pageNumber ?? 1,
+        pageSize: params?.pageSize ?? DEFAULT_PAGE_SIZE,
       },
     });
-    return data.items;
+    return data;
   },
 
-  async getById(leaseId: number): Promise<LeaseDetail> {
-    const { data } = await apiClient.get<LeaseDetail>(`/leases/${leaseId}`);
+  async getAllAdminLeases(
+    params?: { status?: string; district?: string; q?: string },
+    signal?: AbortSignal
+  ): Promise<LeaseSummary[]> {
+    const res = await this.getAllAdminLeasesPaged(
+      { ...params, pageNumber: 1, pageSize: OPTIONS_FETCH_PAGE_SIZE },
+      signal
+    );
+    return res.items;
+  },
+
+  async getById(leaseId: number, signal?: AbortSignal): Promise<LeaseDetail> {
+    const { data } = await apiClient.get<LeaseDetail>(`/leases/${leaseId}`, { signal });
     return data;
   },
 
@@ -43,8 +77,10 @@ export const leasesApi = {
     return data;
   },
 
-  async getOccupants(leaseId: number): Promise<LeaseOccupant[]> {
-    const { data } = await apiClient.get<LeaseOccupant[]>(`/leases/${leaseId}/occupants`);
+  async getOccupants(leaseId: number, signal?: AbortSignal): Promise<LeaseOccupant[]> {
+    const { data } = await apiClient.get<LeaseOccupant[]>(`/leases/${leaseId}/occupants`, {
+      signal,
+    });
     return data;
   },
 

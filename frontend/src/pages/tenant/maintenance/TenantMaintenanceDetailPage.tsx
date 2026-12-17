@@ -1,13 +1,18 @@
 import React, { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { SubBanner } from "../../../components/banner/SubBanner";
+import { ErrorState } from "../../../components/common/ErrorState";
 import { PageSeo } from "../../../components/common/PageSeo";
 import { Layout } from "../../../components/layout/Layout";
 import { ConfirmModal } from "../../../components/modal/ConfirmModal";
 import { LongSection } from "../../../components/section/LongSection";
 import { QuickInfoSection } from "../../../components/section/QuickInfoSection";
+import { DetailPageSkeleton } from "../../../components/skeleton";
 import { StatusBadge } from "../../../components/StatusBadge";
 import { useAuthQuery } from "../../../hooks/useAuthQuery";
+import { useToast } from "../../../hooks/useToast";
+import { queryClient } from "../../../lib/queryClient";
+import { queryKeys } from "../../../lib/queryKeys";
 import { TenantMaintenanceAPIs } from "../../../services/apis/tenant/TenantMaintenanceAPIs";
 import { getErrorMessage } from "../../../utils/ErrorHandling";
 import { formatCurrency, formatDate } from "../../../utils/Formatter";
@@ -16,33 +21,35 @@ import styles from "./TenantMaintenanceDetailPage.module.css";
 export const TenantMaintenanceDetailPage: React.FC = () => {
   const { reqId } = useParams<{ reqId: string }>();
   const numericReqId = Number(reqId);
+  const toast = useToast();
 
   const {
     data: request,
-    loading,
-    error,
+    isPending,
+    isError,
+    parsedError,
+    refetch,
     setData,
   } = useAuthQuery(
     (signal) => TenantMaintenanceAPIs.getDetail(numericReqId, signal),
-    [numericReqId],
+    queryKeys.maintenance.detail(numericReqId),
     { enabled: Number.isFinite(numericReqId) && numericReqId > 0 }
   );
 
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [closing, setClosing] = useState(false);
   const [actionError, setActionError] = useState("");
-  const [actionSuccess, setActionSuccess] = useState("");
 
   const handleClose = async () => {
     if (!request) return;
     setClosing(true);
     setActionError("");
-    setActionSuccess("");
     try {
       const updated = await TenantMaintenanceAPIs.closeRequest(request.reqId);
       setData(updated);
       setConfirmOpen(false);
-      setActionSuccess("Maintenance request confirmed and marked Closed.");
+      await queryClient.invalidateQueries({ queryKey: queryKeys.maintenance.all });
+      toast.success("Maintenance request confirmed and marked Closed.");
     } catch (err) {
       setActionError(getErrorMessage(err, "Failed to close maintenance request."));
     } finally {
@@ -50,15 +57,15 @@ export const TenantMaintenanceDetailPage: React.FC = () => {
     }
   };
 
-  if (loading) {
+  if (isPending) {
     return (
       <Layout>
-        <p className="subtitle">Loading maintenance request...</p>
+        <DetailPageSkeleton showStats={false} label="Loading maintenance request..." />
       </Layout>
     );
   }
 
-  if (!request) {
+  if (isError || !request) {
     return (
       <Layout
         banner={
@@ -69,7 +76,10 @@ export const TenantMaintenanceDetailPage: React.FC = () => {
           />
         }
       >
-        <div className="alert alert-error">{error || "Maintenance request not found."}</div>
+        <ErrorState
+          error={parsedError ?? "Maintenance request not found."}
+          onRetry={() => void refetch()}
+        />
       </Layout>
     );
   }
@@ -99,10 +109,11 @@ export const TenantMaintenanceDetailPage: React.FC = () => {
         description="View maintenance request status and repair resolution details."
       />
 
-      {(error || actionError) && (
-        <div className="alert alert-error">{actionError || error}</div>
+      {actionError && (
+        <div className="alert alert-error" role="alert">
+          {actionError}
+        </div>
       )}
-      {actionSuccess && <div className="alert alert-success">{actionSuccess}</div>}
 
       <div className="contentGrid">
         <LongSection title="Issue & Repair Progress">

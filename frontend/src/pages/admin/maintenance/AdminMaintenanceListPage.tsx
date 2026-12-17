@@ -1,13 +1,18 @@
 import React, { useState } from "react";
 import { SubBanner } from "../../../components/banner/SubBanner";
 import { StatCard } from "../../../components/card/StatCard";
+import { EmptyState } from "../../../components/common/EmptyState";
+import { ErrorState } from "../../../components/common/ErrorState";
 import { PageSeo } from "../../../components/common/PageSeo";
 import { Pagination } from "../../../components/common/Pagination";
 import { Layout } from "../../../components/layout/Layout";
 import { LongSection } from "../../../components/section/LongSection";
 import { QuickInfoSection } from "../../../components/section/QuickInfoSection";
+import { StatCardSkeleton, TableSkeleton } from "../../../components/skeleton";
 import { StatusBadge } from "../../../components/StatusBadge";
+import { DEFAULT_ADMIN_PAGE_SIZE } from "../../../constants/pagination";
 import { useAuthQuery } from "../../../hooks/useAuthQuery";
+import { queryKeys } from "../../../lib/queryKeys";
 import { AdminMaintenanceAPIs } from "../../../services/apis/admin/AdminMaintenanceAPIs";
 import { formatCurrency, formatDate, truncateText } from "../../../utils/Formatter";
 import styles from "./AdminMaintenanceListPage.module.css";
@@ -19,9 +24,9 @@ export const AdminMaintenanceListPage: React.FC = () => {
   const [appliedSearch, setAppliedSearch] = useState("");
   const [appliedDistrict, setAppliedDistrict] = useState("");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
+  const [pageSize, setPageSize] = useState(DEFAULT_ADMIN_PAGE_SIZE);
 
-  const { data, loading, error, refetch } = useAuthQuery(
+  const { data, isPending, isFetching, isError, parsedError, refetch } = useAuthQuery(
     (signal) =>
       AdminMaintenanceAPIs.getAllRequests(
         {
@@ -33,14 +38,27 @@ export const AdminMaintenanceListPage: React.FC = () => {
         },
         signal
       ),
-    [statusFilter, appliedDistrict, appliedSearch, page, pageSize]
+    queryKeys.maintenance.admin({ statusFilter, appliedDistrict, appliedSearch, page, pageSize })
   );
 
   const items = data?.items ?? [];
   const totalCount = data?.totalCount ?? 0;
-  const openOrProgress = items.filter((r) => r.status === "Open" || r.status === "In Progress").length;
-  const resolvedOrClosed = items.filter((r) => r.status === "Resolved" || r.status === "Closed").length;
+  const openOrProgress = items.filter(
+    (r) => r.status === "Open" || r.status === "In Progress"
+  ).length;
+  const resolvedOrClosed = items.filter(
+    (r) => r.status === "Resolved" || r.status === "Closed"
+  ).length;
   const pageExpenseTotal = items.reduce((sum, r) => sum + r.recordedExpense, 0);
+
+  const resetFilters = () => {
+    setStatusFilter("");
+    setDistrictFilter("");
+    setAppliedDistrict("");
+    setSearchInput("");
+    setAppliedSearch("");
+    setPage(1);
+  };
 
   return (
     <Layout
@@ -56,21 +74,26 @@ export const AdminMaintenanceListPage: React.FC = () => {
         description="Platform-wide oversight of tenant maintenance requests and landlord repair expenses."
       />
 
-      {error && <div className="alert alert-error">{error}</div>}
-
-      <div className="statsRow">
-        <StatCard label="Total Requests" value={totalCount} variant="primary" />
-        <StatCard label="Open / In Progress (Page)" value={openOrProgress} variant="warning" />
-        <StatCard label="Resolved / Closed (Page)" value={resolvedOrClosed} variant="success" />
-        <StatCard label="Logged Landlord Expenses (Page)" value={formatCurrency(pageExpenseTotal)} />
-      </div>
+      {isPending ? (
+        <StatCardSkeleton count={4} label="Loading maintenance metrics..." />
+      ) : (
+        <div className="statsRow">
+          <StatCard label="Total Requests" value={totalCount} variant="primary" />
+          <StatCard label="Open / In Progress (Page)" value={openOrProgress} variant="warning" />
+          <StatCard label="Resolved / Closed (Page)" value={resolvedOrClosed} variant="success" />
+          <StatCard
+            label="Logged Landlord Expenses (Page)"
+            value={formatCurrency(pageExpenseTotal)}
+          />
+        </div>
+      )}
 
       <div className="contentGrid">
         <LongSection
           title="All Maintenance Requests"
           headerAction={
             <button type="button" className="btn btn-outline btn-sm" onClick={() => void refetch()}>
-              Refresh
+              {isFetching && !isPending ? "Refreshing..." : "Refresh"}
             </button>
           }
         >
@@ -85,6 +108,7 @@ export const AdminMaintenanceListPage: React.FC = () => {
           >
             <input
               type="text"
+              aria-label="Search maintenance requests"
               className={styles.searchInput}
               placeholder="Search tenant, landlord, property, or description..."
               value={searchInput}
@@ -92,6 +116,7 @@ export const AdminMaintenanceListPage: React.FC = () => {
             />
             <input
               type="text"
+              aria-label="Filter by district"
               className={styles.selectField}
               placeholder="District..."
               value={districtFilter}
@@ -116,27 +141,25 @@ export const AdminMaintenanceListPage: React.FC = () => {
               Apply
             </button>
             {(statusFilter || appliedDistrict || appliedSearch) && (
-              <button
-                type="button"
-                className="btn btn-outline"
-                onClick={() => {
-                  setStatusFilter("");
-                  setDistrictFilter("");
-                  setAppliedDistrict("");
-                  setSearchInput("");
-                  setAppliedSearch("");
-                  setPage(1);
-                }}
-              >
+              <button type="button" className="btn btn-outline" onClick={resetFilters}>
                 Reset
               </button>
             )}
           </form>
 
-          {loading ? (
-            <p className={styles.emptyText}>Loading platform maintenance requests...</p>
+          {isPending ? (
+            <TableSkeleton rows={6} columns={7} label="Loading platform maintenance requests..." />
+          ) : isError ? (
+            <ErrorState error={parsedError} onRetry={() => void refetch()} />
           ) : items.length === 0 ? (
-            <p className={styles.emptyText}>No maintenance requests match your filters.</p>
+            <EmptyState
+              title="No Maintenance Requests Found"
+              description="No maintenance requests match your selected filters."
+              actionLabel={
+                statusFilter || appliedDistrict || appliedSearch ? "Reset Filters" : undefined
+              }
+              onAction={statusFilter || appliedDistrict || appliedSearch ? resetFilters : undefined}
+            />
           ) : (
             <>
               <div className={styles.tableWrap}>
@@ -174,8 +197,8 @@ export const AdminMaintenanceListPage: React.FC = () => {
                           {req.actualCost != null
                             ? formatCurrency(req.actualCost)
                             : req.estimatedCost != null
-                            ? `Est. ${formatCurrency(req.estimatedCost)}`
-                            : "—"}
+                              ? `Est. ${formatCurrency(req.estimatedCost)}`
+                              : "—"}
                         </td>
                         <td>{req.resolutionMethod || "—"}</td>
                         <td>

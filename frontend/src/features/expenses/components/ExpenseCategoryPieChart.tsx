@@ -1,22 +1,10 @@
 import React from "react";
+import { getExpenseCategoryColor } from "../../../constants/chartColors";
 import type { ExpenseCategoryBreakdown } from "../types";
 
 interface Props {
   breakdown: ExpenseCategoryBreakdown[];
   totalExpenses: number;
-}
-
-const CATEGORY_COLORS: Record<string, string> = {
-  Maintenance: "#f59e0b",
-  "Service Order": "#3b82f6",
-  Penalty: "#ef4444",
-  Other: "#10b981",
-};
-
-function getColor(category: string, index: number): string {
-  if (CATEGORY_COLORS[category]) return CATEGORY_COLORS[category];
-  const fallback = ["#6366f1", "#ec4899", "#14b8a6", "#8b5cf6"];
-  return fallback[index % fallback.length];
 }
 
 export const ExpenseCategoryPieChart: React.FC<Props> = ({ breakdown, totalExpenses }) => {
@@ -35,34 +23,52 @@ export const ExpenseCategoryPieChart: React.FC<Props> = ({ breakdown, totalExpen
 
   const radius = 72;
   const circumference = 2 * Math.PI * radius;
-  let cumulativeOffset = 0;
+  const slices = positiveItems.reduce<
+    Array<{
+      category: string;
+      color: string;
+      strokeDasharray: string;
+      strokeDashoffset: number;
+    }>
+  >((acc, item, idx) => {
+    const prevDashSum = acc.reduce(
+      (total, _slice, i) => total + (positiveItems[i].totalAmount / sum) * circumference,
+      0
+    );
+    const dash = (item.totalAmount / sum) * circumference;
+    acc.push({
+      category: item.category,
+      color: getExpenseCategoryColor(item.category, idx),
+      strokeDasharray: `${dash} ${circumference - dash}`,
+      strokeDashoffset: -prevDashSum,
+    });
+    return acc;
+  }, []);
 
   return (
     <div className="donut-chart-wrap">
       <div className="donut-svg-box">
-        <svg viewBox="0 0 200 200" width="200" height="200" role="img" aria-label="Expense breakdown by category">
+        <svg
+          viewBox="0 0 200 200"
+          width="200"
+          height="200"
+          role="img"
+          aria-label="Expense breakdown by category"
+        >
           <g transform="rotate(-90 100 100)">
-            {positiveItems.map((item, idx) => {
-              const fraction = item.totalAmount / sum;
-              const dash = fraction * circumference;
-              const strokeDasharray = `${dash} ${circumference - dash}`;
-              const strokeDashoffset = -cumulativeOffset;
-              cumulativeOffset += dash;
-
-              return (
-                <circle
-                  key={item.category}
-                  cx="100"
-                  cy="100"
-                  r={radius}
-                  fill="transparent"
-                  stroke={getColor(item.category, idx)}
-                  strokeWidth="30"
-                  strokeDasharray={strokeDasharray}
-                  strokeDashoffset={strokeDashoffset}
-                />
-              );
-            })}
+            {slices.map((slice) => (
+              <circle
+                key={slice.category}
+                cx="100"
+                cy="100"
+                r={radius}
+                fill="transparent"
+                stroke={slice.color}
+                strokeWidth="30"
+                strokeDasharray={slice.strokeDasharray}
+                strokeDashoffset={slice.strokeDashoffset}
+              />
+            ))}
           </g>
         </svg>
         <div className="donut-center-label">
@@ -76,7 +82,7 @@ export const ExpenseCategoryPieChart: React.FC<Props> = ({ breakdown, totalExpen
           <div key={item.category} className="donut-legend-row">
             <span
               className="donut-swatch"
-              style={{ backgroundColor: getColor(item.category, idx) }}
+              style={{ backgroundColor: getExpenseCategoryColor(item.category, idx) }}
               aria-hidden="true"
             />
             <div className="donut-legend-text">

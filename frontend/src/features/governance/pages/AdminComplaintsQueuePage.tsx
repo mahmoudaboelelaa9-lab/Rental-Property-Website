@@ -1,29 +1,36 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { extractErrorMessage } from "../../../api/axiosClient";
-import { ConfirmDialog } from "../../../components/ConfirmDialog";
-import { StatusBadge } from "../../../components/StatusBadge";
+import { EmptyState } from "../../../components/common/EmptyState";
+import { ErrorState } from "../../../components/common/ErrorState";
+import { PageSeo } from "../../../components/common/PageSeo";
+import { Pagination } from "../../../components/common/Pagination";
+import { ConfirmModal } from "../../../components/modal/ConfirmModal";
+import { StatCardSkeleton, TableSkeleton } from "../../../components/skeleton";
+import { DEFAULT_ADMIN_PAGE_SIZE } from "../../../constants/pagination";
+import { ROUTES } from "../../../constants/routes";
+import { useAuthQuery } from "../../../hooks/useAuthQuery";
+import { useToast } from "../../../hooks/useToast";
+import { queryClient } from "../../../lib/queryClient";
+import { queryKeys } from "../../../lib/queryKeys";
+import { getErrorMessage } from "../../../utils/ErrorHandling";
 import { governanceApi } from "../api";
+import { ComplaintQueueCard } from "../components/ComplaintQueueCard";
 import { IssueBanModal } from "../components/IssueBanModal";
 import { IssuePenaltyModal } from "../components/IssuePenaltyModal";
 import type { ComplaintItem } from "../types";
 
 export const AdminComplaintsQueuePage: React.FC = () => {
   const navigate = useNavigate();
-
-  const [complaints, setComplaints] = useState<ComplaintItem[]>([]);
-  const [totalCount, setTotalCount] = useState(0);
-  const [page, setPage] = useState(1);
-  const pageSize = 20;
+  const toast = useToast();
 
   const [statusFilter, setStatusFilter] = useState("");
   const [filedByFilter, setFiledByFilter] = useState("");
-  const [districtFilter, setDistrictFilter] = useState("");
-  const [search, setSearch] = useState("");
-
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
+  const [districtInput, setDistrictInput] = useState("");
+  const [appliedDistrict, setAppliedDistrict] = useState("");
+  const [searchInput, setSearchInput] = useState("");
+  const [appliedSearch, setAppliedSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_ADMIN_PAGE_SIZE);
 
   const [transitionTarget, setTransitionTarget] = useState<{
     complaint: ComplaintItem;
@@ -34,31 +41,25 @@ export const AdminComplaintsQueuePage: React.FC = () => {
   const [penaltyComplaint, setPenaltyComplaint] = useState<ComplaintItem | null>(null);
   const [banComplaint, setBanComplaint] = useState<ComplaintItem | null>(null);
 
-  const fetchComplaints = async (targetPage = page) => {
-    setLoading(true);
-    setError("");
-    try {
-      const data = await governanceApi.getAdminComplaints({
-        status: statusFilter || undefined,
-        filedBy: filedByFilter || undefined,
-        district: districtFilter.trim() || undefined,
-        search: search.trim() || undefined,
-        page: targetPage,
-        pageSize,
-      });
-      setComplaints(data.items);
-      setTotalCount(data.totalCount);
-      setPage(data.page);
-    } catch (err) {
-      setError(extractErrorMessage(err, "Failed to load complaints queue."));
-    } finally {
-      setLoading(false);
-    }
-  };
+  const filterParams = useMemo(
+    () => ({
+      status: statusFilter || undefined,
+      filedBy: filedByFilter || undefined,
+      district: appliedDistrict || undefined,
+      search: appliedSearch || undefined,
+      page,
+      pageSize,
+    }),
+    [statusFilter, filedByFilter, appliedDistrict, appliedSearch, page, pageSize]
+  );
 
-  useEffect(() => {
-    fetchComplaints(1);
-  }, [statusFilter, filedByFilter]);
+  const { data, isPending, isFetching, isError, error, refetch } = useAuthQuery(
+    (signal) => governanceApi.getAdminComplaints(filterParams, signal),
+    queryKeys.governance.adminComplaints(filterParams)
+  );
+
+  const complaints = useMemo(() => data?.items ?? [], [data]);
+  const totalCount = data?.totalCount ?? 0;
 
   const kpis = useMemo(() => {
     const openCount = complaints.filter((c) => c.status === "Open").length;
@@ -69,23 +70,19 @@ export const AdminComplaintsQueuePage: React.FC = () => {
     return { openCount, inProgressCount, closedCount };
   }, [complaints]);
 
-  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
-
   const handleConfirmTransition = async () => {
     if (!transitionTarget) return;
     setUpdatingStatus(true);
-    setError("");
-    setSuccess("");
     try {
       await governanceApi.updateComplaintStatus(
         transitionTarget.complaint.complaintId,
         transitionTarget.nextStatus
       );
-      setSuccess(`Complaint marked as ${transitionTarget.nextStatus}.`);
+      toast.success(`Complaint marked as ${transitionTarget.nextStatus}.`);
       setTransitionTarget(null);
-      await fetchComplaints(page);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.governance.all });
     } catch (err) {
-      setError(extractErrorMessage(err, "Failed to update complaint status."));
+      toast.error(getErrorMessage(err, "Failed to update complaint status."));
       setTransitionTarget(null);
     } finally {
       setUpdatingStatus(false);
@@ -94,64 +91,88 @@ export const AdminComplaintsQueuePage: React.FC = () => {
 
   return (
     <div className="page-container">
+      <PageSeo title="Complaints Queue" />
       <div className="page-header">
         <div>
           <h2>Complaints Queue</h2>
           <p className="subtitle">
             Investigate Tenant & Landlord complaints and take direct enforcement actions
+            {isFetching && !isPending ? " · Refreshing..." : ""}
           </p>
         </div>
       </div>
 
-      <div className="kpi-grid">
-        <div className="kpi-card">
-          <div className="kpi-label">Total Matching Complaints</div>
-          <div className="kpi-value">{totalCount}</div>
+      {isPending && !data ? (
+        <div className="kpi-grid">
+          <StatCardSkeleton count={4} />
         </div>
-        <div className="kpi-card">
-          <div className="kpi-label">Open (This Page)</div>
-          <div className="kpi-value">{kpis.openCount}</div>
+      ) : (
+        <div className="kpi-grid">
+          <div className="kpi-card">
+            <div className="kpi-label">Total Matching Complaints</div>
+            <div className="kpi-value">{totalCount}</div>
+          </div>
+          <div className="kpi-card">
+            <div className="kpi-label">Open (This Page)</div>
+            <div className="kpi-value">{kpis.openCount}</div>
+          </div>
+          <div className="kpi-card">
+            <div className="kpi-label">In Progress (This Page)</div>
+            <div className="kpi-value">{kpis.inProgressCount}</div>
+          </div>
+          <div className="kpi-card">
+            <div className="kpi-label">Resolved / Dismissed (This Page)</div>
+            <div className="kpi-value">{kpis.closedCount}</div>
+          </div>
         </div>
-        <div className="kpi-card">
-          <div className="kpi-label">In Progress (This Page)</div>
-          <div className="kpi-value">{kpis.inProgressCount}</div>
-        </div>
-        <div className="kpi-card">
-          <div className="kpi-label">Resolved / Dismissed (This Page)</div>
-          <div className="kpi-value">{kpis.closedCount}</div>
-        </div>
-      </div>
-
-      {error && <div className="alert alert-error">{error}</div>}
-      {success && <div className="alert alert-success">{success}</div>}
+      )}
 
       <div className="card">
         <form
           className="toolbar"
           onSubmit={(e) => {
             e.preventDefault();
-            fetchComplaints(1);
+            setAppliedSearch(searchInput.trim());
+            setAppliedDistrict(districtInput.trim());
+            setPage(1);
           }}
         >
           <input
+            type="search"
+            aria-label="Search complaints"
             placeholder="Search description, address, name, or username..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
           />
           <input
+            aria-label="Filter by district"
             placeholder="District..."
-            value={districtFilter}
-            onChange={(e) => setDistrictFilter(e.target.value)}
+            value={districtInput}
+            onChange={(e) => setDistrictInput(e.target.value)}
             style={{ maxWidth: 180 }}
           />
-          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+          <select
+            aria-label="Filter by complaint status"
+            value={statusFilter}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setPage(1);
+            }}
+          >
             <option value="">All Statuses</option>
             <option value="Open">Open</option>
             <option value="In Progress">In Progress</option>
             <option value="Resolved">Resolved</option>
             <option value="Dismissed">Dismissed</option>
           </select>
-          <select value={filedByFilter} onChange={(e) => setFiledByFilter(e.target.value)}>
+          <select
+            aria-label="Filter by complainant role"
+            value={filedByFilter}
+            onChange={(e) => {
+              setFiledByFilter(e.target.value);
+              setPage(1);
+            }}
+          >
             <option value="">Filed By (All)</option>
             <option value="Tenant">Tenant</option>
             <option value="Landlord">Landlord</option>
@@ -159,21 +180,28 @@ export const AdminComplaintsQueuePage: React.FC = () => {
           <button type="submit" className="btn btn-primary">
             Filter
           </button>
-          <button type="button" className="btn btn-outline" onClick={() => fetchComplaints(page)}>
+          <button type="button" className="btn btn-outline" onClick={refetch}>
             Refresh
           </button>
         </form>
 
-        {loading ? (
-          <p>Loading complaints...</p>
+        {isPending && !data ? (
+          <TableSkeleton rows={6} columns={5} label="Loading complaints..." />
+        ) : isError && !data ? (
+          <ErrorState
+            error={error}
+            fallbackMessage="Failed to load complaints queue."
+            onRetry={refetch}
+          />
         ) : complaints.length === 0 ? (
-          <p className="subtitle" style={{ margin: 0 }}>
-            No complaints match the selected filters.
-          </p>
+          <EmptyState
+            title="No matching complaints"
+            description="No complaints match the selected filters."
+          />
         ) : (
           <>
             <div className="table-wrap">
-              <table>
+              <table data-testid="admin-complaints-table">
                 <thead>
                   <tr>
                     <th>Property & Parties</th>
@@ -184,179 +212,43 @@ export const AdminComplaintsQueuePage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {complaints.map((c) => {
-                    const isResolved = c.status === "Resolved";
-                    const isDismissed = c.status === "Dismissed";
-                    return (
-                      <tr key={c.complaintId}>
-                        <td>
-                          <strong>{c.propertyAddress}</strong>
-                          <div className="field-hint">{c.district}</div>
-                          <div className="field-hint">
-                            Tenant: <strong>{c.tenantName}</strong>{" "}
-                            {c.tenantUserName ? `(@${c.tenantUserName})` : ""}
-                          </div>
-                          <div className="field-hint">
-                            Landlord: <strong>{c.landlordName}</strong>{" "}
-                            {c.landlordUserName ? `(@${c.landlordUserName})` : ""}
-                          </div>
-                        </td>
-                        <td style={{ maxWidth: 320 }}>
-                          <div style={{ marginBottom: "0.3rem" }}>
-                            <span className={`role-badge role-${c.filedBy.toLowerCase()}`}>
-                              Filed by {c.filedBy}
-                            </span>
-                            {c.penaltyCount > 0 && (
-                              <span className="field-hint" style={{ marginLeft: "0.45rem" }}>
-                                · {c.penaltyCount}{" "}
-                                {c.penaltyCount === 1 ? "penalty linked" : "penalties linked"}
-                              </span>
-                            )}
-                          </div>
-                          <div>{c.description}</div>
-                        </td>
-                        <td>
-                          <StatusBadge status={c.status} />
-                          <div className="field-hint" style={{ marginTop: "0.3rem" }}>
-                            {c.adminName ? `Handler: ${c.adminName}` : "Unassigned"}
-                          </div>
-                        </td>
-                        <td>
-                          <div>{new Date(c.createdAt).toLocaleString()}</div>
-                          {c.resolvedAt && (
-                            <div className="field-hint">
-                              Closed: {new Date(c.resolvedAt).toLocaleString()}
-                            </div>
-                          )}
-                        </td>
-                        <td>
-                          {isResolved ? (
-                            <span className="field-hint" style={{ fontWeight: 600 }}>
-                              Resolved (Read-Only)
-                            </span>
-                          ) : (
-                            <>
-                              <div className="action-row" style={{ marginBottom: "0.4rem" }}>
-                                {c.status === "Open" && (
-                                  <button
-                                    type="button"
-                                    className="btn btn-outline btn-sm"
-                                    onClick={() =>
-                                      setTransitionTarget({
-                                        complaint: c,
-                                        nextStatus: "In Progress",
-                                      })
-                                    }
-                                  >
-                                    Start Investigation
-                                  </button>
-                                )}
-                                {isDismissed && (
-                                  <button
-                                    type="button"
-                                    className="btn btn-outline btn-sm"
-                                    onClick={() =>
-                                      setTransitionTarget({
-                                        complaint: c,
-                                        nextStatus: "In Progress",
-                                      })
-                                    }
-                                  >
-                                    Reopen (In Progress)
-                                  </button>
-                                )}
-                                <button
-                                  type="button"
-                                  className="btn btn-success btn-sm"
-                                  onClick={() =>
-                                    setTransitionTarget({ complaint: c, nextStatus: "Resolved" })
-                                  }
-                                >
-                                  Resolve
-                                </button>
-                                {!isDismissed && (
-                                  <button
-                                    type="button"
-                                    className="btn btn-warning btn-sm"
-                                    onClick={() =>
-                                      setTransitionTarget({
-                                        complaint: c,
-                                        nextStatus: "Dismissed",
-                                      })
-                                    }
-                                  >
-                                    Dismiss
-                                  </button>
-                                )}
-                              </div>
-
-                              <div className="action-row">
-                                <button
-                                  type="button"
-                                  className="btn btn-outline btn-sm"
-                                  onClick={() => setPenaltyComplaint(c)}
-                                >
-                                  Impose Penalty
-                                </button>
-                                <button
-                                  type="button"
-                                  className="btn btn-danger btn-sm"
-                                  onClick={() => setBanComplaint(c)}
-                                >
-                                  Ban User
-                                </button>
-                                <button
-                                  type="button"
-                                  className="btn btn-outline btn-sm"
-                                  onClick={() =>
-                                    navigate(
-                                      `/admin/invoices?leaseId=${c.leaseId}&search=${encodeURIComponent(
-                                        c.tenantUserName || c.tenantName
-                                      )}&context=${encodeURIComponent(
-                                        `${c.propertyAddress} — ${c.tenantName}`
-                                      )}`
-                                    )
-                                  }
-                                >
-                                  Adjust Tenant Invoice
-                                </button>
-                              </div>
-                            </>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
+                  {complaints.map((c) => (
+                    <ComplaintQueueCard
+                      key={c.complaintId}
+                      complaint={c}
+                      onTransition={(comp, nextStatus) =>
+                        setTransitionTarget({ complaint: comp, nextStatus })
+                      }
+                      onPenalty={setPenaltyComplaint}
+                      onBan={setBanComplaint}
+                      onAdjustInvoice={(comp) =>
+                        navigate(
+                          `${ROUTES.ADMIN.INVOICES}?leaseId=${comp.leaseId}&search=${encodeURIComponent(
+                            comp.tenantUserName || comp.tenantName
+                          )}&context=${encodeURIComponent(
+                            `${comp.propertyAddress} — ${comp.tenantName}`
+                          )}`
+                        )
+                      }
+                    />
+                  ))}
                 </tbody>
               </table>
             </div>
 
-            <div
-              className="action-row"
-              style={{ justifyContent: "space-between", marginTop: "1rem" }}
-            >
-              <span className="field-hint">
-                Showing page {page} of {totalPages} ({totalCount} total complaints)
-              </span>
-              <div className="action-row">
-                <button
-                  type="button"
-                  className="btn btn-outline btn-sm"
-                  disabled={page <= 1}
-                  onClick={() => fetchComplaints(page - 1)}
-                >
-                  Previous
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-outline btn-sm"
-                  disabled={page >= totalPages}
-                  onClick={() => fetchComplaints(page + 1)}
-                >
-                  Next
-                </button>
-              </div>
-            </div>
+            {data && (
+              <Pagination
+                page={data.page}
+                totalPages={data.totalPages}
+                totalCount={data.totalCount}
+                pageSize={data.pageSize}
+                onPageChange={setPage}
+                onPageSizeChange={(next) => {
+                  setPageSize(next);
+                  setPage(1);
+                }}
+              />
+            )}
           </>
         )}
       </div>
@@ -366,8 +258,8 @@ export const AdminComplaintsQueuePage: React.FC = () => {
         preselectedComplaint={penaltyComplaint}
         onClose={() => setPenaltyComplaint(null)}
         onCreated={() => {
-          setSuccess("Complaint-linked financial penalty issued successfully.");
-          fetchComplaints(page);
+          toast.success("Complaint-linked financial penalty issued successfully.");
+          void queryClient.invalidateQueries({ queryKey: queryKeys.governance.all });
         }}
       />
 
@@ -376,12 +268,12 @@ export const AdminComplaintsQueuePage: React.FC = () => {
         preselectedComplaint={banComplaint}
         onClose={() => setBanComplaint(null)}
         onBanned={() => {
-          setSuccess("Complaint-linked user ban issued successfully.");
-          fetchComplaints(page);
+          toast.success("Complaint-linked user ban issued successfully.");
+          void queryClient.invalidateQueries({ queryKey: queryKeys.governance.all });
         }}
       />
 
-      <ConfirmDialog
+      <ConfirmModal
         open={Boolean(transitionTarget)}
         title={`Mark Complaint as ${transitionTarget?.nextStatus ?? ""}`}
         message={
@@ -392,12 +284,12 @@ export const AdminComplaintsQueuePage: React.FC = () => {
             : ""
         }
         confirmLabel={transitionTarget?.nextStatus ?? "Confirm"}
-        confirmVariant={
+        variant={
           transitionTarget?.nextStatus === "Resolved"
             ? "success"
             : transitionTarget?.nextStatus === "Dismissed"
-            ? "warning"
-            : "primary"
+              ? "warning"
+              : "primary"
         }
         busy={updatingStatus}
         onConfirm={handleConfirmTransition}

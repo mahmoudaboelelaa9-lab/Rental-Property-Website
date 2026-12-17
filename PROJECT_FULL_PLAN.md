@@ -185,6 +185,25 @@ Menus are organized strictly around **what users do**, never around database tab
 - **Landlord Sidebar:** `My Properties` · `Viewing Requests` · `Tenant Applications` · `My Tenants & Leases` · `Rent Payments & Overdue` · `Maintenance Requests` · `Move-Out Inspections` · `Service Marketplace & Orders` · `Property Expenses` · `Financial Reports` · `Reviews & Tenant Ratings` · `Complaints & Penalties` · `Account & Password`
 - **Admin Sidebar:** `Executive Dashboard` (Managerial Reports) · `Detailed Reports` · `User Accounts` · `Property Moderation` · `Standard Amenities` · `Platform Leases` · `Invoices & Payments` · `Complaints Queue` · `Penalties & Bans` · `Service Catalog` · `Account & Password`
 
+### 3.3 Senior Staff Frontend Engineering Standards & Dedicated Skeleton Loading System (Part 6 Implemented)
+Every screen, modal, table, chart, and form across `frontend/src/` enforces the following 8 production standards:
+1. **TypeScript Strictness & Automated Tooling:** `strict: true`, `noUnusedLocals`, and `noUnusedParameters` in `tsconfig.app.json`; zero `any`; zero `console.*`; ESLint (`--max-warnings 0` including `react-hooks/exhaustive-deps` & React 19 compiler rules); Prettier formatting (`format:check`); and `Husky` + `lint-staged` pre-commit quality gates.
+2. **Feature Colocation, No God Components & Centralized Constants:** Monolithic pages (`LeaseDetailsPage`, `PropertyDetailsPage`, `AdminPropertiesPage`, `AdminInvoicesAuditPage`, `AdminUsersPage`, `LandlordApplicationsPage`, `LandlordPropertyFormPage`, `LandlordServiceMarketplacePage`, `AdminReports` & `LandlordReports`) are decomposed into single-responsibility hooks and subcomponents. Shared limits, routes, statuses, pagination bounds, chart color CSS variables, and env vars (`import.meta.env`) live in `src/constants/`.
+3. **Four UI States & Dedicated Skeleton System (`src/components/skeleton/`):**
+   - `Skeleton` / `SkeletonRegion`, `StatCardSkeleton`, `TableSkeleton`, `DetailPageSkeleton`, `CardGridSkeleton`, `ChartSkeleton`, `FormSkeleton`, and `InlineSpinner` (reserved strictly for inline button pending states).
+   - Every skeleton region uses `role="status" aria-busy="true"` + `.sr-only` loading announcement + `aria-hidden="true"` shimmer blocks and respects `@media (prefers-reduced-motion: reduce)`. Zero raw `"Loading..."` placeholders or generic page spinners remain.
+   - Paired with intentional `<EmptyState />`, RFC 7807 `<ErrorState onRetry />`, and `<ToastContainer />` (`useToast()`) notifications.
+4. **Server State (TanStack Query), Single API Client & RHF + Zod Forms:**
+   - `@tanstack/react-query` (`src/lib/queryClient.ts`, `src/lib/queryKeys.ts`, `useAuthQuery`) replaces manual `useEffect` fetching with request `AbortSignal` cancellation, caching (`staleTime`), background refresh awareness (`isPending` vs `isFetching`), and mutation cache invalidation.
+   - All HTTP calls route through `services/apis/client.ts`. All multi-field forms use `react-hook-form` + `@hookform/resolvers/zod` (`src/schemas/`).
+5. **Token-Driven Design System, Mobile-First Responsiveness & a11y:**
+   - CSS custom properties in `src/index.css` & `src/styles.css` power both Light and Dark themes (zero arbitrary hardcoded hex colors in TSX or CSS Modules).
+   - Accessible `<BaseModal>` (Escape-to-close, backdrop click guard, ARIA dialog semantics), semantic `<button type="button|submit">`, `<label htmlFor>`, zero `<div onClick>`, and responsive grids at `375px` / `768px` / `1280px+`.
+6. **Code Splitting, Core Web Vitals & Server Pagination:**
+   - All routes in `src/routes/{publicRoutes,tenantRoutes,landlordRoutes,adminRoutes}.tsx` are `React.lazy` loaded behind `<LazyRoute>` with route-appropriate Skeleton fallbacks, plus manual Vite chunk splitting (`vite.config.ts`) and server-side `<Pagination>` across all list views.
+7. **Frontend Security & Error Monitoring:** Global & route-level `<ErrorBoundary>`, zero `dangerouslySetInnerHTML`, zero secrets in `.env*`/`src/`, strict `userName` read-only lock in `ProfilePage`, and Sentry-ready `src/utils/errorMonitoring.ts`.
+8. **Vitest Unit Tests & E2E Readiness:** Automated Vitest + Testing Library suites (`src/schemas/__tests__/`, `src/utils/__tests__/`, `src/components/skeleton/__tests__/`) plus semantic roles and `data-testid` attributes on core flows.
+
 ---
 
 ## 4. Complete Module-by-Module Breakdown

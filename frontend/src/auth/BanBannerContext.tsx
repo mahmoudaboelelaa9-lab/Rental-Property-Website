@@ -1,9 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
-import {
-  BAN_NOTICE_EVENT,
-  BAN_STORAGE_KEY,
-  type BanErrorPayload,
-} from "../api/axiosClient";
+import { BAN_NOTICE_EVENT, BAN_STORAGE_KEY, type BanErrorPayload } from "../api/axiosClient";
 
 interface BanBannerContextValue {
   banNotice: BanErrorPayload | null;

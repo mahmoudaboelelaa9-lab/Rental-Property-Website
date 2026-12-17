@@ -1,180 +1,98 @@
-import React, { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
-import { extractErrorMessage } from "../../../api/axiosClient";
+import React, { useMemo, useState } from "react";
 import { useAuth } from "../../../auth/AuthContext";
-import { ConfirmDialog } from "../../../components/ConfirmDialog";
-import { StatusBadge } from "../../../components/StatusBadge";
+import { EmptyState } from "../../../components/common/EmptyState";
+import { ErrorState } from "../../../components/common/ErrorState";
+import { PageSeo } from "../../../components/common/PageSeo";
+import { Pagination } from "../../../components/common/Pagination";
+import { TableSkeleton } from "../../../components/skeleton";
+import { DEFAULT_PAGE_SIZE } from "../../../constants/pagination";
+import { ROUTES } from "../../../constants/routes";
+import { useAuthQuery } from "../../../hooks/useAuthQuery";
+import { queryKeys } from "../../../lib/queryKeys";
 import { PropertyAPIs } from "../../../services/apis/shared/PropertyAPIs";
 import { leasesApi } from "../api";
-import { LEASE_STATUS_OPTIONS, type LeaseSummary } from "../types";
-
-type PendingAction =
-  | { kind: "request"; lease: LeaseSummary }
-  | { kind: "cancel"; lease: LeaseSummary }
-  | { kind: "approve"; lease: LeaseSummary }
-  | { kind: "reject"; lease: LeaseSummary }
-  | { kind: "terminate"; lease: LeaseSummary };
+import { LeasesTable } from "../components/LeasesTable";
+import {
+  LeaseTerminationModals,
+  type LeaseActionTarget,
+} from "../components/LeaseTerminationModals";
+import { LEASE_STATUS_OPTIONS } from "../types";
 
 export const LeasesListPage: React.FC = () => {
   const { user } = useAuth();
   const isAdmin = user?.role === "Admin";
   const isLandlord = user?.role === "Landlord";
   const isTenant = user?.role === "Tenant";
+
   const detailBasePath = isAdmin
     ? "/admin/leases"
     : isLandlord
-    ? "/landlord/leases"
-    : "/leases";
+      ? ROUTES.LANDLORD.LEASES
+      : ROUTES.TENANT.LEASES;
 
-  const [leases, setLeases] = useState<LeaseSummary[]>([]);
-  const [districts, setDistricts] = useState<string[]>([]);
   const [statusFilter, setStatusFilter] = useState("");
   const [districtFilter, setDistrictFilter] = useState("");
   const [searchInput, setSearchInput] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
-  const [pendingTerminationCount, setPendingTerminationCount] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
-  const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
-  const [actionBusy, setActionBusy] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
+  const [pendingAction, setPendingAction] = useState<LeaseActionTarget | null>(null);
 
-  const fetchLeases = async (
-    activeStatus = statusFilter,
-    activeDistrict = districtFilter,
-    activeSearch = appliedSearch
-  ) => {
-    setLoading(true);
-    setError("");
-    try {
-      const data = isAdmin
-        ? await leasesApi.getAllAdminLeases({
-            status: activeStatus || undefined,
-            district: activeDistrict || undefined,
-            q: activeSearch || undefined,
-          })
-        : await leasesApi.getMyLeases(activeStatus || undefined);
-      setLeases(data);
+  const districtsQuery = useAuthQuery(
+    (signal) => PropertyAPIs.getDistricts(signal),
+    queryKeys.properties.districts(),
+    { enabled: isAdmin }
+  );
 
-      if (isAdmin) {
-        if (!activeStatus && !activeDistrict && !activeSearch) {
-          setPendingTerminationCount(
-            data.filter((l) => l.status === "Pending Termination").length
-          );
-        } else if (activeStatus === "Pending Termination" && !activeDistrict && !activeSearch) {
-          setPendingTerminationCount(data.length);
-        } else {
-          const pendingList = await leasesApi.getAllAdminLeases({
-            status: "Pending Termination",
-          });
-          setPendingTerminationCount(pendingList.length);
-        }
-      }
-    } catch (err) {
-      setError(extractErrorMessage(err, "Failed to load lease contracts."));
-    } finally {
-      setLoading(false);
-    }
-  };
+  const adminParams = useMemo(
+    () => ({
+      status: statusFilter || undefined,
+      district: districtFilter || undefined,
+      q: appliedSearch || undefined,
+      pageNumber: page,
+      pageSize,
+    }),
+    [statusFilter, districtFilter, appliedSearch, page, pageSize]
+  );
 
-  useEffect(() => {
-    if (!isAdmin) return;
-    const controller = new AbortController();
-    PropertyAPIs.getDistricts(controller.signal).then(setDistricts).catch(() => {});
-    return () => controller.abort();
-  }, [isAdmin]);
+  const mineParams = useMemo(
+    () => ({
+      status: statusFilter || undefined,
+      pageNumber: page,
+      pageSize,
+    }),
+    [statusFilter, page, pageSize]
+  );
 
-  useEffect(() => {
-    void fetchLeases(statusFilter, districtFilter, appliedSearch);
-  }, [isAdmin, statusFilter, districtFilter, appliedSearch]);
+  const listQuery = useAuthQuery(
+    (signal) =>
+      isAdmin
+        ? leasesApi.getAllAdminLeasesPaged(adminParams, signal)
+        : leasesApi.getMyLeasesPaged(mineParams, signal),
+    isAdmin ? queryKeys.leases.admin(adminParams) : queryKeys.leases.mine(mineParams)
+  );
 
-  const handleConfirmAction = async () => {
-    if (!pendingAction) return;
-    setActionBusy(true);
-    setError("");
-    setSuccess("");
-    try {
-      const { kind, lease } = pendingAction;
-      if (kind === "request") {
-        await leasesApi.requestLeaseTermination(lease.leaseId);
-        setSuccess(
-          `Termination requested for ${lease.propertyAddress}. Awaiting Admin approval.`
-        );
-      } else if (kind === "cancel") {
-        await leasesApi.cancelLeaseTerminationRequest(lease.leaseId);
-        setSuccess(
-          `Termination request cancelled for ${lease.propertyAddress}. Lease is Active again.`
-        );
-      } else if (kind === "approve") {
-        const updated = await leasesApi.approveLeaseTermination(lease.leaseId);
-        setSuccess(
-          `Termination approved for ${lease.propertyAddress}. Property status is now ${updated.property.status}.`
-        );
-      } else if (kind === "reject") {
-        await leasesApi.rejectLeaseTermination(lease.leaseId);
-        setSuccess(
-          `Termination request rejected for ${lease.propertyAddress}. Lease returned to Active.`
-        );
-      } else if (kind === "terminate") {
-        const updated = await leasesApi.terminate(lease.leaseId);
-        setSuccess(
-          `Lease terminated for ${lease.propertyAddress}. Property status is now ${updated.property.status}.`
-        );
-      }
-      setPendingAction(null);
-      await fetchLeases(statusFilter);
-    } catch (err) {
-      setError(extractErrorMessage(err, "Failed to process lease action."));
-      setPendingAction(null);
-    } finally {
-      setActionBusy(false);
-    }
-  };
+  const pendingBadgeQuery = useAuthQuery(
+    (signal) =>
+      leasesApi.getAllAdminLeasesPaged(
+        { status: "Pending Termination", pageNumber: 1, pageSize: 1 },
+        signal
+      ),
+    queryKeys.leases.admin({ badge: "pending-termination" }),
+    { enabled: isAdmin }
+  );
 
-  const dialogConfig = (() => {
-    if (!pendingAction) return null;
-    const target = pendingAction.lease.propertyAddress;
-    switch (pendingAction.kind) {
-      case "request":
-        return {
-          title: "Request Lease Termination",
-          message: `Submitting this request will mark the lease for "${target}" as Pending Termination until an Admin reviews and approves it.`,
-          confirmLabel: "Submit Termination Request",
-          confirmVariant: "warning" as const,
-        };
-      case "cancel":
-        return {
-          title: "Cancel Termination Request",
-          message: `Cancel your pending termination request for "${target}"? The lease will return to Active status.`,
-          confirmLabel: "Cancel Request",
-          confirmVariant: "primary" as const,
-        };
-      case "approve":
-        return {
-          title: "Approve Lease Termination",
-          message: `Approve termination for "${target}"? The lease will be marked Terminated and the property will return to Available (if no other ongoing lease exists).`,
-          confirmLabel: "Approve Termination",
-          confirmVariant: "danger" as const,
-        };
-      case "reject":
-        return {
-          title: "Reject Termination Request",
-          message: `Reject the landlord's termination request for "${target}"? The lease will return to Active and the property will remain Rented.`,
-          confirmLabel: "Reject Request",
-          confirmVariant: "primary" as const,
-        };
-      case "terminate":
-        return {
-          title: "Directly Terminate Lease",
-          message: `Directly terminate the active lease for "${target}"? The lease will be marked Terminated and the property will return to Available (if no other ongoing lease exists).`,
-          confirmLabel: "Terminate Lease",
-          confirmVariant: "danger" as const,
-        };
-    }
-  })();
+  const leases = listQuery.data?.items ?? [];
+  const districts = districtsQuery.data ?? [];
+  const pendingTerminationCount = isAdmin
+    ? statusFilter === "Pending Termination" && !districtFilter && !appliedSearch
+      ? (listQuery.data?.totalCount ?? 0)
+      : (pendingBadgeQuery.data?.totalCount ?? 0)
+    : 0;
 
   return (
     <div className="page-container">
+      <PageSeo title={isAdmin ? "All Lease Contracts" : "My Lease Contracts"} />
       <div className="page-header">
         <div>
           <h2>{isAdmin ? "All Lease Contracts" : "My Lease Contracts"}</h2>
@@ -182,11 +100,12 @@ export const LeasesListPage: React.FC = () => {
             {isAdmin
               ? "Review termination requests, edit lease terms, or directly terminate active contracts"
               : isLandlord
-              ? "Manage your active leases, occupants, and submit termination requests for Admin review"
-              : "View your active and past lease contracts and registered occupants"}
+                ? "Manage your active leases, occupants, and submit termination requests for Admin review"
+                : "View your active and past lease contracts and registered occupants"}
+            {listQuery.isFetching && !listQuery.isPending ? " · Refreshing..." : ""}
           </p>
         </div>
-        <button className="btn btn-outline" onClick={() => fetchLeases(statusFilter)}>
+        <button type="button" className="btn btn-outline" onClick={listQuery.refetch}>
           Refresh
         </button>
       </div>
@@ -204,7 +123,10 @@ export const LeasesListPage: React.FC = () => {
             <button
               type="button"
               className="btn btn-primary btn-sm"
-              onClick={() => setStatusFilter("Pending Termination")}
+              onClick={() => {
+                setStatusFilter("Pending Termination");
+                setPage(1);
+              }}
             >
               Review Pending Requests
             </button>
@@ -212,7 +134,10 @@ export const LeasesListPage: React.FC = () => {
             <button
               type="button"
               className="btn btn-outline btn-sm"
-              onClick={() => setStatusFilter("")}
+              onClick={() => {
+                setStatusFilter("");
+                setPage(1);
+              }}
             >
               Show All Leases
             </button>
@@ -220,21 +145,19 @@ export const LeasesListPage: React.FC = () => {
         </div>
       )}
 
-      {error && <div className="alert alert-error">{error}</div>}
-      {success && <div className="alert alert-success">{success}</div>}
-
       <div className="card">
         <form
           className="toolbar"
           onSubmit={(e) => {
             e.preventDefault();
             setAppliedSearch(searchInput.trim());
+            setPage(1);
           }}
         >
           {isAdmin && (
             <>
               <input
-                type="text"
+                type="search"
                 aria-label="Search leases"
                 placeholder="Search property address, district, tenant, or landlord..."
                 value={searchInput}
@@ -243,7 +166,10 @@ export const LeasesListPage: React.FC = () => {
               <select
                 aria-label="Filter leases by district"
                 value={districtFilter}
-                onChange={(e) => setDistrictFilter(e.target.value)}
+                onChange={(e) => {
+                  setDistrictFilter(e.target.value);
+                  setPage(1);
+                }}
               >
                 <option value="">All Districts</option>
                 {districts.map((d) => (
@@ -257,7 +183,10 @@ export const LeasesListPage: React.FC = () => {
           <select
             aria-label="Filter leases by status"
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setPage(1);
+            }}
           >
             <option value="">All Statuses</option>
             {LEASE_STATUS_OPTIONS.map((opt) => (
@@ -283,6 +212,7 @@ export const LeasesListPage: React.FC = () => {
                 setDistrictFilter("");
                 setSearchInput("");
                 setAppliedSearch("");
+                setPage(1);
               }}
             >
               Clear Filters
@@ -290,139 +220,51 @@ export const LeasesListPage: React.FC = () => {
           )}
         </form>
 
-        {loading ? (
-          <p>Loading lease contracts...</p>
+        {listQuery.isPending && !listQuery.data ? (
+          <TableSkeleton rows={6} columns={8} label="Loading lease contracts..." />
+        ) : listQuery.isError && !listQuery.data ? (
+          <ErrorState
+            error={listQuery.error}
+            fallbackMessage="Failed to load lease contracts."
+            onRetry={listQuery.refetch}
+          />
         ) : leases.length === 0 ? (
-          <p className="subtitle" style={{ margin: 0 }}>
-            {statusFilter
-              ? `No lease contracts found with status "${statusFilter}".`
-              : "No lease contracts found."}
-          </p>
+          <EmptyState
+            title="No lease contracts found"
+            description={
+              statusFilter
+                ? `No lease contracts found with status "${statusFilter}".`
+                : "No lease contracts match the current criteria."
+            }
+          />
         ) : (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Property</th>
-                  <th>Tenant</th>
-                  <th>Landlord</th>
-                  <th>Period</th>
-                  <th>Rent / Deposit</th>
-                  <th>Occupants</th>
-                  <th>Status</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {leases.map((l) => (
-                  <tr key={l.leaseId}>
-                    <td>
-                      <strong>{l.propertyAddress}</strong>
-                      <div className="field-hint">{l.propertyDistrict}</div>
-                    </td>
-                    <td>{l.tenantName}</td>
-                    <td>{l.landlordName}</td>
-                    <td>
-                      {l.startDate} → {l.endDate}
-                    </td>
-                    <td>
-                      {l.monthlyRent != null ? `${l.monthlyRent.toLocaleString()} EGP/mo` : "—"}
-                      <div className="field-hint">
-                        Deposit:{" "}
-                        {l.securityDeposit != null
-                          ? `${l.securityDeposit.toLocaleString()} EGP`
-                          : "0 EGP"}
-                      </div>
-                    </td>
-                    <td>{l.occupantsCount}</td>
-                    <td>
-                      <StatusBadge status={l.status} />
-                      {l.status === "Pending Termination" && isLandlord && (
-                        <div className="field-hint">Awaiting Admin Approval</div>
-                      )}
-                      {l.status === "Pending Termination" && isTenant && (
-                        <div className="field-hint">
-                          Termination requested by landlord — awaiting Admin review
-                        </div>
-                      )}
-                    </td>
-                    <td>
-                      <div className="action-row">
-                        <Link
-                          to={`${detailBasePath}/${l.leaseId}`}
-                          className="btn btn-primary btn-sm"
-                        >
-                          Manage
-                        </Link>
-
-                        {isLandlord && l.status === "Active" && (
-                          <button
-                            type="button"
-                            className="btn btn-warning btn-sm"
-                            onClick={() => setPendingAction({ kind: "request", lease: l })}
-                          >
-                            Request Termination
-                          </button>
-                        )}
-
-                        {isLandlord && l.status === "Pending Termination" && (
-                          <button
-                            type="button"
-                            className="btn btn-outline btn-sm"
-                            onClick={() => setPendingAction({ kind: "cancel", lease: l })}
-                          >
-                            Cancel Request
-                          </button>
-                        )}
-
-                        {isAdmin && l.status === "Pending Termination" && (
-                          <>
-                            <button
-                              type="button"
-                              className="btn btn-danger btn-sm"
-                              onClick={() => setPendingAction({ kind: "approve", lease: l })}
-                            >
-                              Approve Termination
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-outline btn-sm"
-                              onClick={() => setPendingAction({ kind: "reject", lease: l })}
-                            >
-                              Reject Request
-                            </button>
-                          </>
-                        )}
-
-                        {isAdmin && l.status === "Active" && (
-                          <button
-                            type="button"
-                            className="btn btn-danger btn-sm"
-                            onClick={() => setPendingAction({ kind: "terminate", lease: l })}
-                          >
-                            Terminate Lease
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <>
+            <LeasesTable
+              leases={leases}
+              detailBasePath={detailBasePath}
+              isAdmin={isAdmin}
+              isLandlord={isLandlord}
+              isTenant={isTenant}
+              onAction={setPendingAction}
+            />
+            {listQuery.data && (
+              <Pagination
+                page={listQuery.data.page}
+                totalPages={listQuery.data.totalPages}
+                totalCount={listQuery.data.totalCount}
+                pageSize={listQuery.data.pageSize}
+                onPageChange={setPage}
+                onPageSizeChange={(next) => {
+                  setPageSize(next);
+                  setPage(1);
+                }}
+              />
+            )}
+          </>
         )}
       </div>
 
-      <ConfirmDialog
-        open={dialogConfig != null}
-        title={dialogConfig?.title ?? ""}
-        message={dialogConfig?.message ?? ""}
-        confirmLabel={dialogConfig?.confirmLabel ?? "Confirm"}
-        confirmVariant={dialogConfig?.confirmVariant ?? "primary"}
-        busy={actionBusy}
-        onConfirm={handleConfirmAction}
-        onCancel={() => setPendingAction(null)}
-      />
+      <LeaseTerminationModals target={pendingAction} onClose={() => setPendingAction(null)} />
     </div>
   );
 };

@@ -40,10 +40,7 @@ export const LandlordInspectionAPIs = {
   },
 
   async createReport(payload: CreateInspectionReportPayload): Promise<InspectionReportDetail> {
-    const { data } = await apiClient.post<InspectionReportDetail>(
-      "/landlord/inspections",
-      payload
-    );
+    const { data } = await apiClient.post<InspectionReportDetail>("/landlord/inspections", payload);
     return data;
   },
 
@@ -61,10 +58,7 @@ export const LandlordInspectionAPIs = {
     return data;
   },
 
-  async addDamage(
-    reportId: number,
-    payload: DamageRecordInputPayload
-  ): Promise<DamageRecord> {
+  async addDamage(reportId: number, payload: DamageRecordInputPayload): Promise<DamageRecord> {
     const { data } = await apiClient.post<DamageRecord>(
       `/landlord/inspections/${reportId}/damages`,
       payload

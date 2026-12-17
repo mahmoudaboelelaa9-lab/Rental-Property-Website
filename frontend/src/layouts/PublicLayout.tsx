@@ -1,15 +1,12 @@
 import React from "react";
 import { Outlet } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
-import { ADMIN_NAV_LINKS } from "./AdminLayout";
+import { ErrorBoundary } from "../components/common/ErrorBoundary";
 import { AppNavbar, type NavItem } from "./AppNavbar";
 import { AppShell } from "./AppShell";
-import { LANDLORD_NAV_LINKS } from "./LandlordLayout";
-import { TENANT_NAV_LINKS } from "./TenantLayout";
+import { ADMIN_NAV_LINKS, LANDLORD_NAV_LINKS, TENANT_NAV_LINKS } from "./navLinks";
 
-const GUEST_NAV_LINKS: NavItem[] = [
-  { to: "/properties", label: "Explore Properties" },
-];
+const GUEST_NAV_LINKS: NavItem[] = [{ to: "/properties", label: "Explore Properties" }];
 
 export const PublicLayout: React.FC = () => {
   const { user, isAuthenticated } = useAuth();
@@ -30,7 +27,9 @@ export const PublicLayout: React.FC = () => {
     <>
       <AppNavbar guestLinks={GUEST_NAV_LINKS} />
       <main>
-        <Outlet />
+        <ErrorBoundary>
+          <Outlet />
+        </ErrorBoundary>
       </main>
     </>
   );

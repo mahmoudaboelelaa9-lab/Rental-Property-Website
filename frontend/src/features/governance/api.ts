@@ -1,4 +1,9 @@
-import { apiClient } from "../../api/axiosClient";
+import {
+  DEFAULT_ADMIN_PAGE_SIZE,
+  DEFAULT_PAGE_SIZE,
+  OPTIONS_FETCH_PAGE_SIZE,
+} from "../../constants/pagination";
+import { apiClient } from "../../services/apis/client";
 import type { PagedResult } from "../billing/types";
 import type {
   AdminBansFilter,
@@ -15,33 +20,53 @@ import type {
 } from "./types";
 
 export const governanceApi = {
-  // === COMPLAINTS ===
   async fileComplaint(payload: CreateComplaintPayload): Promise<ComplaintItem> {
     const { data } = await apiClient.post<ComplaintItem>("/complaints", payload);
     return data;
   },
 
-  async getMyComplaints(): Promise<ComplaintItem[]> {
+  async getMyComplaintsPaged(
+    params?: { pageNumber?: number; pageSize?: number },
+    signal?: AbortSignal
+  ): Promise<PagedResult<ComplaintItem>> {
     const { data } = await apiClient.get<PagedResult<ComplaintItem>>("/complaints/mine", {
-      params: { pageNumber: 1, pageSize: 100 },
+      signal,
+      params: {
+        pageNumber: params?.pageNumber ?? 1,
+        pageSize: params?.pageSize ?? DEFAULT_PAGE_SIZE,
+      },
     });
-    return data.items;
-  },
-
-  async getMyComplaintLeases(): Promise<ComplaintLeaseOption[]> {
-    const { data } = await apiClient.get<ComplaintLeaseOption[]>("/complaints/my-leases");
     return data;
   },
 
-  async getAdminComplaints(filters: AdminComplaintsFilter = {}): Promise<PagedResult<ComplaintItem>> {
+  async getMyComplaints(signal?: AbortSignal): Promise<ComplaintItem[]> {
+    const res = await this.getMyComplaintsPaged(
+      { pageNumber: 1, pageSize: OPTIONS_FETCH_PAGE_SIZE },
+      signal
+    );
+    return res.items;
+  },
+
+  async getMyComplaintLeases(signal?: AbortSignal): Promise<ComplaintLeaseOption[]> {
+    const { data } = await apiClient.get<ComplaintLeaseOption[]>("/complaints/my-leases", {
+      signal,
+    });
+    return data;
+  },
+
+  async getAdminComplaints(
+    filters: AdminComplaintsFilter = {},
+    signal?: AbortSignal
+  ): Promise<PagedResult<ComplaintItem>> {
     const { data } = await apiClient.get<PagedResult<ComplaintItem>>("/admin/complaints", {
+      signal,
       params: {
         status: filters.status || undefined,
         filedBy: filters.filedBy || undefined,
         district: filters.district || undefined,
         search: filters.search || undefined,
         page: filters.page ?? 1,
-        pageSize: filters.pageSize ?? 20,
+        pageSize: filters.pageSize ?? DEFAULT_ADMIN_PAGE_SIZE,
       },
     });
     return data;
@@ -58,53 +83,78 @@ export const governanceApi = {
     return data;
   },
 
-  // === PENALTIES ===
   async createPenalty(payload: CreatePenaltyPayload): Promise<PenaltyItem> {
     const { data } = await apiClient.post<PenaltyItem>("/admin/penalties", payload);
     return data;
   },
 
-  async getAdminPenalties(filters: AdminPenaltiesFilter = {}): Promise<PagedResult<PenaltyItem>> {
+  async getAdminPenalties(
+    filters: AdminPenaltiesFilter = {},
+    signal?: AbortSignal
+  ): Promise<PagedResult<PenaltyItem>> {
     const { data } = await apiClient.get<PagedResult<PenaltyItem>>("/admin/penalties", {
+      signal,
       params: {
         recipientRole: filters.recipientRole || undefined,
         type: filters.type || undefined,
         source: filters.source || undefined,
         search: filters.search || undefined,
         page: filters.page ?? 1,
-        pageSize: filters.pageSize ?? 20,
+        pageSize: filters.pageSize ?? DEFAULT_ADMIN_PAGE_SIZE,
       },
     });
     return data;
   },
 
-  async getMyPenalties(): Promise<PenaltyItem[]> {
+  async getMyPenaltiesPaged(
+    params?: { pageNumber?: number; pageSize?: number },
+    signal?: AbortSignal
+  ): Promise<PagedResult<PenaltyItem>> {
     const { data } = await apiClient.get<PagedResult<PenaltyItem>>("/penalties/mine", {
-      params: { pageNumber: 1, pageSize: 100 },
+      signal,
+      params: {
+        pageNumber: params?.pageNumber ?? 1,
+        pageSize: params?.pageSize ?? DEFAULT_PAGE_SIZE,
+      },
     });
-    return data.items;
+    return data;
   },
 
-  async getTenantPenaltyTargets(tenantId: number): Promise<TenantPenaltyTargets> {
+  async getMyPenalties(signal?: AbortSignal): Promise<PenaltyItem[]> {
+    const res = await this.getMyPenaltiesPaged(
+      { pageNumber: 1, pageSize: OPTIONS_FETCH_PAGE_SIZE },
+      signal
+    );
+    return res.items;
+  },
+
+  async getTenantPenaltyTargets(
+    tenantId: number,
+    signal?: AbortSignal
+  ): Promise<TenantPenaltyTargets> {
     const { data } = await apiClient.get<TenantPenaltyTargets>(
-      `/admin/penalties/tenant-targets/${tenantId}`
+      `/admin/penalties/tenant-targets/${tenantId}`,
+      { signal }
     );
     return data;
   },
 
-  // === BANS ===
   async issueBan(payload: IssueBanPayload): Promise<BanRecord> {
     const { data } = await apiClient.post<BanRecord>("/admin/bans", payload);
     return data;
   },
 
-  async getAdminBans(filters: AdminBansFilter = {}): Promise<PagedResult<BanRecord>> {
+  async getAdminBans(
+    filters: AdminBansFilter = {},
+    signal?: AbortSignal
+  ): Promise<PagedResult<BanRecord>> {
     const { data } = await apiClient.get<PagedResult<BanRecord>>("/admin/bans", {
+      signal,
       params: {
         activeOnly: filters.activeOnly === undefined ? undefined : filters.activeOnly,
         search: filters.search || undefined,
         page: filters.page ?? 1,
-        pageSize: filters.pageSize ?? 20,
+        pageSize: filters.pageSize ?? DEFAULT_ADMIN_PAGE_SIZE,
       },
     });
     return data;

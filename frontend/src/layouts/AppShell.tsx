@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { ErrorBoundary } from "../components/common/ErrorBoundary";
 import { AppNavbar, type NavIconName, type NavItem } from "./AppNavbar";
 
 interface Props {
@@ -189,29 +190,38 @@ const SidebarIcon: React.FC<{ name?: NavIconName }> = ({ name }) => {
 };
 
 export const AppShell: React.FC<Props> = ({ roleLabel, roleVariant, links }) => {
-  const [sidebarOpen, setSidebarOpen] = useState(false);
   const location = useLocation();
+  const [openForPath, setOpenForPath] = useState<string | null>(null);
+  const sidebarOpen = openForPath === location.pathname;
 
   useEffect(() => {
-    setSidebarOpen(false);
-  }, [location.pathname]);
-
-  let lastSection: string | undefined;
+    if (!sidebarOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpenForPath(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [sidebarOpen]);
 
   return (
     <div className="app-shell">
       <AppNavbar
         hasSidebar
         sidebarOpen={sidebarOpen}
-        onToggleSidebar={() => setSidebarOpen((prev) => !prev)}
+        onToggleSidebar={() =>
+          setOpenForPath((prev) => (prev === location.pathname ? null : location.pathname))
+        }
       />
 
       <div className="app-shell-body">
         {sidebarOpen && (
-          <div
+          <button
+            type="button"
             className="sidebar-backdrop"
-            aria-hidden="true"
-            onClick={() => setSidebarOpen(false)}
+            aria-label="Close navigation menu"
+            onClick={() => setOpenForPath(null)}
           />
         )}
 
@@ -224,9 +234,10 @@ export const AppShell: React.FC<Props> = ({ roleLabel, roleVariant, links }) => 
           </div>
 
           <nav className="sidebar-nav">
-            {links.map((item) => {
-              const showSection = item.section && item.section !== lastSection;
-              lastSection = item.section;
+            {links.map((item, index) => {
+              const showSection = Boolean(
+                item.section && item.section !== links[index - 1]?.section
+              );
               return (
                 <React.Fragment key={item.to}>
                   {showSection && <div className="sidebar-section-label">{item.section}</div>}
@@ -234,7 +245,7 @@ export const AppShell: React.FC<Props> = ({ roleLabel, roleVariant, links }) => 
                     to={item.to}
                     end={item.end}
                     className={({ isActive }) => `sidebar-link${isActive ? " active" : ""}`}
-                    onClick={() => setSidebarOpen(false)}
+                    onClick={() => setOpenForPath(null)}
                   >
                     <SidebarIcon name={item.icon} />
                     <span>{item.label}</span>
@@ -246,7 +257,9 @@ export const AppShell: React.FC<Props> = ({ roleLabel, roleVariant, links }) => 
         </aside>
 
         <main className="app-main">
-          <Outlet />
+          <ErrorBoundary>
+            <Outlet />
+          </ErrorBoundary>
         </main>
       </div>
     </div>

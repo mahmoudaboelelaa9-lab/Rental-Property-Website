@@ -2,13 +2,18 @@ import React, { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { SubBanner } from "../../../components/banner/SubBanner";
 import { StatCard } from "../../../components/card/StatCard";
+import { EmptyState } from "../../../components/common/EmptyState";
+import { ErrorState } from "../../../components/common/ErrorState";
 import { PageSeo } from "../../../components/common/PageSeo";
 import { Pagination } from "../../../components/common/Pagination";
 import { Layout } from "../../../components/layout/Layout";
 import { LongSection } from "../../../components/section/LongSection";
 import { QuickInfoSection } from "../../../components/section/QuickInfoSection";
+import { StatCardSkeleton, TableSkeleton } from "../../../components/skeleton";
 import { StatusBadge } from "../../../components/StatusBadge";
+import { DEFAULT_ADMIN_PAGE_SIZE } from "../../../constants/pagination";
 import { useAuthQuery } from "../../../hooks/useAuthQuery";
+import { queryKeys } from "../../../lib/queryKeys";
 import { LandlordInspectionAPIs } from "../../../services/apis/landlord/LandlordInspectionAPIs";
 import { formatCurrency, formatDate } from "../../../utils/Formatter";
 import styles from "./LandlordInspectionsListPage.module.css";
@@ -19,23 +24,20 @@ export const LandlordInspectionsListPage: React.FC = () => {
   const [searchInput, setSearchInput] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
+  const [pageSize, setPageSize] = useState(DEFAULT_ADMIN_PAGE_SIZE);
 
-  const { data, loading, error, refetch } = useAuthQuery(
+  const { data, isPending, isFetching, isError, parsedError, refetch } = useAuthQuery(
     (signal) =>
       LandlordInspectionAPIs.getInspections(
         {
-          finalized:
-            finalizedFilter === ""
-              ? undefined
-              : finalizedFilter === "true",
+          finalized: finalizedFilter === "" ? undefined : finalizedFilter === "true",
           search: appliedSearch || undefined,
           page,
           pageSize,
         },
         signal
       ),
-    [finalizedFilter, appliedSearch, page, pageSize]
+    queryKeys.inspections.landlordList({ finalizedFilter, appliedSearch, page, pageSize })
   );
 
   const items = data?.items ?? [];
@@ -43,6 +45,13 @@ export const LandlordInspectionsListPage: React.FC = () => {
   const finalizedCount = items.filter((r) => r.isFinalized).length;
   const totalDamagesSum = items.reduce((sum, r) => sum + r.totalDamages, 0);
   const totalBilledSum = items.reduce((sum, r) => sum + r.balanceBilledToTenant, 0);
+
+  const resetFilters = () => {
+    setFinalizedFilter("");
+    setSearchInput("");
+    setAppliedSearch("");
+    setPage(1);
+  };
 
   return (
     <Layout
@@ -62,14 +71,24 @@ export const LandlordInspectionsListPage: React.FC = () => {
         description="Manage move-out inspection reports, damage records, and deposit settlements."
       />
 
-      {error && <div className="alert alert-error">{error}</div>}
-
-      <div className="statsRow">
-        <StatCard label="Inspection Reports" value={totalCount} variant="primary" />
-        <StatCard label="Settlements Invoiced" value={finalizedCount} variant="success" />
-        <StatCard label="Total Damages (Page)" value={formatCurrency(totalDamagesSum)} variant="warning" />
-        <StatCard label="Shortfall Billed (Page)" value={formatCurrency(totalBilledSum)} variant="danger" />
-      </div>
+      {isPending ? (
+        <StatCardSkeleton count={4} label="Loading inspection summary..." />
+      ) : (
+        <div className="statsRow">
+          <StatCard label="Inspection Reports" value={totalCount} variant="primary" />
+          <StatCard label="Settlements Invoiced" value={finalizedCount} variant="success" />
+          <StatCard
+            label="Total Damages (Page)"
+            value={formatCurrency(totalDamagesSum)}
+            variant="warning"
+          />
+          <StatCard
+            label="Shortfall Billed (Page)"
+            value={formatCurrency(totalBilledSum)}
+            variant="danger"
+          />
+        </div>
+      )}
 
       <div className="contentGrid">
         <LongSection
@@ -77,7 +96,7 @@ export const LandlordInspectionsListPage: React.FC = () => {
           subtitle="One move-out inspection report per lease contract"
           headerAction={
             <button type="button" className="btn btn-outline btn-sm" onClick={() => void refetch()}>
-              Refresh
+              {isFetching && !isPending ? "Refreshing..." : "Refresh"}
             </button>
           }
         >
@@ -91,6 +110,7 @@ export const LandlordInspectionsListPage: React.FC = () => {
           >
             <input
               type="text"
+              aria-label="Search inspection reports"
               className={styles.searchInput}
               placeholder="Search by property, district, tenant, or notes..."
               value={searchInput}
@@ -113,28 +133,23 @@ export const LandlordInspectionsListPage: React.FC = () => {
               Apply
             </button>
             {(finalizedFilter || appliedSearch) && (
-              <button
-                type="button"
-                className="btn btn-outline"
-                onClick={() => {
-                  setFinalizedFilter("");
-                  setSearchInput("");
-                  setAppliedSearch("");
-                  setPage(1);
-                }}
-              >
+              <button type="button" className="btn btn-outline" onClick={resetFilters}>
                 Reset
               </button>
             )}
           </form>
 
-          {loading ? (
-            <p className={styles.emptyText}>Loading inspection reports...</p>
+          {isPending ? (
+            <TableSkeleton rows={6} columns={7} label="Loading inspection reports..." />
+          ) : isError ? (
+            <ErrorState error={parsedError} onRetry={() => void refetch()} />
           ) : items.length === 0 ? (
-            <p className={styles.emptyText}>
-              No inspection reports found.{" "}
-              <Link to="/landlord/inspections/new">Create a move-out inspection</Link>.
-            </p>
+            <EmptyState
+              title="No Inspection Reports Found"
+              description="No move-out inspection reports match your current filters."
+              actionLabel="+ New Inspection Report"
+              actionTo="/landlord/inspections/new"
+            />
           ) : (
             <>
               <div className={styles.tableWrap}>
@@ -181,9 +196,7 @@ export const LandlordInspectionsListPage: React.FC = () => {
                         <td>
                           <StatusBadge
                             status={
-                              rep.isFinalized
-                                ? rep.settlementInvoiceStatus || "Invoiced"
-                                : "Open"
+                              rep.isFinalized ? rep.settlementInvoiceStatus || "Invoiced" : "Open"
                             }
                           />
                         </td>
@@ -226,7 +239,11 @@ export const LandlordInspectionsListPage: React.FC = () => {
             { label: "Repairs", value: "Convert damage items to Maintenance" },
           ]}
           footer={
-            <Link to="/landlord/leases" className="btn btn-outline full-width" style={{ textAlign: "center" }}>
+            <Link
+              to="/landlord/leases"
+              className="btn btn-outline full-width"
+              style={{ textAlign: "center" }}
+            >
               View My Leases
             </Link>
           }

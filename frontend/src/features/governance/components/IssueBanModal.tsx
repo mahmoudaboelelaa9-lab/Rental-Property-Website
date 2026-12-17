@@ -1,10 +1,20 @@
-import React, { useEffect, useMemo, useState } from "react";
-import { extractErrorMessage } from "../../../api/axiosClient";
-import { StatusBadge } from "../../../components/StatusBadge";
+import React, { useMemo, useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useQuery } from "@tanstack/react-query";
+import { useForm, useWatch } from "react-hook-form";
+import { ErrorState } from "../../../components/common/ErrorState";
+import { BaseModal } from "../../../components/modal/BaseModal";
+import { FormSkeleton, InlineSpinner } from "../../../components/skeleton";
+import { OPTIONS_FETCH_PAGE_SIZE } from "../../../constants/pagination";
+import { useToast } from "../../../hooks/useToast";
+import { queryClient } from "../../../lib/queryClient";
+import { queryKeys } from "../../../lib/queryKeys";
+import { issueBanSchema } from "../../../schemas/governanceSchemas";
+import { getErrorMessage } from "../../../utils/ErrorHandling";
 import { usersApi } from "../../users/api";
-import type { UserListItem } from "../../users/types";
 import { governanceApi } from "../api";
 import type { ComplaintItem } from "../types";
+import { BanTargetSelector, type LockedBanParty } from "./BanTargetSelector";
 
 interface Props {
   open: boolean;
@@ -12,6 +22,13 @@ interface Props {
   preselectedComplaint?: ComplaintItem | null;
   onClose: () => void;
   onBanned: () => void;
+}
+
+interface IssueBanFormValues {
+  isPermanentBan: boolean;
+  banEndAt?: string;
+  complaintId?: string;
+  reason: string;
 }
 
 function getMinLocalDateTimeStr(): string {
@@ -25,96 +42,82 @@ function getMinLocalDateTimeStr(): string {
 }
 
 function matchesMultiToken(query: string, fields: Array<string | null | undefined>): boolean {
-  const tokens = query
-    .trim()
-    .toLowerCase()
-    .split(/\s+/)
-    .filter(Boolean);
+  const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (tokens.length === 0) return true;
   const haystack = fields.filter(Boolean).join(" ").toLowerCase();
   return tokens.every((t) => haystack.includes(t));
 }
 
-export const IssueBanModal: React.FC<Props> = ({
-  open,
-  preselectedUserId,
-  preselectedComplaint,
-  onClose,
-  onBanned,
-}) => {
+const IssueBanContent: React.FC<{
+  preselectedUserId?: number | null;
+  preselectedComplaint?: ComplaintItem | null;
+  onClose: () => void;
+  onBanned: () => void;
+}> = ({ preselectedUserId, preselectedComplaint, onClose, onBanned }) => {
+  const toast = useToast();
   const isLockedToComplaint = Boolean(preselectedComplaint);
 
-  const [users, setUsers] = useState<UserListItem[]>([]);
-  const [complaints, setComplaints] = useState<ComplaintItem[]>([]);
-  const [loadingOptions, setLoadingOptions] = useState(false);
+  const initialUserId = preselectedComplaint
+    ? String(
+        preselectedUserId ??
+          (preselectedComplaint.filedBy === "Tenant"
+            ? preselectedComplaint.landlordId
+            : preselectedComplaint.tenantId)
+      )
+    : preselectedUserId
+      ? String(preselectedUserId)
+      : "";
 
   const [userFilter, setUserFilter] = useState("");
-  const [selectedUserId, setSelectedUserId] = useState<string>("");
-  const [isPermanentBan, setIsPermanentBan] = useState(false);
-  const [banEndAt, setBanEndAt] = useState("");
-  const [complaintId, setComplaintId] = useState<string>("");
-  const [reason, setReason] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState("");
+  const [selectedUserId, setSelectedUserId] = useState<string>(initialUserId);
+  const [serverError, setServerError] = useState("");
 
-  useEffect(() => {
-    if (!open) return;
-    setError("");
-    setUserFilter("");
-    setIsPermanentBan(false);
-    setBanEndAt("");
-    setReason("");
+  const optionsQuery = useQuery({
+    queryKey: ["governance", "ban-modal-options", preselectedComplaint?.complaintId ?? "all"],
+    queryFn: async ({ signal }) => {
+      const [usersRes, complaintsRes] = await Promise.all([
+        usersApi.getAllUsers({ page: 1, pageSize: OPTIONS_FETCH_PAGE_SIZE }, signal),
+        isLockedToComplaint
+          ? Promise.resolve(null)
+          : governanceApi.getAdminComplaints(
+              { page: 1, pageSize: OPTIONS_FETCH_PAGE_SIZE },
+              signal
+            ),
+      ]);
+      return { usersRes, complaintsRes };
+    },
+  });
 
+  const {
+    register,
+    control,
+    handleSubmit,
+    setValue,
+    formState: { errors, isSubmitting },
+  } = useForm<IssueBanFormValues>({
+    resolver: zodResolver(issueBanSchema),
+    defaultValues: {
+      isPermanentBan: false,
+      banEndAt: "",
+      complaintId: preselectedComplaint ? String(preselectedComplaint.complaintId) : "",
+      reason: "",
+    },
+  });
+
+  const users = useMemo(() => {
+    const items = optionsQuery.data?.usersRes.items ?? [];
     if (preselectedComplaint) {
-      setComplaintId(String(preselectedComplaint.complaintId));
-      const suggested =
-        preselectedUserId ??
-        (preselectedComplaint.filedBy === "Tenant"
-          ? preselectedComplaint.landlordId
-          : preselectedComplaint.tenantId);
-      setSelectedUserId(String(suggested));
-
-      setLoadingOptions(true);
-      usersApi
-        .getAllUsers({ page: 1, pageSize: 200 })
-        .then((usersRes) => {
-          const allowedIds = new Set([
-            preselectedComplaint.tenantId,
-            preselectedComplaint.landlordId,
-          ]);
-          setUsers(usersRes.items.filter((u) => allowedIds.has(u.userId)));
-        })
-        .catch((err) => {
-          setError(extractErrorMessage(err, "Failed to load complaint party details."));
-        })
-        .finally(() => setLoadingOptions(false));
-      return;
+      const allowedIds = new Set([preselectedComplaint.tenantId, preselectedComplaint.landlordId]);
+      return items.filter((u) => allowedIds.has(u.userId));
     }
+    return items.filter((u) => u.role === "Tenant" || u.role === "Landlord");
+  }, [optionsQuery.data, preselectedComplaint]);
 
-    setComplaintId("");
-    setSelectedUserId(preselectedUserId ? String(preselectedUserId) : "");
+  const complaints = useMemo(() => {
+    return (optionsQuery.data?.complaintsRes?.items ?? []).filter((c) => c.status !== "Resolved");
+  }, [optionsQuery.data]);
 
-    setLoadingOptions(true);
-    Promise.all([
-      usersApi.getAllUsers({ page: 1, pageSize: 200 }),
-      governanceApi.getAdminComplaints({ page: 1, pageSize: 100 }),
-    ])
-      .then(([usersRes, complaintsRes]) => {
-        // Admins can never be banned
-        const nonAdmins = usersRes.items.filter(
-          (u) => u.role === "Tenant" || u.role === "Landlord"
-        );
-        setUsers(nonAdmins);
-        // Resolved complaints are strictly Read-Only and excluded
-        setComplaints(complaintsRes.items.filter((c) => c.status !== "Resolved"));
-      })
-      .catch((err) => {
-        setError(extractErrorMessage(err, "Failed to load users or complaints."));
-      })
-      .finally(() => setLoadingOptions(false));
-  }, [open, preselectedUserId, preselectedComplaint]);
-
-  const lockedParties = useMemo(() => {
+  const lockedParties = useMemo<LockedBanParty[]>(() => {
     if (!preselectedComplaint) return [];
     const complainantIsTenant = preselectedComplaint.filedBy === "Tenant";
     const accusedId = complainantIsTenant
@@ -129,7 +132,7 @@ export const IssueBanModal: React.FC<Props> = ({
       fullName: string,
       role: "Tenant" | "Landlord",
       tag: "Against (Accused)" | "Complainant"
-    ) => {
+    ): LockedBanParty => {
       const match = users.find((u) => u.userId === id);
       return {
         userId: id,
@@ -157,11 +160,11 @@ export const IssueBanModal: React.FC<Props> = ({
     ];
   }, [preselectedComplaint, users]);
 
-  const filteredUsers = useMemo(() => {
-    return users.filter((u) =>
-      matchesMultiToken(userFilter, [u.fullName, u.userName, u.email, u.role])
-    );
-  }, [users, userFilter]);
+  const filteredUsers = useMemo(
+    () =>
+      users.filter((u) => matchesMultiToken(userFilter, [u.fullName, u.userName, u.email, u.role])),
+    [users, userFilter]
+  );
 
   const selectedUser = useMemo(() => {
     if (isLockedToComplaint) {
@@ -179,319 +182,230 @@ export const IssueBanModal: React.FC<Props> = ({
       : null;
   }, [isLockedToComplaint, lockedParties, users, selectedUserId]);
 
+  const isPermanentBan = useWatch({ control, name: "isPermanentBan" });
   const lacksPriorPenalty = Boolean(selectedUser && selectedUser.priorPenaltyCount < 1);
   const alreadyBanned = Boolean(selectedUser && selectedUser.isBanned);
 
-  if (!open) return null;
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError("");
-
+  const onSubmit = async (values: IssueBanFormValues) => {
+    setServerError("");
     if (!selectedUser) {
-      setError("Please select a Tenant or Landlord account to ban.");
+      setServerError("Please select a Tenant or Landlord account to ban.");
       return;
     }
-
     if (lacksPriorPenalty) {
-      setError(
+      setServerError(
         "Requires at least 1 prior non-ban penalty before banning — issue a financial penalty first."
       );
       return;
     }
-
     if (alreadyBanned) {
-      setError("This user already has an active ban.");
+      setServerError("This user already has an active ban.");
       return;
     }
 
-    if (!isPermanentBan) {
-      if (!banEndAt) {
-        setError("Please select a future ban end date and time.");
-        return;
-      }
-      const parsedEnd = new Date(banEndAt);
-      if (Number.isNaN(parsedEnd.getTime()) || parsedEnd.getTime() <= Date.now()) {
-        setError("Temporary ban expiration must be in the future.");
-        return;
-      }
-    }
-
-    const trimmedReason = reason.trim();
-    if (trimmedReason.length < 3 || trimmedReason.length > 300) {
-      setError("Ban reason must be between 3 and 300 characters.");
-      return;
-    }
-
-    setSubmitting(true);
     try {
       await governanceApi.issueBan({
         userId: selectedUser.userId,
-        isPermanentBan,
-        banEndAt: isPermanentBan ? null : `${banEndAt}:00`,
-        reason: trimmedReason,
+        isPermanentBan: values.isPermanentBan,
+        banEndAt: values.isPermanentBan ? null : `${values.banEndAt}:00`,
+        reason: values.reason.trim(),
         complaintId:
           isLockedToComplaint && preselectedComplaint
             ? preselectedComplaint.complaintId
-            : complaintId
-            ? Number(complaintId)
-            : null,
+            : values.complaintId
+              ? Number(values.complaintId)
+              : null,
       });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.governance.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.users.all }),
+      ]);
+      toast.success(`Ban applied to ${selectedUser.fullName}.`);
       onBanned();
       onClose();
     } catch (err) {
-      setError(extractErrorMessage(err, "Failed to issue ban."));
-    } finally {
-      setSubmitting(false);
+      setServerError(getErrorMessage(err, "Failed to issue ban."));
     }
   };
 
+  if (optionsQuery.isPending) {
+    return <FormSkeleton fields={4} twoColumn={false} label="Loading eligible accounts..." />;
+  }
+
+  if (optionsQuery.isError) {
+    return <ErrorState error={optionsQuery.error} onRetry={() => void optionsQuery.refetch()} />;
+  }
+
   return (
-    <div
-      className="modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="issue-ban-title"
-      onClick={() => !submitting && onClose()}
-    >
-      <div className="modal-card modal-card-lg" onClick={(e) => e.stopPropagation()}>
-        <h3 id="issue-ban-title">
-          {isLockedToComplaint ? "Ban Complaint Participant" : "Issue User Ban"}
-        </h3>
-        <p className="subtitle" style={{ marginBottom: "1rem" }}>
-          {isLockedToComplaint
-            ? "Locked strictly to this complaint's Complainant and Respondent. Requires at least 1 prior non-ban penalty."
-            : "Ban a Tenant or Landlord account temporarily or permanently. Every ban requires at least 1 prior non-ban penalty and is recorded in the Penalty ledger."}
-        </p>
+    <>
+      {serverError && (
+        <div className="alert alert-error" role="alert">
+          {serverError}
+        </div>
+      )}
 
-        {error && <div className="alert alert-error">{error}</div>}
+      <form onSubmit={handleSubmit(onSubmit)} className="form" noValidate>
+        <BanTargetSelector
+          preselectedComplaint={preselectedComplaint}
+          lockedParties={lockedParties}
+          userFilter={userFilter}
+          onUserFilterChange={setUserFilter}
+          filteredUsers={filteredUsers}
+          selectedUserId={selectedUserId}
+          onSelectUserId={setSelectedUserId}
+        />
 
-        {loadingOptions ? (
-          <p>Loading eligible accounts...</p>
-        ) : (
-          <form onSubmit={handleSubmit} className="form" noValidate>
-            {isLockedToComplaint && preselectedComplaint ? (
-              <>
-                <div
-                  style={{
-                    padding: "0.85rem 1rem",
-                    borderRadius: "8px",
-                    border: "1px solid var(--border-default)",
-                    background: "var(--bg-subtle)",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "0.35rem",
-                  }}
-                >
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      gap: "0.5rem",
-                      flexWrap: "wrap",
-                    }}
-                  >
-                    <strong>
-                      {preselectedComplaint.propertyAddress} ({preselectedComplaint.district})
-                    </strong>
-                    <StatusBadge status={preselectedComplaint.status} />
-                  </div>
-                  <div className="field-hint">
-                    Filed by <strong>{preselectedComplaint.filedByName}</strong> (
-                    {preselectedComplaint.filedBy}) against{" "}
-                    <strong>{preselectedComplaint.againstName}</strong> (
-                    {preselectedComplaint.againstRole})
-                  </div>
-                  <div style={{ fontSize: "0.88rem" }}>{preselectedComplaint.description}</div>
-                </div>
-
-                <div>
-                  <label style={{ marginBottom: "0.35rem" }}>
-                    Select Target Party (Strictly Locked to This Complaint) *
-                  </label>
-                  <div className="role-toggle">
-                    {lockedParties.map((party) => {
-                      const active = String(party.userId) === selectedUserId;
-                      return (
-                        <button
-                          key={party.userId}
-                          type="button"
-                          className={`role-option ${active ? "active" : ""}`}
-                          onClick={() => setSelectedUserId(String(party.userId))}
-                          style={{ textAlign: "left", padding: "0.7rem 0.85rem" }}
-                        >
-                          <div style={{ fontWeight: 700 }}>{party.fullName}</div>
-                          <div className="field-hint" style={{ marginTop: "0.15rem" }}>
-                            {party.role} · {party.tag}
-                          </div>
-                          <div className="field-hint">
-                            {party.isBanned
-                              ? "Already Banned"
-                              : `${party.priorPenaltyCount} prior ${
-                                  party.priorPenaltyCount === 1 ? "penalty" : "penalties"
-                                }`}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </>
-            ) : (
-              <>
-                <label>
-                  Filter User (Name, Username, Email, or Role)
-                  <input
-                    type="text"
-                    placeholder="Search by full name, username, email, or role..."
-                    value={userFilter}
-                    onChange={(e) => setUserFilter(e.target.value)}
-                  />
-                </label>
-
-                <label>
-                  Target User * (Admins cannot be banned)
-                  <select
-                    required
-                    value={selectedUserId}
-                    onChange={(e) => setSelectedUserId(e.target.value)}
-                  >
-                    <option value="">Select a Tenant or Landlord...</option>
-                    {filteredUsers.map((u) => {
-                      const ineligible = u.priorPenaltyCount < 1;
-                      const statusNote = u.isBanned
-                        ? "ALREADY BANNED"
-                        : ineligible
-                        ? "0 prior penalties — ineligible"
-                        : `${u.priorPenaltyCount} prior ${
-                            u.priorPenaltyCount === 1 ? "penalty" : "penalties"
-                          }`;
-                      return (
-                        <option
-                          key={u.userId}
-                          value={u.userId}
-                          disabled={ineligible || u.isBanned}
-                        >
-                          {u.fullName} (@{u.userName}) — [{u.role}] ({statusNote})
-                        </option>
-                      );
-                    })}
-                  </select>
-                </label>
-              </>
-            )}
-
-            {lacksPriorPenalty && (
-              <div className="alert alert-warning" style={{ marginBottom: 0 }}>
-                <strong>Ban Prerequisite Not Met:</strong>{" "}
-                <strong>{selectedUser?.fullName}</strong> has <strong>0</strong> prior non-ban
-                penalties. Requires at least 1 prior non-ban penalty before banning — issue a
-                financial penalty first.
-              </div>
-            )}
-
-            {alreadyBanned && (
-              <div className="alert alert-error" style={{ marginBottom: 0 }}>
-                <strong>{selectedUser?.fullName}</strong> already has an active ban.
-              </div>
-            )}
-
-            <div className="role-toggle">
-              <button
-                type="button"
-                className={`role-option ${!isPermanentBan ? "active" : ""}`}
-                onClick={() => setIsPermanentBan(false)}
-              >
-                Temporary Ban (Auto-Expires)
-              </button>
-              <button
-                type="button"
-                className={`role-option ${isPermanentBan ? "active" : ""}`}
-                onClick={() => {
-                  setIsPermanentBan(true);
-                  setBanEndAt("");
-                }}
-              >
-                Permanent Ban
-              </button>
-            </div>
-
-            {!isPermanentBan ? (
-              <label>
-                Ban Expires At (Local Date & Time) *
-                <input
-                  type="datetime-local"
-                  required
-                  min={getMinLocalDateTimeStr()}
-                  value={banEndAt}
-                  onChange={(e) => setBanEndAt(e.target.value)}
-                />
-                <span className="field-hint">
-                  The account will be automatically restored once this time arrives.
-                </span>
-              </label>
-            ) : (
-              <div className="alert alert-error" style={{ marginBottom: 0 }}>
-                <strong>Permanent Ban Selected:</strong> This user will remain blocked indefinitely
-                until an Administrator manually lifts the ban.
-              </div>
-            )}
-
-            {!isLockedToComplaint && (
-              <label>
-                Linked Complaint (Optional — Resolved complaints excluded)
-                <select value={complaintId} onChange={(e) => setComplaintId(e.target.value)}>
-                  <option value="">Direct Ban (No Complaint)</option>
-                  {complaints.map((c) => (
-                    <option key={c.complaintId} value={c.complaintId}>
-                      {c.propertyAddress} ({c.status}) — {c.filedByName} vs. {c.againstName}:{" "}
-                      {c.description.length > 55
-                        ? `${c.description.slice(0, 55)}...`
-                        : c.description}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-
-            <label>
-              Mandatory Ban Reason * (3–300 characters)
-              <textarea
-                rows={3}
-                required
-                minLength={3}
-                maxLength={300}
-                placeholder="State the reason displayed to the banned user on login..."
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-              />
-            </label>
-
-            <div className="modal-actions">
-              <button
-                type="button"
-                className="btn btn-outline"
-                disabled={submitting}
-                onClick={onClose}
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="btn btn-danger"
-                disabled={submitting || lacksPriorPenalty || alreadyBanned || !selectedUser}
-              >
-                {submitting
-                  ? "Banning..."
-                  : isPermanentBan
-                  ? "Confirm Permanent Ban"
-                  : "Confirm Temporary Ban"}
-              </button>
-            </div>
-          </form>
+        {lacksPriorPenalty && (
+          <div className="alert alert-warning" style={{ marginBottom: 0 }}>
+            <strong>Ban Prerequisite Not Met:</strong> <strong>{selectedUser?.fullName}</strong> has{" "}
+            <strong>0</strong> prior non-ban penalties. Requires at least 1 prior non-ban penalty
+            before banning — issue a financial penalty first.
+          </div>
         )}
-      </div>
-    </div>
+
+        {alreadyBanned && (
+          <div className="alert alert-error" style={{ marginBottom: 0 }}>
+            <strong>{selectedUser?.fullName}</strong> already has an active ban.
+          </div>
+        )}
+
+        <div className="role-toggle">
+          <button
+            type="button"
+            className={`role-option ${!isPermanentBan ? "active" : ""}`}
+            onClick={() => setValue("isPermanentBan", false)}
+          >
+            Temporary Ban (Auto-Expires)
+          </button>
+          <button
+            type="button"
+            className={`role-option ${isPermanentBan ? "active" : ""}`}
+            onClick={() => {
+              setValue("isPermanentBan", true);
+              setValue("banEndAt", "");
+            }}
+          >
+            Permanent Ban
+          </button>
+        </div>
+
+        {!isPermanentBan ? (
+          <label htmlFor="ban-end-at">
+            Ban Expires At (Local Date & Time) *
+            <input
+              id="ban-end-at"
+              type="datetime-local"
+              min={getMinLocalDateTimeStr()}
+              aria-invalid={Boolean(errors.banEndAt)}
+              {...register("banEndAt")}
+            />
+            <span className="field-hint">
+              The account will be automatically restored once this time arrives.
+            </span>
+            {errors.banEndAt && (
+              <span className="field-error" role="alert">
+                {errors.banEndAt.message}
+              </span>
+            )}
+          </label>
+        ) : (
+          <div className="alert alert-error" style={{ marginBottom: 0 }}>
+            <strong>Permanent Ban Selected:</strong> This user will remain blocked indefinitely
+            until an Administrator manually lifts the ban.
+          </div>
+        )}
+
+        {!isLockedToComplaint && (
+          <label htmlFor="ban-linked-complaint">
+            Linked Complaint (Optional — Resolved complaints excluded)
+            <select id="ban-linked-complaint" {...register("complaintId")}>
+              <option value="">Direct Ban (No Complaint)</option>
+              {complaints.map((c) => (
+                <option key={c.complaintId} value={c.complaintId}>
+                  {c.propertyAddress} ({c.status}) — {c.filedByName} vs. {c.againstName}:{" "}
+                  {c.description.length > 55 ? `${c.description.slice(0, 55)}...` : c.description}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+
+        <label htmlFor="ban-reason">
+          Mandatory Ban Reason * (3–300 characters)
+          <textarea
+            id="ban-reason"
+            rows={3}
+            maxLength={300}
+            placeholder="State the reason displayed to the banned user on login..."
+            aria-invalid={Boolean(errors.reason)}
+            {...register("reason")}
+          />
+          {errors.reason && (
+            <span className="field-error" role="alert">
+              {errors.reason.message}
+            </span>
+          )}
+        </label>
+
+        <div className="modal-actions">
+          <button
+            type="button"
+            className="btn btn-outline"
+            disabled={isSubmitting}
+            onClick={onClose}
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            className="btn btn-danger"
+            disabled={isSubmitting || lacksPriorPenalty || alreadyBanned || !selectedUser}
+          >
+            {isSubmitting && <InlineSpinner />}
+            {isSubmitting
+              ? "Banning..."
+              : isPermanentBan
+                ? "Confirm Permanent Ban"
+                : "Confirm Temporary Ban"}
+          </button>
+        </div>
+      </form>
+    </>
+  );
+};
+
+export const IssueBanModal: React.FC<Props> = ({
+  open,
+  preselectedUserId,
+  preselectedComplaint,
+  onClose,
+  onBanned,
+}) => {
+  const isLockedToComplaint = Boolean(preselectedComplaint);
+
+  return (
+    <BaseModal
+      open={open}
+      title={isLockedToComplaint ? "Ban Complaint Participant" : "Issue User Ban"}
+      subtitle={
+        isLockedToComplaint
+          ? "Locked strictly to this complaint's Complainant and Respondent. Requires at least 1 prior non-ban penalty."
+          : "Ban a Tenant or Landlord account temporarily or permanently. Every ban requires at least 1 prior non-ban penalty and is recorded in the Penalty ledger."
+      }
+      titleId="issue-ban-title"
+      size="lg"
+      showCloseButton
+      onClose={onClose}
+    >
+      {open && (
+        <IssueBanContent
+          key={`${preselectedComplaint?.complaintId ?? "none"}-${preselectedUserId ?? "none"}`}
+          preselectedUserId={preselectedUserId}
+          preselectedComplaint={preselectedComplaint}
+          onClose={onClose}
+          onBanned={onBanned}
+        />
+      )}
+    </BaseModal>
   );
 };

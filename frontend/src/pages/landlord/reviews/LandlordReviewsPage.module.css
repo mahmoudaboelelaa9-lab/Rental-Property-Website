@@ -36,7 +36,7 @@
 }
 
 .reviewStars {
-  color: #d97706;
+  color: var(--star-color);
   font-weight: 700;
 }
 

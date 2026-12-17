@@ -2,91 +2,68 @@ import React, { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { SubBanner } from "../../../components/banner/SubBanner";
 import { StatCard } from "../../../components/card/StatCard";
+import { ErrorState } from "../../../components/common/ErrorState";
 import { PageSeo } from "../../../components/common/PageSeo";
 import { Layout } from "../../../components/layout/Layout";
 import { ConfirmModal } from "../../../components/modal/ConfirmModal";
 import { LongSection } from "../../../components/section/LongSection";
 import { QuickInfoSection } from "../../../components/section/QuickInfoSection";
+import { DetailPageSkeleton } from "../../../components/skeleton";
 import { StatusBadge } from "../../../components/StatusBadge";
 import { useAuthQuery } from "../../../hooks/useAuthQuery";
+import { useToast } from "../../../hooks/useToast";
+import { queryClient } from "../../../lib/queryClient";
+import { queryKeys } from "../../../lib/queryKeys";
 import { LandlordInspectionAPIs } from "../../../services/apis/landlord/LandlordInspectionAPIs";
 import type { DamageRecord, DepositSettlementResult } from "../../../types/dtos/InspectionDtos";
 import { getErrorMessage } from "../../../utils/ErrorHandling";
 import { formatCurrency, formatDate } from "../../../utils/Formatter";
-import {
-  MAX_NUMERIC_VALUE,
-  blockInvalidNumericKeys,
-  validateNumberRange,
-} from "../../../utils/validation";
+import { blockInvalidNumericKeys, validateNumberRange } from "../../../utils/validation";
 import styles from "./LandlordInspectionDetailPage.module.css";
+import { AddDamageForm } from "./components/AddDamageForm";
+import { DamageRecordsSection } from "./components/DamageRecordsSection";
 
 export const LandlordInspectionDetailPage: React.FC = () => {
   const { reportId } = useParams<{ reportId: string }>();
   const numericReportId = Number(reportId);
+  const toast = useToast();
 
   const {
     data: report,
-    loading,
-    error,
+    isPending,
+    isError,
+    parsedError,
     refetch,
   } = useAuthQuery(
     (signal) => LandlordInspectionAPIs.getByReportId(numericReportId, signal),
-    [numericReportId],
+    queryKeys.inspections.detail(numericReportId, "report"),
     { enabled: Number.isFinite(numericReportId) && numericReportId > 0 }
   );
 
-  const [editingItemNo, setEditingItemNo] = useState<number | null>(null);
-  const [damageDesc, setDamageDesc] = useState("");
-  const [damageCost, setDamageCost] = useState("");
+  const [editingDamage, setEditingDamage] = useState<DamageRecord | null>(null);
   const [dueDays, setDueDays] = useState("7");
-
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState("");
-  const [actionSuccess, setActionSuccess] = useState("");
   const [settlementResult, setSettlementResult] = useState<DepositSettlementResult | null>(null);
 
   const [deletingDamage, setDeletingDamage] = useState<DamageRecord | null>(null);
   const [convertingDamage, setConvertingDamage] = useState<DamageRecord | null>(null);
   const [finalizeModalOpen, setFinalizeModalOpen] = useState(false);
 
-  const resetDamageForm = () => {
-    setEditingItemNo(null);
-    setDamageDesc("");
-    setDamageCost("");
-  };
-
-  const handleSaveDamage = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSaveDamage = async (payload: { description: string; cost: number }) => {
     if (!report) return;
     setActionError("");
-    setActionSuccess("");
-
-    const trimmedDesc = damageDesc.trim();
-    if (trimmedDesc.length < 3 || trimmedDesc.length > 300) {
-      setActionError("Damage description must be between 3 and 300 characters.");
-      return;
-    }
-
-    const costErr = validateNumberRange(damageCost, "Damage Cost", 0.01, MAX_NUMERIC_VALUE, {
-      required: true,
-    });
-    if (costErr) {
-      setActionError(costErr);
-      return;
-    }
-
     setBusy(true);
     try {
-      const payload = { description: trimmedDesc, cost: Number(damageCost) };
-      if (editingItemNo != null) {
-        await LandlordInspectionAPIs.updateDamage(report.reportId, editingItemNo, payload);
-        setActionSuccess("Damage record updated.");
+      if (editingDamage) {
+        await LandlordInspectionAPIs.updateDamage(report.reportId, editingDamage.itemNo, payload);
+        toast.success("Damage record updated.");
       } else {
         await LandlordInspectionAPIs.addDamage(report.reportId, payload);
-        setActionSuccess("Damage record added.");
+        toast.success("Damage record added.");
       }
-      resetDamageForm();
-      await refetch();
+      setEditingDamage(null);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.inspections.all });
     } catch (err) {
       setActionError(getErrorMessage(err, "Failed to save damage record."));
     } finally {
@@ -98,12 +75,11 @@ export const LandlordInspectionDetailPage: React.FC = () => {
     if (!report || !deletingDamage) return;
     setBusy(true);
     setActionError("");
-    setActionSuccess("");
     try {
       await LandlordInspectionAPIs.deleteDamage(report.reportId, deletingDamage.itemNo);
       setDeletingDamage(null);
-      setActionSuccess("Damage item removed.");
-      await refetch();
+      toast.success("Damage item removed.");
+      await queryClient.invalidateQueries({ queryKey: queryKeys.inspections.all });
     } catch (err) {
       setActionError(getErrorMessage(err, "Failed to remove damage item."));
       setDeletingDamage(null);
@@ -116,17 +92,19 @@ export const LandlordInspectionDetailPage: React.FC = () => {
     if (!report || !convertingDamage) return;
     setBusy(true);
     setActionError("");
-    setActionSuccess("");
     try {
       await LandlordInspectionAPIs.convertDamageToMaintenance(
         report.reportId,
         convertingDamage.itemNo
       );
       setConvertingDamage(null);
-      setActionSuccess(
-        "Damage item converted into a Maintenance Request! Manage or record its repair cost in Maintenance."
+      toast.success(
+        "Damage item converted into a Maintenance Request! Manage its repair cost in Maintenance."
       );
-      await refetch();
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.inspections.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.maintenance.all }),
+      ]);
     } catch (err) {
       setActionError(getErrorMessage(err, "Failed to convert damage to maintenance."));
       setConvertingDamage(null);
@@ -149,15 +127,17 @@ export const LandlordInspectionDetailPage: React.FC = () => {
 
     setBusy(true);
     setActionError("");
-    setActionSuccess("");
     try {
       const result = await LandlordInspectionAPIs.finalizeSettlement(report.reportId, {
         dueDays: Number(dueDays),
       });
       setSettlementResult(result);
       setFinalizeModalOpen(false);
-      setActionSuccess(result.message);
-      await refetch();
+      toast.success(result.message);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.inspections.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.billing.all }),
+      ]);
     } catch (err) {
       setActionError(getErrorMessage(err, "Failed to finalize deposit settlement."));
       setFinalizeModalOpen(false);
@@ -166,15 +146,15 @@ export const LandlordInspectionDetailPage: React.FC = () => {
     }
   };
 
-  if (loading) {
+  if (isPending) {
     return (
       <Layout>
-        <p className="subtitle">Loading move-out inspection...</p>
+        <DetailPageSkeleton label="Loading move-out inspection..." />
       </Layout>
     );
   }
 
-  if (!report) {
+  if (isError || !report) {
     return (
       <Layout
         banner={
@@ -185,7 +165,10 @@ export const LandlordInspectionDetailPage: React.FC = () => {
           />
         }
       >
-        <div className="alert alert-error">{error || "Inspection report not found."}</div>
+        <ErrorState
+          error={parsedError ?? "Inspection report not found."}
+          onRetry={() => void refetch()}
+        />
       </Layout>
     );
   }
@@ -198,11 +181,7 @@ export const LandlordInspectionDetailPage: React.FC = () => {
           subtitle={`${report.district} · Tenant: ${report.tenantName} · Inspected ${formatDate(report.inspectionDate)}`}
           badge={
             <StatusBadge
-              status={
-                report.isFinalized
-                  ? report.settlementInvoiceStatus || "Invoiced"
-                  : "Open"
-              }
+              status={report.isFinalized ? report.settlementInvoiceStatus || "Invoiced" : "Open"}
             />
           }
           backTo="/landlord/inspections"
@@ -224,10 +203,11 @@ export const LandlordInspectionDetailPage: React.FC = () => {
         description="Manage itemized move-out damages and finalize security deposit settlement."
       />
 
-      {(error || actionError) && (
-        <div className="alert alert-error">{actionError || error}</div>
+      {actionError && (
+        <div className="alert alert-error" role="alert">
+          {actionError}
+        </div>
       )}
-      {actionSuccess && <div className="alert alert-success">{actionSuccess}</div>}
 
       <div className="statsRow">
         <StatCard
@@ -254,7 +234,7 @@ export const LandlordInspectionDetailPage: React.FC = () => {
       </div>
 
       {settlementResult && (
-        <div className="alert alert-success">
+        <div className="alert alert-success" role="status">
           <strong>Settlement Complete:</strong> {settlementResult.message}
         </div>
       )}
@@ -268,145 +248,22 @@ export const LandlordInspectionDetailPage: React.FC = () => {
           )}
 
           {!report.isFinalized && (
-            <LongSection
-              title={editingItemNo != null ? "Edit Damage Item" : "Add Damage Item"}
-              subtitle="Itemized deductions compared against the lease security deposit"
-            >
-              <form onSubmit={handleSaveDamage} className={styles.formRow}>
-                <label>
-                  Damage Description *
-                  <input
-                    required
-                    minLength={3}
-                    maxLength={300}
-                    placeholder="e.g., Cracked living room window glass"
-                    value={damageDesc}
-                    onChange={(e) => setDamageDesc(e.target.value)}
-                  />
-                </label>
-
-                <label>
-                  Repair / Replacement Cost (EGP) *
-                  <input
-                    type="number"
-                    required
-                    min={0.01}
-                    max={MAX_NUMERIC_VALUE}
-                    step="0.01"
-                    placeholder="e.g., 1200"
-                    value={damageCost}
-                    onKeyDown={(e) => blockInvalidNumericKeys(e, true)}
-                    onChange={(e) => setDamageCost(e.target.value)}
-                  />
-                </label>
-
-                <div className="action-row">
-                  <button type="submit" className="btn btn-primary" disabled={busy}>
-                    {editingItemNo != null ? "Update Item" : "+ Add Damage"}
-                  </button>
-                  {editingItemNo != null && (
-                    <button
-                      type="button"
-                      className="btn btn-outline"
-                      onClick={resetDamageForm}
-                    >
-                      Cancel
-                    </button>
-                  )}
-                </div>
-              </form>
-            </LongSection>
+            <AddDamageForm
+              key={editingDamage ? `edit-${editingDamage.itemNo}` : `new-${report.damages.length}`}
+              editingDamage={editingDamage}
+              busy={busy}
+              onSave={handleSaveDamage}
+              onCancelEdit={() => setEditingDamage(null)}
+            />
           )}
 
-          <LongSection
-            title={`Itemized Damage Records (${report.damages.length})`}
-            subtitle={
-              report.isFinalized
-                ? "Settlement invoice generated; damage items are locked for audit integrity"
-                : "Convert any item to a Maintenance Request to track repairs & Expenses"
-            }
-          >
-            {report.damages.length === 0 ? (
-              <p className="subtitle" style={{ margin: 0 }}>
-                No damage items recorded yet. If there are no damages, the full deposit is due back
-                to the tenant.
-              </p>
-            ) : (
-              <div className={styles.tableWrap}>
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Description</th>
-                      <th>Cost</th>
-                      <th>Maintenance Link</th>
-                      <th>Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {report.damages.map((d) => (
-                      <tr key={`${d.reportId}-${d.itemNo}`}>
-                        <td>
-                          <strong>{d.description}</strong>
-                        </td>
-                        <td>
-                          <strong>{formatCurrency(d.cost)}</strong>
-                        </td>
-                        <td>
-                          {d.maintenanceReqId ? (
-                            <Link
-                              to={`/landlord/maintenance/${d.maintenanceReqId}`}
-                              className="btn btn-outline btn-sm"
-                            >
-                              View Repair ({d.maintenanceStatus})
-                            </Link>
-                          ) : (
-                            <button
-                              type="button"
-                              className="btn btn-outline btn-sm"
-                              disabled={busy}
-                              onClick={() => setConvertingDamage(d)}
-                            >
-                              Convert to Maintenance
-                            </button>
-                          )}
-                        </td>
-                        <td>
-                          {report.isFinalized ? (
-                            <span className="field-hint">Finalized</span>
-                          ) : (
-                            <div className="action-row">
-                              <button
-                                type="button"
-                                className="btn btn-outline btn-sm"
-                                disabled={busy}
-                                onClick={() => {
-                                  setEditingItemNo(d.itemNo);
-                                  setDamageDesc(d.description);
-                                  setDamageCost(String(d.cost));
-                                }}
-                              >
-                                Edit
-                              </button>
-                              {!d.maintenanceReqId && (
-                                <button
-                                  type="button"
-                                  className="btn btn-danger btn-sm"
-                                  disabled={busy}
-                                  onClick={() => setDeletingDamage(d)}
-                                >
-                                  Delete
-                                </button>
-                              )}
-                            </div>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </LongSection>
+          <DamageRecordsSection
+            report={report}
+            busy={busy}
+            onEdit={setEditingDamage}
+            onDelete={setDeletingDamage}
+            onConvert={setConvertingDamage}
+          />
         </div>
 
         <QuickInfoSection
@@ -425,23 +282,35 @@ export const LandlordInspectionDetailPage: React.FC = () => {
               value: report.isFinalized
                 ? `Issued (${report.settlementInvoiceStatus || "Unpaid"})`
                 : report.balanceBilledToTenant > 0
-                ? "Pending finalization"
-                : "Not required",
+                  ? "Pending finalization"
+                  : "Not required",
             },
           ]}
           footer={
             !report.isFinalized ? (
-              <label>
-                Settlement Invoice Due Days (if shortfall &gt; 0)
-                <input
-                  type="number"
-                  min={0}
-                  max={90}
-                  value={dueDays}
-                  onKeyDown={(e) => blockInvalidNumericKeys(e, false)}
-                  onChange={(e) => setDueDays(e.target.value)}
-                />
-              </label>
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+                <label htmlFor="settlement-due-days">
+                  Settlement Invoice Due Days (if shortfall &gt; 0)
+                  <input
+                    id="settlement-due-days"
+                    type="number"
+                    min={0}
+                    max={90}
+                    value={dueDays}
+                    onKeyDown={(e) => blockInvalidNumericKeys(e, false)}
+                    onChange={(e) => setDueDays(e.target.value)}
+                  />
+                </label>
+                <button
+                  type="button"
+                  data-testid="inspection-finalize-btn"
+                  className="btn btn-primary full-width"
+                  disabled={busy}
+                  onClick={() => setFinalizeModalOpen(true)}
+                >
+                  Finalize Deposit Settlement
+                </button>
+              </div>
             ) : (
               <Link
                 to={`/landlord/leases/${report.leaseId}`}

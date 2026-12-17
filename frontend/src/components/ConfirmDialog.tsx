@@ -1,4 +1,5 @@
 import React from "react";
+import { BaseModal } from "./modal/BaseModal";
 
 interface Props {
   open: boolean;
@@ -21,38 +22,29 @@ export const ConfirmDialog: React.FC<Props> = ({
   onConfirm,
   onCancel,
 }) => {
-  if (!open) return null;
-
   return (
-    <div
-      className="modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="confirm-dialog-title"
-      onClick={() => !busy && onCancel()}
+    <BaseModal
+      open={open}
+      title={title}
+      titleId="confirm-dialog-title"
+      size="sm"
+      busy={busy}
+      onClose={onCancel}
     >
-      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-        <h3 id="confirm-dialog-title">{title}</h3>
-        <p>{message}</p>
-        <div className="modal-actions">
-          <button
-            type="button"
-            className="btn btn-outline"
-            disabled={busy}
-            onClick={onCancel}
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            className={`btn btn-${confirmVariant}`}
-            disabled={busy}
-            onClick={onConfirm}
-          >
-            {busy ? "Processing..." : confirmLabel}
-          </button>
-        </div>
+      <p>{message}</p>
+      <div className="modal-actions">
+        <button type="button" className="btn btn-outline" disabled={busy} onClick={onCancel}>
+          Cancel
+        </button>
+        <button
+          type="button"
+          className={`btn btn-${confirmVariant}`}
+          disabled={busy}
+          onClick={onConfirm}
+        >
+          {busy ? "Processing..." : confirmLabel}
+        </button>
       </div>
-    </div>
+    </BaseModal>
   );
 };

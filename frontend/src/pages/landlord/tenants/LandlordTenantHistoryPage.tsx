@@ -2,12 +2,16 @@ import React, { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { SubBanner } from "../../../components/banner/SubBanner";
 import { StatCard } from "../../../components/card/StatCard";
+import { EmptyState } from "../../../components/common/EmptyState";
+import { ErrorState } from "../../../components/common/ErrorState";
 import { PageSeo } from "../../../components/common/PageSeo";
 import { Layout } from "../../../components/layout/Layout";
 import { LongSection } from "../../../components/section/LongSection";
 import { QuickInfoSection } from "../../../components/section/QuickInfoSection";
+import { DetailPageSkeleton } from "../../../components/skeleton";
 import { StatusBadge } from "../../../components/StatusBadge";
 import { useAuthQuery } from "../../../hooks/useAuthQuery";
+import { queryKeys } from "../../../lib/queryKeys";
 import { LandlordTenantAPIs } from "../../../services/apis/landlord/LandlordTenantAPIs";
 import { formatCurrency, formatDate, formatDateTime } from "../../../utils/Formatter";
 import { RateTenantModal } from "../reviews/RateTenantModal";
@@ -17,15 +21,14 @@ export const LandlordTenantHistoryPage: React.FC = () => {
   const { tenantId } = useParams<{ tenantId: string }>();
   const numericTenantId = Number(tenantId);
   const [rateOpen, setRateOpen] = useState(false);
-  const [success, setSuccess] = useState("");
 
-  const { data, loading, error, refetch } = useAuthQuery(
+  const { data, isPending, isError, parsedError, refetch } = useAuthQuery(
     (signal) => LandlordTenantAPIs.getTenantDetail(numericTenantId, signal),
-    [numericTenantId],
+    queryKeys.tenants.landlordHistory(numericTenantId),
     { enabled: Number.isFinite(numericTenantId) && numericTenantId > 0 }
   );
 
-  if (loading) {
+  if (isPending) {
     return (
       <Layout
         banner={
@@ -36,12 +39,12 @@ export const LandlordTenantHistoryPage: React.FC = () => {
           />
         }
       >
-        <p className={styles.emptyText}>Loading tenant profile and rental history...</p>
+        <DetailPageSkeleton label="Loading tenant profile and rental history..." />
       </Layout>
     );
   }
 
-  if (error || !data) {
+  if (isError || !data) {
     return (
       <Layout
         banner={
@@ -52,7 +55,10 @@ export const LandlordTenantHistoryPage: React.FC = () => {
           />
         }
       >
-        <div className="alert alert-error">{error || "Tenant profile unavailable."}</div>
+        <ErrorState
+          error={parsedError ?? "Tenant profile unavailable."}
+          onRetry={() => void refetch()}
+        />
       </Layout>
     );
   }
@@ -85,8 +91,6 @@ export const LandlordTenantHistoryPage: React.FC = () => {
         description="Inspect tenant lease contracts, registered co-occupants, billing totals, and landlord reviews."
       />
 
-      {success && <div className="alert alert-success">{success}</div>}
-
       <div className="statsRow">
         <StatCard
           label="Platform Rating"
@@ -110,7 +114,7 @@ export const LandlordTenantHistoryPage: React.FC = () => {
             subtitle="All rental agreements this tenant held across your properties"
           >
             {data.leases.length === 0 ? (
-              <p className={styles.emptyText}>No leases found.</p>
+              <EmptyState title="No Leases" description="No leases found for this tenant." />
             ) : (
               <div className={styles.stackGap}>
                 {data.leases.map((lease) => (
@@ -211,14 +215,17 @@ export const LandlordTenantHistoryPage: React.FC = () => {
             subtitle="Reviews from landlords across the platform"
           >
             {data.reviews.length === 0 ? (
-              <p className={styles.emptyText}>No landlord reviews recorded for this tenant yet.</p>
+              <EmptyState
+                title="No Landlord Reviews"
+                description="No landlord reviews recorded for this tenant yet."
+              />
             ) : (
               <div className={styles.stackGap}>
                 {data.reviews.map((rev) => (
                   <article key={`${rev.landlordId}-${rev.tenantId}`} className={styles.reviewCard}>
                     <div className={styles.reviewHeader}>
                       <strong>{rev.landlordName}</strong>
-                      <span style={{ color: "#d97706", fontWeight: 700 }}>
+                      <span style={{ color: "var(--star-color)", fontWeight: 700 }}>
                         ★ {rev.rate} / 5 ·{" "}
                         <span className="field-hint">{formatDateTime(rev.createdAt)}</span>
                       </span>
@@ -267,10 +274,7 @@ export const LandlordTenantHistoryPage: React.FC = () => {
         tenantId={data.tenantId}
         tenantName={data.fullName}
         existingReview={data.myReview ?? null}
-        onSuccess={(msg) => {
-          setSuccess(msg);
-          void refetch();
-        }}
+        onSuccess={() => void refetch()}
         onClose={() => setRateOpen(false)}
       />
     </Layout>

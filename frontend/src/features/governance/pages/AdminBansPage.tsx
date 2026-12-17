@@ -1,68 +1,65 @@
-import React, { useEffect, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { NavLink } from "react-router-dom";
-import { extractErrorMessage } from "../../../api/axiosClient";
-import { ConfirmDialog } from "../../../components/ConfirmDialog";
+import { EmptyState } from "../../../components/common/EmptyState";
+import { ErrorState } from "../../../components/common/ErrorState";
+import { PageSeo } from "../../../components/common/PageSeo";
+import { Pagination } from "../../../components/common/Pagination";
+import { ConfirmModal } from "../../../components/modal/ConfirmModal";
+import { TableSkeleton } from "../../../components/skeleton";
 import { StatusBadge } from "../../../components/StatusBadge";
+import { DEFAULT_ADMIN_PAGE_SIZE } from "../../../constants/pagination";
+import { ROUTES } from "../../../constants/routes";
+import { useAuthQuery } from "../../../hooks/useAuthQuery";
+import { useToast } from "../../../hooks/useToast";
+import { queryClient } from "../../../lib/queryClient";
+import { queryKeys } from "../../../lib/queryKeys";
+import { getErrorMessage } from "../../../utils/ErrorHandling";
+import { formatDateTime } from "../../../utils/Formatter";
 import { governanceApi } from "../api";
 import { IssueBanModal } from "../components/IssueBanModal";
 import type { BanRecord } from "../types";
 
 export const AdminBansPage: React.FC = () => {
-  const [bans, setBans] = useState<BanRecord[]>([]);
-  const [totalCount, setTotalCount] = useState(0);
-  const [page, setPage] = useState(1);
-  const pageSize = 20;
+  const toast = useToast();
 
   const [scope, setScope] = useState<"active" | "history" | "all">("active");
-  const [search, setSearch] = useState("");
-
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
+  const [searchInput, setSearchInput] = useState("");
+  const [appliedSearch, setAppliedSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_ADMIN_PAGE_SIZE);
   const [issueOpen, setIssueOpen] = useState(false);
 
   const [liftTarget, setLiftTarget] = useState<BanRecord | null>(null);
   const [lifting, setLifting] = useState(false);
 
-  const fetchBans = async (targetPage = page) => {
-    setLoading(true);
-    setError("");
-    try {
-      const activeOnly = scope === "active" ? true : scope === "history" ? false : undefined;
-      const data = await governanceApi.getAdminBans({
-        activeOnly,
-        search: search.trim() || undefined,
-        page: targetPage,
-        pageSize,
-      });
-      setBans(data.items);
-      setTotalCount(data.totalCount);
-      setPage(data.page);
-    } catch (err) {
-      setError(extractErrorMessage(err, "Failed to load user bans."));
-    } finally {
-      setLoading(false);
-    }
-  };
+  const filterParams = useMemo(
+    () => ({
+      activeOnly: scope === "active" ? true : scope === "history" ? false : undefined,
+      search: appliedSearch || undefined,
+      page,
+      pageSize,
+    }),
+    [scope, appliedSearch, page, pageSize]
+  );
 
-  useEffect(() => {
-    fetchBans(1);
-  }, [scope]);
+  const { data, isPending, isFetching, isError, error, refetch } = useAuthQuery(
+    (signal) => governanceApi.getAdminBans(filterParams, signal),
+    queryKeys.governance.adminBans(filterParams)
+  );
 
-  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+  const bans = data?.items ?? [];
 
   const handleConfirmLift = async () => {
     if (!liftTarget) return;
     setLifting(true);
-    setError("");
-    setSuccess("");
     try {
       await governanceApi.liftBan(liftTarget.userId);
-      setSuccess(`Ban lifted for ${liftTarget.userFullName}. Account access has been restored.`);
+      toast.success(`Ban lifted for ${liftTarget.userFullName}. Account access has been restored.`);
       setLiftTarget(null);
-      await fetchBans(page);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.governance.all });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.users.all });
     } catch (err) {
-      setError(extractErrorMessage(err, "Failed to lift ban."));
+      toast.error(getErrorMessage(err, "Failed to lift ban."));
       setLiftTarget(null);
     } finally {
       setLifting(false);
@@ -71,12 +68,14 @@ export const AdminBansPage: React.FC = () => {
 
   return (
     <div className="page-container">
+      <PageSeo title="User Bans Management" />
       <div className="page-header">
         <div>
           <h2>User Bans Management</h2>
           <p className="subtitle">
             Enforce temporary or permanent bans on penalized Tenants and Landlords, or lift active
             bans early
+            {isFetching && !isPending ? " · Refreshing..." : ""}
           </p>
         </div>
         <button type="button" className="btn btn-danger" onClick={() => setIssueOpen(true)}>
@@ -86,42 +85,48 @@ export const AdminBansPage: React.FC = () => {
 
       <div className="subnav-links">
         <NavLink
-          to="/admin/penalties"
+          to={ROUTES.ADMIN.PENALTIES}
           className={({ isActive }) => `subnav-link${isActive ? " active" : ""}`}
         >
           Penalties Ledger
         </NavLink>
         <NavLink
-          to="/admin/bans"
+          to={ROUTES.ADMIN.BANS}
           className={({ isActive }) => `subnav-link${isActive ? " active" : ""}`}
         >
           User Bans Management
         </NavLink>
       </div>
 
-      {error && <div className="alert alert-error">{error}</div>}
-      {success && <div className="alert alert-success">{success}</div>}
-
       <div className="card">
         <div className="tabs">
           <button
             type="button"
             className={`tab-btn ${scope === "active" ? "active" : ""}`}
-            onClick={() => setScope("active")}
+            onClick={() => {
+              setScope("active");
+              setPage(1);
+            }}
           >
             Active Bans
           </button>
           <button
             type="button"
             className={`tab-btn ${scope === "history" ? "active" : ""}`}
-            onClick={() => setScope("history")}
+            onClick={() => {
+              setScope("history");
+              setPage(1);
+            }}
           >
             Ban History (Lifted / Expired)
           </button>
           <button
             type="button"
             className={`tab-btn ${scope === "all" ? "active" : ""}`}
-            onClick={() => setScope("all")}
+            onClick={() => {
+              setScope("all");
+              setPage(1);
+            }}
           >
             All Bans
           </button>
@@ -131,34 +136,42 @@ export const AdminBansPage: React.FC = () => {
           className="toolbar"
           onSubmit={(e) => {
             e.preventDefault();
-            fetchBans(1);
+            setAppliedSearch(searchInput.trim());
+            setPage(1);
           }}
         >
           <input
+            type="search"
+            aria-label="Search bans"
             placeholder="Search by full name, username, email, or reason..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
           />
           <button type="submit" className="btn btn-primary">
             Search
           </button>
-          <button type="button" className="btn btn-outline" onClick={() => fetchBans(page)}>
+          <button type="button" className="btn btn-outline" onClick={refetch}>
             Refresh
           </button>
         </form>
 
-        {loading ? (
-          <p>Loading ban records...</p>
+        {isPending && !data ? (
+          <TableSkeleton rows={6} columns={7} label="Loading ban records..." />
+        ) : isError && !data ? (
+          <ErrorState error={error} fallbackMessage="Failed to load user bans." onRetry={refetch} />
         ) : bans.length === 0 ? (
-          <p className="subtitle" style={{ margin: 0 }}>
-            {scope === "active"
-              ? "There are currently no active user bans."
-              : "No ban records match your search."}
-          </p>
+          <EmptyState
+            title="No ban records"
+            description={
+              scope === "active"
+                ? "There are currently no active user bans."
+                : "No ban records match your search."
+            }
+          />
         ) : (
           <>
             <div className="table-wrap">
-              <table>
+              <table data-testid="admin-bans-table">
                 <thead>
                   <tr>
                     <th>User & Role</th>
@@ -194,20 +207,18 @@ export const AdminBansPage: React.FC = () => {
                           {b.isPermanentBan
                             ? "Permanent — no automatic expiry"
                             : b.banEndAt
-                            ? `Expires: ${new Date(b.banEndAt).toLocaleString()}`
-                            : "—"}
+                              ? `Expires: ${formatDateTime(b.banEndAt)}`
+                              : "—"}
                         </div>
                         {b.banStartAt && (
-                          <div className="field-hint">
-                            Started: {new Date(b.banStartAt).toLocaleString()}
-                          </div>
+                          <div className="field-hint">Started: {formatDateTime(b.banStartAt)}</div>
                         )}
                       </td>
                       <td>
                         <StatusBadge status={b.banStatus || "Active"} />
                         {b.banLiftedAt && (
                           <div className="field-hint" style={{ marginTop: "0.2rem" }}>
-                            Lifted {new Date(b.banLiftedAt).toLocaleString()}
+                            Lifted {formatDateTime(b.banLiftedAt)}
                             {b.banLiftedByName ? ` by ${b.banLiftedByName}` : ""}
                           </div>
                         )}
@@ -226,7 +237,7 @@ export const AdminBansPage: React.FC = () => {
                       </td>
                       <td>
                         <strong>{b.adminName}</strong>
-                        <div className="field-hint">{new Date(b.issuedAt).toLocaleString()}</div>
+                        <div className="field-hint">{formatDateTime(b.issuedAt)}</div>
                       </td>
                       <td>
                         {b.banStatus === "Active" ? (
@@ -247,32 +258,19 @@ export const AdminBansPage: React.FC = () => {
               </table>
             </div>
 
-            <div
-              className="action-row"
-              style={{ justifyContent: "space-between", marginTop: "1rem" }}
-            >
-              <span className="field-hint">
-                Showing page {page} of {totalPages} ({totalCount} total ban records)
-              </span>
-              <div className="action-row">
-                <button
-                  type="button"
-                  className="btn btn-outline btn-sm"
-                  disabled={page <= 1}
-                  onClick={() => fetchBans(page - 1)}
-                >
-                  Previous
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-outline btn-sm"
-                  disabled={page >= totalPages}
-                  onClick={() => fetchBans(page + 1)}
-                >
-                  Next
-                </button>
-              </div>
-            </div>
+            {data && (
+              <Pagination
+                page={data.page}
+                totalPages={data.totalPages}
+                totalCount={data.totalCount}
+                pageSize={data.pageSize}
+                onPageChange={setPage}
+                onPageSizeChange={(next) => {
+                  setPageSize(next);
+                  setPage(1);
+                }}
+              />
+            )}
           </>
         )}
       </div>
@@ -281,13 +279,14 @@ export const AdminBansPage: React.FC = () => {
         open={issueOpen}
         onClose={() => setIssueOpen(false)}
         onBanned={() => {
-          setSuccess("User ban issued successfully.");
+          toast.success("User ban issued successfully.");
           setScope("active");
-          fetchBans(1);
+          setPage(1);
+          void queryClient.invalidateQueries({ queryKey: queryKeys.governance.all });
         }}
       />
 
-      <ConfirmDialog
+      <ConfirmModal
         open={Boolean(liftTarget)}
         title="Lift User Ban Early"
         message={
@@ -296,7 +295,7 @@ export const AdminBansPage: React.FC = () => {
             : ""
         }
         confirmLabel="Lift Ban"
-        confirmVariant="success"
+        variant="success"
         busy={lifting}
         onConfirm={handleConfirmLift}
         onCancel={() => setLiftTarget(null)}

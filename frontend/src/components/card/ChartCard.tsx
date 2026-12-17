@@ -1,4 +1,6 @@
 import React from "react";
+import { EmptyState } from "../common/EmptyState";
+import { ChartSkeleton } from "../skeleton/ChartSkeleton";
 import styles from "./ChartCard.module.css";
 
 export interface ChartKpiSummaryItem {
@@ -12,6 +14,7 @@ interface ChartCardProps {
   actions?: React.ReactNode;
   kpis?: ChartKpiSummaryItem[];
   loading?: boolean;
+  isFetching?: boolean;
   isEmpty?: boolean;
   emptyMessage?: string;
   children: React.ReactNode;
@@ -24,6 +27,7 @@ export const ChartCard: React.FC<ChartCardProps> = ({
   actions,
   kpis,
   loading = false,
+  isFetching = false,
   isEmpty = false,
   emptyMessage = "No data available for the selected filters.",
   children,
@@ -36,10 +40,17 @@ export const ChartCard: React.FC<ChartCardProps> = ({
           <h3 className={styles.title}>{title}</h3>
           {subtitle && <p className={styles.subtitle}>{subtitle}</p>}
         </div>
-        {actions && <div className={styles.actions}>{actions}</div>}
+        <div className={styles.actions}>
+          {isFetching && !loading && (
+            <span className="subtitle" style={{ fontSize: "0.78rem" }} aria-live="polite">
+              Refreshing...
+            </span>
+          )}
+          {actions}
+        </div>
       </header>
 
-      {kpis && kpis.length > 0 && (
+      {kpis && kpis.length > 0 && !loading && (
         <div className={styles.kpiStrip}>
           {kpis.map((item) => (
             <div key={item.label} className={styles.kpiItem}>
@@ -51,9 +62,9 @@ export const ChartCard: React.FC<ChartCardProps> = ({
       )}
 
       {loading ? (
-        <div className={styles.emptyState}>Loading analytics...</div>
+        <ChartSkeleton showKpis={Boolean(kpis && kpis.length > 0)} label={`Loading ${title}...`} />
       ) : isEmpty ? (
-        <div className={styles.emptyState}>{emptyMessage}</div>
+        <EmptyState title="No Analytics Data" description={emptyMessage} />
       ) : (
         <div className={styles.chartBody}>{children}</div>
       )}

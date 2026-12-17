@@ -1,5 +1,7 @@
 import React from "react";
+import { EmptyState } from "./EmptyState";
 import { Pagination } from "./Pagination";
+import { TableSkeleton } from "../skeleton/TableSkeleton";
 import styles from "./DataTable.module.css";
 
 export interface DataTableColumn<T> {
@@ -15,6 +17,8 @@ interface DataTableProps<T> {
   columns: readonly DataTableColumn<T>[];
   rowKey: (row: T, index: number) => string;
   loading?: boolean;
+  isFetching?: boolean;
+  emptyTitle?: string;
   emptyMessage?: string;
   sortBy?: string;
   sortDir?: "asc" | "desc";
@@ -35,25 +39,49 @@ export function DataTable<T>({
   columns,
   rowKey,
   loading = false,
-  emptyMessage = "No records found.",
+  isFetching = false,
+  emptyTitle = "No records found",
+  emptyMessage = "No records match the current filters.",
   sortBy,
   sortDir = "desc",
   onSort,
   groupBy,
   pagination,
 }: DataTableProps<T>): React.ReactElement {
+  const groupedRows = React.useMemo(() => {
+    const result: Array<{ row: T; index: number; groupHeader: string | null }> = [];
+    let previousGroup: string | null = null;
+    rows.forEach((row, index) => {
+      const currentGroup = groupBy ? groupBy(row) : null;
+      const showGroupHeader = currentGroup !== null && currentGroup !== previousGroup;
+      if (currentGroup !== null) {
+        previousGroup = currentGroup;
+      }
+      result.push({
+        row,
+        index,
+        groupHeader: showGroupHeader ? currentGroup : null,
+      });
+    });
+    return result;
+  }, [rows, groupBy]);
+
   if (loading) {
-    return <p className={styles.emptyText}>Loading report data...</p>;
+    return (
+      <TableSkeleton
+        rows={6}
+        columns={Math.max(3, Math.min(8, columns.length))}
+        label="Loading report records..."
+      />
+    );
   }
 
   if (rows.length === 0) {
-    return <p className={styles.emptyText}>{emptyMessage}</p>;
+    return <EmptyState title={emptyTitle} description={emptyMessage} />;
   }
 
-  let lastGroup: string | null = null;
-
   return (
-    <div className={styles.wrapper}>
+    <div className={styles.wrapper} style={isFetching ? { opacity: 0.78 } : undefined}>
       <div className={styles.tableWrap}>
         <table className={styles.table}>
           <thead>
@@ -70,7 +98,7 @@ export function DataTable<T>({
                         onClick={() => onSort(col.sortKey!)}
                       >
                         <span>{col.header}</span>
-                        <span className={styles.sortIndicator}>
+                        <span className={styles.sortIndicator} aria-hidden="true">
                           {isSorted ? (sortDir === "asc" ? "▲" : "▼") : "⇅"}
                         </span>
                       </button>
@@ -83,33 +111,25 @@ export function DataTable<T>({
             </tr>
           </thead>
           <tbody>
-            {rows.map((row, index) => {
-              const currentGroup = groupBy ? groupBy(row) : null;
-              const showGroupHeader = currentGroup !== null && currentGroup !== lastGroup;
-              if (currentGroup !== null) {
-                lastGroup = currentGroup;
-              }
-
-              return (
-                <React.Fragment key={rowKey(row, index)}>
-                  {showGroupHeader && (
-                    <tr className={styles.groupRow}>
-                      <td colSpan={columns.length}>{currentGroup}</td>
-                    </tr>
-                  )}
-                  <tr>
-                    {columns.map((col) => (
-                      <td
-                        key={col.key}
-                        className={col.align === "right" ? styles.alignRight : undefined}
-                      >
-                        {col.render(row)}
-                      </td>
-                    ))}
+            {groupedRows.map(({ row, index, groupHeader }) => (
+              <React.Fragment key={rowKey(row, index)}>
+                {groupHeader !== null && (
+                  <tr className={styles.groupRow}>
+                    <td colSpan={columns.length}>{groupHeader}</td>
                   </tr>
-                </React.Fragment>
-              );
-            })}
+                )}
+                <tr>
+                  {columns.map((col) => (
+                    <td
+                      key={col.key}
+                      className={col.align === "right" ? styles.alignRight : undefined}
+                    >
+                      {col.render(row)}
+                    </td>
+                  ))}
+                </tr>
+              </React.Fragment>
+            ))}
           </tbody>
         </table>
       </div>

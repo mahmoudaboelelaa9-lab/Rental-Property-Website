@@ -51,7 +51,7 @@
 .pageBtnActive {
   background: var(--accent-primary);
   border-color: var(--accent-primary);
-  color: #ffffff;
+  color: var(--text-on-accent);
 }
 
 .pageBtnActive:hover:not(:disabled) {

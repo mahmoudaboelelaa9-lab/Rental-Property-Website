@@ -1,11 +1,7 @@
 import type { Amenity } from "../amenities/types";
 
 export type PropertyStatus =
-  | "Pending Approval"
-  | "Available"
-  | "Rented"
-  | "Under Maintenance"
-  | "Inactive";
+  "Pending Approval" | "Available" | "Rented" | "Under Maintenance" | "Inactive";
 
 export interface PropertyItem {
   propertyId: number;

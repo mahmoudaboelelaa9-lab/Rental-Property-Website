@@ -1,6 +1,9 @@
 import { apiClient } from "../client";
 import type { PagedResponse, PaginationQuery } from "../../../types/responses/PagedResponse";
-import type { PropertySearchItem, PropertySearchQuery } from "../../../types/dtos/PropertySearchDtos";
+import type {
+  PropertySearchItem,
+  PropertySearchQuery,
+} from "../../../types/dtos/PropertySearchDtos";
 import type { PropertyReviewsSummary } from "../../../types/dtos/ReviewDtos";
 
 export const PropertyAPIs = {

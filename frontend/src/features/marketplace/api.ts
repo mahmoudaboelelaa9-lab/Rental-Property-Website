@@ -1,4 +1,5 @@
-import { apiClient } from "../../api/axiosClient";
+import { DEFAULT_PAGE_SIZE, OPTIONS_FETCH_PAGE_SIZE } from "../../constants/pagination";
+import { apiClient } from "../../services/apis/client";
 import type { PagedResponse } from "../../types/responses/PagedResponse";
 import type {
   CreateServiceOrderPayload,
@@ -10,33 +11,66 @@ import type {
 } from "./types";
 
 export const marketplaceApi = {
-  async getActiveCatalog(category?: string, q?: string): Promise<ServicePackage[]> {
+  async getActiveCatalogPaged(
+    params?: { category?: string; q?: string; pageNumber?: number; pageSize?: number },
+    signal?: AbortSignal
+  ): Promise<PagedResponse<ServicePackage>> {
     const { data } = await apiClient.get<PagedResponse<ServicePackage>>("/catalog", {
+      signal,
       params: {
-        category: category || undefined,
-        q: q || undefined,
-        pageNumber: 1,
-        pageSize: 100,
+        category: params?.category || undefined,
+        q: params?.q || undefined,
+        pageNumber: params?.pageNumber ?? 1,
+        pageSize: params?.pageSize ?? DEFAULT_PAGE_SIZE,
       },
     });
-    return data.items;
+    return data;
   },
 
-  async getAdminCatalog(params?: {
-    category?: string;
-    isActive?: boolean;
-    q?: string;
-  }): Promise<ServicePackage[]> {
+  async getActiveCatalog(
+    category?: string,
+    q?: string,
+    signal?: AbortSignal
+  ): Promise<ServicePackage[]> {
+    const res = await this.getActiveCatalogPaged(
+      { category, q, pageNumber: 1, pageSize: OPTIONS_FETCH_PAGE_SIZE },
+      signal
+    );
+    return res.items;
+  },
+
+  async getAdminCatalogPaged(
+    params?: {
+      category?: string;
+      isActive?: boolean;
+      q?: string;
+      pageNumber?: number;
+      pageSize?: number;
+    },
+    signal?: AbortSignal
+  ): Promise<PagedResponse<ServicePackage>> {
     const { data } = await apiClient.get<PagedResponse<ServicePackage>>("/admin/catalog", {
+      signal,
       params: {
         category: params?.category || undefined,
         isActive: params?.isActive === undefined ? undefined : params.isActive,
         q: params?.q || undefined,
-        pageNumber: 1,
-        pageSize: 100,
+        pageNumber: params?.pageNumber ?? 1,
+        pageSize: params?.pageSize ?? DEFAULT_PAGE_SIZE,
       },
     });
-    return data.items;
+    return data;
+  },
+
+  async getAdminCatalog(
+    params?: { category?: string; isActive?: boolean; q?: string },
+    signal?: AbortSignal
+  ): Promise<ServicePackage[]> {
+    const res = await this.getAdminCatalogPaged(
+      { ...params, pageNumber: 1, pageSize: OPTIONS_FETCH_PAGE_SIZE },
+      signal
+    );
+    return res.items;
   },
 
   async createPackage(payload: CreateServicePackagePayload): Promise<ServicePackage> {
@@ -60,9 +94,10 @@ export const marketplaceApi = {
     return data;
   },
 
-  async getLinkableMaintenanceRequests(): Promise<LandlordMaintenanceOption[]> {
+  async getLinkableMaintenanceRequests(signal?: AbortSignal): Promise<LandlordMaintenanceOption[]> {
     const { data } = await apiClient.get<LandlordMaintenanceOption[]>(
-      "/landlord/orders/maintenance-options"
+      "/landlord/orders/maintenance-options",
+      { signal }
     );
     return data;
   },
@@ -72,15 +107,31 @@ export const marketplaceApi = {
     return data;
   },
 
-  async getMyOrders(status?: string): Promise<ServiceOrder[]> {
+  async getMyOrdersPaged(
+    params?: { status?: string; pageNumber?: number; pageSize?: number },
+    signal?: AbortSignal
+  ): Promise<PagedResponse<ServiceOrder>> {
     const { data } = await apiClient.get<PagedResponse<ServiceOrder>>("/landlord/orders", {
-      params: { status: status || undefined, pageNumber: 1, pageSize: 100 },
+      signal,
+      params: {
+        status: params?.status || undefined,
+        pageNumber: params?.pageNumber ?? 1,
+        pageSize: params?.pageSize ?? DEFAULT_PAGE_SIZE,
+      },
     });
-    return data.items;
+    return data;
   },
 
-  async getOrderById(orderId: number): Promise<ServiceOrder> {
-    const { data } = await apiClient.get<ServiceOrder>(`/landlord/orders/${orderId}`);
+  async getMyOrders(status?: string, signal?: AbortSignal): Promise<ServiceOrder[]> {
+    const res = await this.getMyOrdersPaged(
+      { status, pageNumber: 1, pageSize: OPTIONS_FETCH_PAGE_SIZE },
+      signal
+    );
+    return res.items;
+  },
+
+  async getOrderById(orderId: number, signal?: AbortSignal): Promise<ServiceOrder> {
+    const { data } = await apiClient.get<ServiceOrder>(`/landlord/orders/${orderId}`, { signal });
     return data;
   },
 

@@ -1,270 +1,388 @@
 import React, { useEffect, useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useForm, useWatch } from "react-hook-form";
 import { Link, useNavigate } from "react-router-dom";
-import { extractErrorMessage } from "../../../api/axiosClient";
 import { useAuth } from "../../../auth/AuthContext";
+import { PageSeo } from "../../../components/common/PageSeo";
 import { PasswordInput } from "../../../components/PasswordInput";
-
-const GMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@gmail\.com$/i;
+import { InlineSpinner } from "../../../components/skeleton";
+import { ROUTES } from "../../../constants/routes";
+import { useToast } from "../../../hooks/useToast";
+import {
+  otpVerifySchema,
+  registerSchema,
+  type OtpVerifyFormValues,
+  type RegisterFormValues,
+} from "../../../schemas/authSchemas";
+import { extractErrorMessage } from "../../../services/apis/client";
+import { getLocalTodayStr } from "../../../utils/validation";
 
 export const RegisterPage: React.FC = () => {
-  const { register, verifyOtp, resendOtp } = useAuth();
+  const { register: registerAccount, verifyOtp, resendOtp } = useAuth();
   const navigate = useNavigate();
+  const toast = useToast();
 
   const [step, setStep] = useState<"form" | "otp">("form");
-  const [form, setForm] = useState({
-    fName: "",
-    lName: "",
-    userName: "",
-    email: "",
-    password: "",
-    phone: "",
-    dateOfBirth: "",
-    role: "Tenant" as "Tenant" | "Landlord",
+  const [pendingEmail, setPendingEmail] = useState("");
+  const [cooldown, setCooldown] = useState(0);
+  const [serverError, setServerError] = useState("");
+  const [infoMessage, setInfoMessage] = useState("");
+  const [resending, setResending] = useState(false);
+
+  const registerForm = useForm<RegisterFormValues>({
+    resolver: zodResolver(registerSchema),
+    defaultValues: {
+      role: "Tenant",
+      fName: "",
+      lName: "",
+      userName: "",
+      email: "",
+      password: "",
+      phone: "",
+      dateOfBirth: "",
+    },
   });
 
-  const [otpCode, setOtpCode] = useState("");
-  const [cooldown, setCooldown] = useState(0);
-  const [error, setError] = useState("");
-  const [info, setInfo] = useState("");
-  const [loading, setLoading] = useState(false);
+  const otpForm = useForm<OtpVerifyFormValues>({
+    resolver: zodResolver(otpVerifySchema),
+    defaultValues: {
+      otpCode: "",
+    },
+  });
+
+  const selectedRole = useWatch({ control: registerForm.control, name: "role" });
 
   useEffect(() => {
     if (cooldown <= 0) return;
-    const timer = setInterval(() => setCooldown((c) => Math.max(0, c - 1)), 1000);
-    return () => clearInterval(timer);
+    const timer = window.setInterval(() => {
+      setCooldown((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
   }, [cooldown]);
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
-  };
+  const handleRegisterSubmit = async (values: RegisterFormValues) => {
+    setServerError("");
+    setInfoMessage("");
 
-  const handleRegisterSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError("");
-    setInfo("");
-
-    const trimmedEmail = form.email.trim().toLowerCase();
-    if (!GMAIL_REGEX.test(trimmedEmail)) {
-      setError("Please enter a valid Gmail address ending with @gmail.com.");
-      return;
-    }
-
-    setLoading(true);
+    const normalizedEmail = values.email.trim().toLowerCase();
     try {
-      const res = await register({
-        ...form,
-        email: trimmedEmail,
-        phone: form.phone || undefined,
-        dateOfBirth: form.dateOfBirth || undefined,
+      const res = await registerAccount({
+        role: values.role,
+        fName: values.fName.trim(),
+        lName: values.lName.trim(),
+        userName: values.userName.trim(),
+        email: normalizedEmail,
+        password: values.password,
+        phone: values.phone?.trim() || undefined,
+        dateOfBirth: values.dateOfBirth || undefined,
       });
-      setForm((prev) => ({ ...prev, email: res.email }));
-      setStep("otp");
+      setPendingEmail(res.email || normalizedEmail);
+      setInfoMessage(res.message);
       setCooldown(60);
-      setInfo(`We sent a 6-digit verification code to ${res.email}.`);
+      setStep("otp");
+      toast.info("Verification code sent to your Gmail.");
     } catch (err) {
-      setError(extractErrorMessage(err, "Registration failed. Check server connection."));
-    } finally {
-      setLoading(false);
+      setServerError(
+        extractErrorMessage(err, "Registration failed. Please check your input and try again.")
+      );
     }
   };
 
-  const handleVerifySubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError("");
-    setInfo("");
+  const handleVerifyOtp = async (values: OtpVerifyFormValues) => {
+    setServerError("");
+    setInfoMessage("");
 
-    if (!/^\d{6}$/.test(otpCode.trim())) {
-      setError("Please enter the 6-digit numeric code sent to your Gmail.");
-      return;
-    }
-
-    setLoading(true);
     try {
-      const data = await verifyOtp({ email: form.email, otpCode: otpCode.trim() });
-      navigate(data.role === "Landlord" ? "/landlord/properties" : "/properties");
+      const auth = await verifyOtp({
+        email: pendingEmail,
+        otpCode: values.otpCode.trim(),
+      });
+      toast.success("Account verified! Welcome to Sakan.");
+      if (auth.role === "Landlord") navigate(ROUTES.LANDLORD.PROPERTIES, { replace: true });
+      else navigate(ROUTES.PROPERTIES, { replace: true });
     } catch (err) {
-      setError(extractErrorMessage(err, "Invalid or expired verification code."));
-    } finally {
-      setLoading(false);
+      setServerError(extractErrorMessage(err, "Invalid or expired OTP code."));
     }
   };
 
   const handleResend = async () => {
-    if (cooldown > 0) return;
-    setError("");
-    setInfo("");
-    setLoading(true);
+    if (cooldown > 0 || resending) return;
+    setServerError("");
+    setInfoMessage("");
+    setResending(true);
+
     try {
-      const res = await resendOtp(form.email);
+      const res = await resendOtp(pendingEmail);
+      setInfoMessage(res.message);
       setCooldown(60);
-      setInfo(res.message);
+      toast.info("A new verification code has been sent.");
     } catch (err) {
-      setError(extractErrorMessage(err, "Could not resend verification code."));
+      setServerError(extractErrorMessage(err, "Unable to resend OTP right now."));
     } finally {
-      setLoading(false);
+      setResending(false);
     }
   };
 
   return (
-    <div className="auth-container">
-      <div className="card auth-card">
+    <div className="auth-page">
+      <PageSeo
+        title="Create Account"
+        description="Register for a Sakan Tenant or Landlord account with Gmail OTP verification."
+      />
+      <div className="auth-card card">
+        <div className="auth-header">
+          <h1>{step === "form" ? "Create Account" : "Verify Your Gmail"}</h1>
+          <p className="muted">
+            {step === "form"
+              ? "Join Sakan as a Tenant or Landlord (Gmail address required)"
+              : `Enter the 6-digit verification code sent to ${pendingEmail}`}
+          </p>
+        </div>
+
+        {serverError && (
+          <div className="alert alert-error" role="alert">
+            {serverError}
+          </div>
+        )}
+        {infoMessage && (
+          <div className="alert alert-success" role="status">
+            {infoMessage}
+          </div>
+        )}
+
         {step === "form" ? (
-          <>
-            <h2>Create Account</h2>
-            <p className="subtitle">Join Sakan as a Tenant or Landlord (Gmail required)</p>
-
-            {error && <div className="alert alert-error">{error}</div>}
-
-            <form onSubmit={handleRegisterSubmit} className="form">
-              <div className="role-toggle">
+          <form
+            onSubmit={registerForm.handleSubmit(handleRegisterSubmit)}
+            data-testid="register-form"
+            noValidate
+          >
+            <div className="form-group">
+              <span className="field-label">Account Type</span>
+              <div className="role-toggle" role="group" aria-label="Account Type">
                 <button
                   type="button"
-                  className={`role-option ${form.role === "Tenant" ? "active" : ""}`}
-                  onClick={() => setForm({ ...form, role: "Tenant" })}
+                  className={selectedRole === "Tenant" ? "role-btn active" : "role-btn"}
+                  onClick={() => registerForm.setValue("role", "Tenant", { shouldValidate: true })}
                 >
                   Tenant
                 </button>
                 <button
                   type="button"
-                  className={`role-option ${form.role === "Landlord" ? "active" : ""}`}
-                  onClick={() => setForm({ ...form, role: "Landlord" })}
+                  className={selectedRole === "Landlord" ? "role-btn active" : "role-btn"}
+                  onClick={() =>
+                    registerForm.setValue("role", "Landlord", { shouldValidate: true })
+                  }
                 >
                   Landlord
                 </button>
               </div>
+            </div>
 
-              <div className="form-row">
-                <label>
-                  First Name *
-                  <input name="fName" required value={form.fName} onChange={handleChange} />
-                </label>
-                <label>
-                  Last Name *
-                  <input name="lName" required value={form.lName} onChange={handleChange} />
-                </label>
-              </div>
-
-              <label>
-                Username *
+            <div className="form-row">
+              <div className="form-group">
+                <label htmlFor="reg-fname">First Name</label>
                 <input
-                  name="userName"
-                  required
-                  minLength={3}
-                  value={form.userName}
-                  onChange={handleChange}
-                />
-              </label>
-
-              <label>
-                Gmail Address *
-                <input
-                  type="email"
-                  name="email"
-                  required
-                  value={form.email}
-                  onChange={handleChange}
-                  placeholder="yourname@gmail.com"
-                />
-                <small className="field-hint">
-                  Must end with @gmail.com — we will send a 6-digit OTP.
-                </small>
-              </label>
-
-              <label>
-                Password * (min 6 chars)
-                <PasswordInput
-                  name="password"
-                  required
-                  minLength={6}
-                  value={form.password}
-                  onChange={handleChange}
-                />
-              </label>
-
-              <div className="form-row">
-                <label>
-                  Phone (Optional)
-                  <input
-                    name="phone"
-                    value={form.phone}
-                    onChange={handleChange}
-                    placeholder="+20-10..."
-                  />
-                </label>
-                <label>
-                  Date of Birth (Optional)
-                  <input
-                    type="date"
-                    name="dateOfBirth"
-                    value={form.dateOfBirth}
-                    onChange={handleChange}
-                  />
-                </label>
-              </div>
-
-              <button type="submit" className="btn btn-primary full-width" disabled={loading}>
-                {loading ? "Sending OTP to Gmail..." : "Continue & Send OTP"}
-              </button>
-            </form>
-
-            <p className="auth-footer">
-              Already have an account? <Link to="/login">Login</Link>
-            </p>
-          </>
-        ) : (
-          <>
-            <h2>Verify Your Gmail</h2>
-            <p className="subtitle">
-              Enter the 6-digit code sent to <strong>{form.email}</strong>
-            </p>
-
-            {error && <div className="alert alert-error">{error}</div>}
-            {info && <div className="alert alert-success">{info}</div>}
-
-            <form onSubmit={handleVerifySubmit} className="form">
-              <label>
-                6-Digit Verification Code
-                <input
-                  className="otp-input"
+                  id="reg-fname"
                   type="text"
-                  inputMode="numeric"
-                  maxLength={6}
-                  required
-                  placeholder="123456"
-                  value={otpCode}
-                  onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                  autoComplete="given-name"
+                  aria-invalid={Boolean(registerForm.formState.errors.fName)}
+                  {...registerForm.register("fName")}
                 />
-              </label>
+                {registerForm.formState.errors.fName && (
+                  <p className="field-error" role="alert">
+                    {registerForm.formState.errors.fName.message}
+                  </p>
+                )}
+              </div>
+              <div className="form-group">
+                <label htmlFor="reg-lname">Last Name</label>
+                <input
+                  id="reg-lname"
+                  type="text"
+                  autoComplete="family-name"
+                  aria-invalid={Boolean(registerForm.formState.errors.lName)}
+                  {...registerForm.register("lName")}
+                />
+                {registerForm.formState.errors.lName && (
+                  <p className="field-error" role="alert">
+                    {registerForm.formState.errors.lName.message}
+                  </p>
+                )}
+              </div>
+            </div>
 
-              <button type="submit" className="btn btn-primary full-width" disabled={loading}>
-                {loading ? "Verifying..." : "Verify & Create Account"}
+            <div className="form-group">
+              <label htmlFor="reg-username">Username</label>
+              <input
+                id="reg-username"
+                type="text"
+                autoComplete="username"
+                aria-invalid={Boolean(registerForm.formState.errors.userName)}
+                {...registerForm.register("userName")}
+              />
+              {registerForm.formState.errors.userName && (
+                <p className="field-error" role="alert">
+                  {registerForm.formState.errors.userName.message}
+                </p>
+              )}
+            </div>
+
+            <div className="form-group">
+              <label htmlFor="reg-email">Gmail Address</label>
+              <input
+                id="reg-email"
+                type="email"
+                autoComplete="email"
+                placeholder="yourname@gmail.com"
+                aria-invalid={Boolean(registerForm.formState.errors.email)}
+                {...registerForm.register("email")}
+              />
+              <small className="muted">Only @gmail.com addresses are accepted</small>
+              {registerForm.formState.errors.email && (
+                <p className="field-error" role="alert">
+                  {registerForm.formState.errors.email.message}
+                </p>
+              )}
+            </div>
+
+            <div className="form-group">
+              <label htmlFor="reg-password">Password</label>
+              <PasswordInput
+                id="reg-password"
+                autoComplete="new-password"
+                aria-invalid={Boolean(registerForm.formState.errors.password)}
+                {...registerForm.register("password")}
+              />
+              {registerForm.formState.errors.password && (
+                <p className="field-error" role="alert">
+                  {registerForm.formState.errors.password.message}
+                </p>
+              )}
+            </div>
+
+            <div className="form-row">
+              <div className="form-group">
+                <label htmlFor="reg-phone">Phone (optional)</label>
+                <input
+                  id="reg-phone"
+                  type="tel"
+                  autoComplete="tel"
+                  aria-invalid={Boolean(registerForm.formState.errors.phone)}
+                  {...registerForm.register("phone")}
+                />
+                {registerForm.formState.errors.phone && (
+                  <p className="field-error" role="alert">
+                    {registerForm.formState.errors.phone.message}
+                  </p>
+                )}
+              </div>
+              <div className="form-group">
+                <label htmlFor="reg-dob">Date of Birth (optional)</label>
+                <input
+                  id="reg-dob"
+                  type="date"
+                  max={getLocalTodayStr()}
+                  {...registerForm.register("dateOfBirth")}
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              className="btn btn-primary btn-block"
+              disabled={registerForm.formState.isSubmitting}
+              data-testid="register-submit"
+            >
+              {registerForm.formState.isSubmitting ? (
+                <>
+                  <InlineSpinner /> Sending verification code...
+                </>
+              ) : (
+                "Create Account"
+              )}
+            </button>
+          </form>
+        ) : (
+          <form onSubmit={otpForm.handleSubmit(handleVerifyOtp)} data-testid="otp-form" noValidate>
+            <div className="form-group">
+              <label htmlFor="reg-otp">6-Digit OTP Code</label>
+              <input
+                id="reg-otp"
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                placeholder="123456"
+                style={{ letterSpacing: "0.35em", textAlign: "center", fontSize: "1.25rem" }}
+                aria-invalid={Boolean(otpForm.formState.errors.otpCode)}
+                {...otpForm.register("otpCode")}
+              />
+              {otpForm.formState.errors.otpCode && (
+                <p className="field-error" role="alert">
+                  {otpForm.formState.errors.otpCode.message}
+                </p>
+              )}
+            </div>
+
+            <button
+              type="submit"
+              className="btn btn-primary btn-block"
+              disabled={otpForm.formState.isSubmitting}
+              data-testid="otp-submit"
+            >
+              {otpForm.formState.isSubmitting ? (
+                <>
+                  <InlineSpinner /> Verifying...
+                </>
+              ) : (
+                "Verify & Sign In"
+              )}
+            </button>
+
+            <div
+              className="form-row"
+              style={{
+                marginTop: "0.75rem",
+                justifyContent: "space-between",
+                alignItems: "center",
+              }}
+            >
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                disabled={cooldown > 0 || resending}
+                onClick={handleResend}
+              >
+                {resending ? (
+                  <>
+                    <InlineSpinner /> Resending...
+                  </>
+                ) : cooldown > 0 ? (
+                  `Resend in ${cooldown}s`
+                ) : (
+                  "Resend Code"
+                )}
               </button>
 
-              <div className="otp-actions">
-                <button
-                  type="button"
-                  className="btn btn-outline"
-                  disabled={cooldown > 0 || loading}
-                  onClick={handleResend}
-                >
-                  {cooldown > 0 ? `Resend in ${cooldown}s` : "Resend Code"}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-outline"
-                  onClick={() => {
-                    setStep("form");
-                    setOtpCode("");
-                    setError("");
-                    setInfo("");
-                  }}
-                >
-                  Change Email
-                </button>
-              </div>
-            </form>
-          </>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => {
+                  setStep("form");
+                  otpForm.reset();
+                  setServerError("");
+                  setInfoMessage("");
+                }}
+              >
+                Change Email
+              </button>
+            </div>
+          </form>
         )}
+
+        <div className="auth-footer">
+          <span className="muted">Already have an account? </span>
+          <Link to={ROUTES.LOGIN}>Sign in</Link>
+        </div>
       </div>
     </div>
   );

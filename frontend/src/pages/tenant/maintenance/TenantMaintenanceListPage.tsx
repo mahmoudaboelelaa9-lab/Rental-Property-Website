@@ -2,13 +2,18 @@ import React, { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { SubBanner } from "../../../components/banner/SubBanner";
 import { StatCard } from "../../../components/card/StatCard";
+import { EmptyState } from "../../../components/common/EmptyState";
+import { ErrorState } from "../../../components/common/ErrorState";
 import { PageSeo } from "../../../components/common/PageSeo";
 import { Pagination } from "../../../components/common/Pagination";
 import { Layout } from "../../../components/layout/Layout";
 import { LongSection } from "../../../components/section/LongSection";
 import { QuickInfoSection } from "../../../components/section/QuickInfoSection";
+import { StatCardSkeleton, TableSkeleton } from "../../../components/skeleton";
 import { StatusBadge } from "../../../components/StatusBadge";
+import { DEFAULT_ADMIN_PAGE_SIZE } from "../../../constants/pagination";
 import { useAuthQuery } from "../../../hooks/useAuthQuery";
+import { queryKeys } from "../../../lib/queryKeys";
 import { TenantMaintenanceAPIs } from "../../../services/apis/tenant/TenantMaintenanceAPIs";
 import { formatCurrency, formatDate, truncateText } from "../../../utils/Formatter";
 import styles from "./TenantMaintenanceListPage.module.css";
@@ -19,9 +24,9 @@ export const TenantMaintenanceListPage: React.FC = () => {
   const [searchInput, setSearchInput] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
+  const [pageSize, setPageSize] = useState(DEFAULT_ADMIN_PAGE_SIZE);
 
-  const { data, loading, error, refetch } = useAuthQuery(
+  const { data, isPending, isFetching, isError, parsedError, refetch } = useAuthQuery(
     (signal) =>
       TenantMaintenanceAPIs.getMyRequests(
         {
@@ -32,7 +37,7 @@ export const TenantMaintenanceListPage: React.FC = () => {
         },
         signal
       ),
-    [statusFilter, appliedSearch, page, pageSize]
+    queryKeys.maintenance.mine({ statusFilter, appliedSearch, page, pageSize })
   );
 
   const items = data?.items ?? [];
@@ -40,6 +45,13 @@ export const TenantMaintenanceListPage: React.FC = () => {
   const openCount = items.filter((i) => i.status === "Open" || i.status === "In Progress").length;
   const resolvedCount = items.filter((i) => i.status === "Resolved").length;
   const closedCount = items.filter((i) => i.status === "Closed").length;
+
+  const resetFilters = () => {
+    setStatusFilter("");
+    setSearchInput("");
+    setAppliedSearch("");
+    setPage(1);
+  };
 
   return (
     <Layout
@@ -59,14 +71,16 @@ export const TenantMaintenanceListPage: React.FC = () => {
         description="Track and submit maintenance requests for your rented properties."
       />
 
-      {error && <div className="alert alert-error">{error}</div>}
-
-      <div className="statsRow">
-        <StatCard label="Total Requests" value={totalCount} variant="primary" />
-        <StatCard label="Open / In Progress" value={openCount} variant="warning" />
-        <StatCard label="Awaiting Confirmation" value={resolvedCount} variant="success" />
-        <StatCard label="Closed" value={closedCount} />
-      </div>
+      {isPending ? (
+        <StatCardSkeleton count={4} label="Loading your maintenance summary..." />
+      ) : (
+        <div className="statsRow">
+          <StatCard label="Total Requests" value={totalCount} variant="primary" />
+          <StatCard label="Open / In Progress" value={openCount} variant="warning" />
+          <StatCard label="Awaiting Confirmation" value={resolvedCount} variant="success" />
+          <StatCard label="Closed" value={closedCount} />
+        </div>
+      )}
 
       <div className="contentGrid">
         <LongSection
@@ -74,7 +88,7 @@ export const TenantMaintenanceListPage: React.FC = () => {
           subtitle="Select any request to inspect repair details or confirm completion"
           headerAction={
             <button type="button" className="btn btn-outline btn-sm" onClick={() => void refetch()}>
-              Refresh
+              {isFetching && !isPending ? "Refreshing..." : "Refresh"}
             </button>
           }
         >
@@ -88,6 +102,7 @@ export const TenantMaintenanceListPage: React.FC = () => {
           >
             <input
               type="text"
+              aria-label="Search my maintenance requests"
               className={styles.searchInput}
               placeholder="Search by issue, property address, or district..."
               value={searchInput}
@@ -112,28 +127,23 @@ export const TenantMaintenanceListPage: React.FC = () => {
               Search
             </button>
             {(statusFilter || appliedSearch) && (
-              <button
-                type="button"
-                className="btn btn-outline"
-                onClick={() => {
-                  setStatusFilter("");
-                  setSearchInput("");
-                  setAppliedSearch("");
-                  setPage(1);
-                }}
-              >
+              <button type="button" className="btn btn-outline" onClick={resetFilters}>
                 Reset
               </button>
             )}
           </form>
 
-          {loading ? (
-            <p className={styles.emptyText}>Loading your maintenance requests...</p>
+          {isPending ? (
+            <TableSkeleton rows={6} columns={6} label="Loading your maintenance requests..." />
+          ) : isError ? (
+            <ErrorState error={parsedError} onRetry={() => void refetch()} />
           ) : items.length === 0 ? (
-            <p className={styles.emptyText}>
-              No maintenance requests match your filters. Need a repair?{" "}
-              <Link to="/tenant/maintenance/new">Report an issue</Link>.
-            </p>
+            <EmptyState
+              title="No Maintenance Requests Found"
+              description="No maintenance requests match your filters."
+              actionLabel="+ Report Issue"
+              actionTo="/tenant/maintenance/new"
+            />
           ) : (
             <>
               <div className={styles.tableWrap}>
@@ -163,8 +173,8 @@ export const TenantMaintenanceListPage: React.FC = () => {
                           {req.actualCost != null
                             ? formatCurrency(req.actualCost)
                             : req.estimatedCost != null
-                            ? `Est. ${formatCurrency(req.estimatedCost)}`
-                            : "—"}
+                              ? `Est. ${formatCurrency(req.estimatedCost)}`
+                              : "—"}
                         </td>
                         <td>
                           <StatusBadge status={req.status} />
@@ -208,7 +218,11 @@ export const TenantMaintenanceListPage: React.FC = () => {
             { label: "4. Closed", value: "You confirm the fix is complete" },
           ]}
           footer={
-            <Link to="/leases" className="btn btn-outline full-width" style={{ textAlign: "center" }}>
+            <Link
+              to="/leases"
+              className="btn btn-outline full-width"
+              style={{ textAlign: "center" }}
+            >
               View My Leases
             </Link>
           }

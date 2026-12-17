@@ -1,385 +1,265 @@
-import React, { useEffect, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { extractErrorMessage } from "../../../api/axiosClient";
 import { useAuth } from "../../../auth/AuthContext";
-import { ConfirmDialog } from "../../../components/ConfirmDialog";
-import { StatusBadge } from "../../../components/StatusBadge";
+import { EmptyState } from "../../../components/common/EmptyState";
+import { ErrorState } from "../../../components/common/ErrorState";
+import { PageSeo } from "../../../components/common/PageSeo";
+import { Pagination } from "../../../components/common/Pagination";
+import { ConfirmModal } from "../../../components/modal/ConfirmModal";
+import { TableSkeleton } from "../../../components/skeleton";
+import { DEFAULT_ADMIN_PAGE_SIZE } from "../../../constants/pagination";
+import { ROUTES } from "../../../constants/routes";
+import { ACCOUNT_STATUSES, USER_ROLES } from "../../../constants/statuses";
+import { useAuthQuery } from "../../../hooks/useAuthQuery";
+import { useToast } from "../../../hooks/useToast";
+import { queryClient } from "../../../lib/queryClient";
+import { queryKeys } from "../../../lib/queryKeys";
+import { getErrorMessage } from "../../../utils/ErrorHandling";
 import { governanceApi } from "../../governance/api";
 import { IssueBanModal } from "../../governance/components/IssueBanModal";
+import { IssuePenaltyModal } from "../../governance/components/IssuePenaltyModal";
 import { usersApi } from "../api";
+import { AdminUsersTable } from "../components/AdminUsersTable";
 import { CreateUserModal } from "../components/CreateUserModal";
 import type { AdminManageableStatus, UserListItem } from "../types";
 
 export const AdminUsersPage: React.FC = () => {
   const { user: currentUser } = useAuth();
-
-  const [users, setUsers] = useState<UserListItem[]>([]);
-  const [totalCount, setTotalCount] = useState(0);
-  const [page, setPage] = useState(1);
-  const pageSize = 20;
+  const toast = useToast();
 
   const [roleFilter, setRoleFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
-  const [banFilter, setBanFilter] = useState("");
-  const [search, setSearch] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
+  const [banFilter, setBanFilter] = useState<"" | "true" | "false">("");
+  const [searchInput, setSearchInput] = useState("");
+  const [appliedSearch, setAppliedSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_ADMIN_PAGE_SIZE);
 
+  const [updatingId, setUpdatingId] = useState<number | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [banTargetUserId, setBanTargetUserId] = useState<number | null>(null);
-  const [banModalOpen, setBanModalOpen] = useState(false);
+  const [penaltyTargetUserId, setPenaltyTargetUserId] = useState<number | null>(null);
+  const [liftBanTarget, setLiftBanTarget] = useState<UserListItem | null>(null);
 
-  const [liftTarget, setLiftTarget] = useState<UserListItem | null>(null);
-  const [lifting, setLifting] = useState(false);
+  const filterParams = useMemo(
+    () => ({
+      role: roleFilter || undefined,
+      status: statusFilter || undefined,
+      isBanned: banFilter === "" ? undefined : banFilter === "true",
+      search: appliedSearch || undefined,
+      page,
+      pageSize,
+    }),
+    [roleFilter, statusFilter, banFilter, appliedSearch, page, pageSize]
+  );
 
-  const [statusTarget, setStatusTarget] = useState<{
-    user: UserListItem;
-    nextStatus: AdminManageableStatus;
-  } | null>(null);
-  const [updatingStatus, setUpdatingStatus] = useState(false);
+  const { data, isPending, isFetching, isError, error, refetch } = useAuthQuery(
+    (signal) => usersApi.getAllUsers(filterParams, signal),
+    queryKeys.users.adminList(filterParams)
+  );
 
-  const fetchUsers = async (targetPage = page) => {
-    setLoading(true);
-    setError("");
+  const users = data?.items ?? [];
+
+  const handleStatusChange = async (userId: number, status: AdminManageableStatus) => {
+    setUpdatingId(userId);
     try {
-      const isBanned =
-        banFilter === "banned" ? true : banFilter === "not-banned" ? false : undefined;
-      const data = await usersApi.getAllUsers({
-        role: roleFilter || undefined,
-        status: statusFilter || undefined,
-        isBanned,
-        search: search.trim() || undefined,
-        page: targetPage,
-        pageSize,
-      });
-      setUsers(data.items);
-      setTotalCount(data.totalCount);
-      setPage(data.page);
+      await usersApi.updateUserStatus(userId, status);
+      toast.success(`User status updated to ${status}.`);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.users.all });
     } catch (err) {
-      setError(extractErrorMessage(err, "Failed to load users."));
+      toast.error(getErrorMessage(err, "Failed to update user status."));
     } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchUsers(1);
-  }, [roleFilter, statusFilter, banFilter]);
-
-  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
-
-  const handleConfirmStatusChange = async () => {
-    if (!statusTarget) return;
-    setUpdatingStatus(true);
-    setError("");
-    setSuccess("");
-    try {
-      await usersApi.updateUserStatus(statusTarget.user.userId, statusTarget.nextStatus);
-      setSuccess(
-        `Updated ${statusTarget.user.fullName}'s account status to ${statusTarget.nextStatus}.`
-      );
-      setStatusTarget(null);
-      await fetchUsers(page);
-    } catch (err) {
-      setError(extractErrorMessage(err, "Failed to update account status."));
-      setStatusTarget(null);
-    } finally {
-      setUpdatingStatus(false);
+      setUpdatingId(null);
     }
   };
 
   const handleConfirmLiftBan = async () => {
-    if (!liftTarget) return;
-    setLifting(true);
-    setError("");
-    setSuccess("");
+    if (!liftBanTarget) return;
+    setUpdatingId(liftBanTarget.userId);
     try {
-      await governanceApi.liftBan(liftTarget.userId);
-      setSuccess(`Ban lifted for ${liftTarget.fullName}.`);
-      setLiftTarget(null);
-      await fetchUsers(page);
+      await governanceApi.liftBan(liftBanTarget.userId);
+      toast.success(`Ban lifted for ${liftBanTarget.fullName}.`);
+      setLiftBanTarget(null);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.users.all });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.governance.all });
     } catch (err) {
-      setError(extractErrorMessage(err, "Failed to lift ban."));
-      setLiftTarget(null);
+      toast.error(getErrorMessage(err, "Failed to lift ban."));
     } finally {
-      setLifting(false);
+      setUpdatingId(null);
     }
   };
 
   return (
     <div className="page-container">
+      <PageSeo title="User Management" />
       <div className="page-header">
         <div>
-          <h2>User Directory</h2>
-          <p className="subtitle">
-            Manage platform accounts, roles, account statuses, bans, and prior penalty counts
+          <h1>User Management</h1>
+          <p className="muted">
+            Manage tenant, landlord, and administrator accounts, statuses, penalties, and bans
+            {isFetching && !isPending ? " · Refreshing..." : ""}
           </p>
         </div>
-        <div className="action-row">
-          <button type="button" className="btn btn-primary" onClick={() => setCreateOpen(true)}>
-            + Create Admin
+        <div className="actions-row">
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => setCreateOpen(true)}
+            data-testid="open-create-user-btn"
+          >
+            + Create Admin / User
           </button>
-          <Link to="/admin/bans" className="btn btn-outline">
-            Bans Management
+          <Link to={ROUTES.ADMIN.USERS_NEW} className="btn btn-outline">
+            New Admin Page
           </Link>
         </div>
       </div>
 
-      {error && <div className="alert alert-error">{error}</div>}
-      {success && <div className="alert alert-success">{success}</div>}
-
-      <div className="card">
-        <form
-          className="toolbar"
-          style={{ flexWrap: "wrap" }}
-          onSubmit={(e) => {
-            e.preventDefault();
-            fetchUsers(1);
+      <form
+        className="filters-bar card"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setAppliedSearch(searchInput.trim());
+          setPage(1);
+        }}
+      >
+        <input
+          type="search"
+          aria-label="Search users"
+          placeholder="Search name, username, or email..."
+          value={searchInput}
+          onChange={(e) => setSearchInput(e.target.value)}
+        />
+        <select
+          aria-label="Filter by role"
+          value={roleFilter}
+          onChange={(e) => {
+            setRoleFilter(e.target.value);
+            setPage(1);
           }}
         >
-          <input
-            placeholder="Search by name, username, or email..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
+          <option value="">All Roles</option>
+          {USER_ROLES.map((r) => (
+            <option key={r} value={r}>
+              {r}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Filter by status"
+          value={statusFilter}
+          onChange={(e) => {
+            setStatusFilter(e.target.value);
+            setPage(1);
+          }}
+        >
+          <option value="">All Statuses</option>
+          {ACCOUNT_STATUSES.map((s) => (
+            <option key={s} value={s}>
+              {s}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Filter by ban state"
+          value={banFilter}
+          onChange={(e) => {
+            setBanFilter(e.target.value as "" | "true" | "false");
+            setPage(1);
+          }}
+        >
+          <option value="">All Ban States</option>
+          <option value="true">Banned Only</option>
+          <option value="false">Not Banned</option>
+        </select>
+        <button type="submit" className="btn btn-primary btn-sm">
+          Apply
+        </button>
+      </form>
+
+      {isPending && !data ? (
+        <TableSkeleton showToolbar rows={6} columns={7} label="Loading users..." />
+      ) : isError && !data ? (
+        <ErrorState error={error} fallbackMessage="Failed to load users." onRetry={refetch} />
+      ) : users.length === 0 ? (
+        <EmptyState
+          title="No matching users"
+          description="Try clearing or adjusting your search and filter criteria."
+          actionLabel="Reset Filters"
+          onAction={() => {
+            setRoleFilter("");
+            setStatusFilter("");
+            setBanFilter("");
+            setSearchInput("");
+            setAppliedSearch("");
+            setPage(1);
+          }}
+        />
+      ) : (
+        <>
+          <AdminUsersTable
+            users={users}
+            currentUserId={currentUser?.userId}
+            updatingId={updatingId}
+            onStatusChange={handleStatusChange}
+            onRequestLiftBan={(u) => setLiftBanTarget(u)}
+            onOpenBan={(uid) => setBanTargetUserId(uid)}
+            onOpenPenalty={(uid) => setPenaltyTargetUserId(uid)}
           />
-          <select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)}>
-            <option value="">All Roles</option>
-            <option value="Tenant">Tenant</option>
-            <option value="Landlord">Landlord</option>
-            <option value="Admin">Admin</option>
-          </select>
-          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-            <option value="">All Account Statuses</option>
-            <option value="Active">Active</option>
-            <option value="Banned">Banned</option>
-            <option value="Suspended">Suspended</option>
-            <option value="Deactivated">Deactivated</option>
-          </select>
-          <select value={banFilter} onChange={(e) => setBanFilter(e.target.value)}>
-            <option value="">All Ban States</option>
-            <option value="banned">Currently Banned</option>
-            <option value="not-banned">Not Banned</option>
-          </select>
-          <button type="submit" className="btn btn-primary">
-            Search
-          </button>
-          <button type="button" className="btn btn-outline" onClick={() => fetchUsers(page)}>
-            Refresh
-          </button>
-        </form>
-
-        {loading ? (
-          <p>Loading users...</p>
-        ) : users.length === 0 ? (
-          <p className="subtitle" style={{ margin: 0 }}>
-            No users match your filter.
-          </p>
-        ) : (
-          <>
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Name</th>
-                    <th>Username / Email</th>
-                    <th>Role</th>
-                    <th>Account Status / Ban</th>
-                    <th>Prior Penalties</th>
-                    <th>Rating</th>
-                    <th>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {users.map((u) => {
-                    const isSelf = currentUser?.userId === u.userId;
-                    const isAdmin = u.role === "Admin";
-                    return (
-                      <tr key={u.userId}>
-                        <td>
-                          <strong>{u.fullName}</strong>
-                          {isSelf && <span className="field-hint"> (You)</span>}
-                          {u.phone && <div className="field-hint">{u.phone}</div>}
-                        </td>
-                        <td>
-                          @{u.userName}
-                          <div className="field-hint">{u.email}</div>
-                        </td>
-                        <td>
-                          <span className={`role-badge role-${u.role.toLowerCase()}`}>{u.role}</span>
-                        </td>
-                        <td>
-                          <StatusBadge
-                            status={
-                              u.isBanned
-                                ? u.isPermanentBan
-                                  ? "Banned"
-                                  : "Banned"
-                                : u.accountStatus
-                            }
-                          />
-                          {u.isBanned && (
-                            <div className="field-hint">
-                              {u.isPermanentBan
-                                ? "Permanent Ban"
-                                : u.banEndAt
-                                ? `Temp until ${new Date(u.banEndAt).toLocaleString()}`
-                                : "Temporary Ban"}
-                            </div>
-                          )}
-                        </td>
-                        <td>
-                          <strong>{u.priorPenaltyCount}</strong>
-                          {!isAdmin && u.priorPenaltyCount === 0 && (
-                            <div className="field-hint">Not bannable yet</div>
-                          )}
-                        </td>
-                        <td>
-                          {u.avgRating != null
-                            ? `★ ${u.avgRating.toFixed(2)} (${u.reviewCount ?? 0})`
-                            : "—"}
-                        </td>
-                        <td>
-                          <div className="action-row">
-                            <Link to={`/users/${u.userId}`} className="btn btn-outline btn-sm">
-                              Profile
-                            </Link>
-
-                            {!isAdmin && !isSelf && !u.isBanned && (
-                              <select
-                                aria-label={`Change account status for ${u.fullName}`}
-                                value={u.accountStatus}
-                                style={{ width: "auto", padding: "0.3rem 0.5rem", fontSize: "0.82rem" }}
-                                onChange={(e) => {
-                                  const next = e.target.value as AdminManageableStatus;
-                                  if (next !== u.accountStatus) {
-                                    setStatusTarget({ user: u, nextStatus: next });
-                                  }
-                                }}
-                              >
-                                <option value="Active">Active</option>
-                                <option value="Suspended">Suspended</option>
-                                <option value="Deactivated">Deactivated</option>
-                              </select>
-                            )}
-
-                            {!isAdmin && !isSelf && u.isBanned && (
-                              <button
-                                type="button"
-                                className="btn btn-success btn-sm"
-                                onClick={() => setLiftTarget(u)}
-                              >
-                                Lift Ban
-                              </button>
-                            )}
-
-                            {!isAdmin && !isSelf && !u.isBanned && (
-                              <button
-                                type="button"
-                                className="btn btn-danger btn-sm"
-                                disabled={u.priorPenaltyCount < 1}
-                                title={
-                                  u.priorPenaltyCount < 1
-                                    ? "Requires at least 1 prior non-ban penalty before banning"
-                                    : `Ban ${u.fullName}`
-                                }
-                                onClick={() => {
-                                  setBanTargetUserId(u.userId);
-                                  setBanModalOpen(true);
-                                }}
-                              >
-                                Ban User
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            <div
-              className="action-row"
-              style={{ justifyContent: "space-between", marginTop: "1rem" }}
-            >
-              <span className="field-hint">
-                Showing page {page} of {totalPages} ({totalCount} total accounts)
-              </span>
-              <div className="action-row">
-                <button
-                  type="button"
-                  className="btn btn-outline btn-sm"
-                  disabled={page <= 1}
-                  onClick={() => fetchUsers(page - 1)}
-                >
-                  Previous
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-outline btn-sm"
-                  disabled={page >= totalPages}
-                  onClick={() => fetchUsers(page + 1)}
-                >
-                  Next
-                </button>
-              </div>
-            </div>
-          </>
-        )}
-      </div>
+          {data && (
+            <Pagination
+              page={data.page}
+              totalPages={data.totalPages}
+              totalCount={data.totalCount}
+              pageSize={data.pageSize}
+              onPageChange={setPage}
+              onPageSizeChange={(next) => {
+                setPageSize(next);
+                setPage(1);
+              }}
+            />
+          )}
+        </>
+      )}
 
       <CreateUserModal
         open={createOpen}
         onClose={() => setCreateOpen(false)}
         onCreated={() => {
-          setSuccess("New Admin account created successfully.");
-          fetchUsers(1);
+          void queryClient.invalidateQueries({ queryKey: queryKeys.users.all });
         }}
       />
 
       <IssueBanModal
-        open={banModalOpen}
+        open={banTargetUserId !== null}
         preselectedUserId={banTargetUserId}
-        onClose={() => {
-          setBanModalOpen(false);
-          setBanTargetUserId(null);
-        }}
+        onClose={() => setBanTargetUserId(null)}
         onBanned={() => {
-          setSuccess("User ban issued successfully.");
-          fetchUsers(page);
+          void queryClient.invalidateQueries({ queryKey: queryKeys.users.all });
         }}
       />
 
-      <ConfirmDialog
-        open={Boolean(statusTarget)}
-        title="Confirm Account Status Change"
-        message={
-          statusTarget
-            ? `Change ${statusTarget.user.fullName}'s account status from ${statusTarget.user.accountStatus} to ${statusTarget.nextStatus}?`
-            : ""
-        }
-        confirmLabel="Confirm Status Change"
-        confirmVariant={statusTarget?.nextStatus === "Active" ? "success" : "warning"}
-        busy={updatingStatus}
-        onConfirm={handleConfirmStatusChange}
-        onCancel={() => setStatusTarget(null)}
+      <IssuePenaltyModal
+        open={penaltyTargetUserId !== null}
+        preselectedRecipientUserId={penaltyTargetUserId}
+        onClose={() => setPenaltyTargetUserId(null)}
+        onCreated={() => {
+          void queryClient.invalidateQueries({ queryKey: queryKeys.users.all });
+        }}
       />
 
-      <ConfirmDialog
-        open={Boolean(liftTarget)}
-        title="Lift User Ban"
+      <ConfirmModal
+        open={liftBanTarget !== null}
+        title="Lift Account Ban"
         message={
-          liftTarget
-            ? `Lift the active ban for ${liftTarget.fullName} and restore their account status to Active?`
+          liftBanTarget
+            ? `Are you sure you want to lift the active ban on ${liftBanTarget.fullName} (@${liftBanTarget.userName})?`
             : ""
         }
         confirmLabel="Lift Ban"
-        confirmVariant="success"
-        busy={lifting}
+        busy={liftBanTarget !== null && updatingId === liftBanTarget.userId}
+        onCancel={() => setLiftBanTarget(null)}
         onConfirm={handleConfirmLiftBan}
-        onCancel={() => setLiftTarget(null)}
       />
     </div>
   );

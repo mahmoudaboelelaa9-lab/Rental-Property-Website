@@ -1,4 +1,5 @@
-import { apiClient } from "../../api/axiosClient";
+import { DEFAULT_PAGE_SIZE, OPTIONS_FETCH_PAGE_SIZE } from "../../constants/pagination";
+import { apiClient } from "../../services/apis/client";
 import type { PagedResponse } from "../../types/responses/PagedResponse";
 import type {
   CreatePropertyPayload,
@@ -9,21 +10,42 @@ import type {
 } from "./types";
 
 export const propertiesApi = {
-  async browse(filters?: PropertyFilters): Promise<PagedResponse<PropertyItem>> {
-    const { data } = await apiClient.get<PagedResponse<PropertyItem>>("/properties", { params: filters });
-    return data;
-  },
-
-  async getById(id: number): Promise<PropertyItem> {
-    const { data } = await apiClient.get<PropertyItem>(`/properties/${id}`);
-    return data;
-  },
-
-  async getLandlordProperties(): Promise<PropertyItem[]> {
-    const { data } = await apiClient.get<PagedResponse<PropertyItem>>("/landlord/properties", {
-      params: { pageNumber: 1, pageSize: 100 },
+  async browse(
+    filters?: PropertyFilters,
+    signal?: AbortSignal
+  ): Promise<PagedResponse<PropertyItem>> {
+    const { data } = await apiClient.get<PagedResponse<PropertyItem>>("/properties", {
+      signal,
+      params: filters,
     });
-    return data.items;
+    return data;
+  },
+
+  async getById(id: number, signal?: AbortSignal): Promise<PropertyItem> {
+    const { data } = await apiClient.get<PropertyItem>(`/properties/${id}`, { signal });
+    return data;
+  },
+
+  async getLandlordPropertiesPaged(
+    params?: { pageNumber?: number; pageSize?: number },
+    signal?: AbortSignal
+  ): Promise<PagedResponse<PropertyItem>> {
+    const { data } = await apiClient.get<PagedResponse<PropertyItem>>("/landlord/properties", {
+      signal,
+      params: {
+        pageNumber: params?.pageNumber ?? 1,
+        pageSize: params?.pageSize ?? DEFAULT_PAGE_SIZE,
+      },
+    });
+    return data;
+  },
+
+  async getLandlordProperties(signal?: AbortSignal): Promise<PropertyItem[]> {
+    const res = await this.getLandlordPropertiesPaged(
+      { pageNumber: 1, pageSize: OPTIONS_FETCH_PAGE_SIZE },
+      signal
+    );
+    return res.items;
   },
 
   async createLandlordProperty(payload: CreatePropertyPayload): Promise<PropertyItem> {
@@ -41,20 +63,38 @@ export const propertiesApi = {
     return data;
   },
 
-  async getAdminProperties(status?: string, search?: string): Promise<PropertyItem[]> {
+  async getAdminPropertiesPaged(
+    params?: { status?: string; search?: string; pageNumber?: number; pageSize?: number },
+    signal?: AbortSignal
+  ): Promise<PagedResponse<PropertyItem>> {
     const { data } = await apiClient.get<PagedResponse<PropertyItem>>("/admin/properties", {
+      signal,
       params: {
-        status: status || undefined,
-        search: search || undefined,
-        pageNumber: 1,
-        pageSize: 100,
+        status: params?.status || undefined,
+        search: params?.search || undefined,
+        pageNumber: params?.pageNumber ?? 1,
+        pageSize: params?.pageSize ?? DEFAULT_PAGE_SIZE,
       },
     });
-    return data.items;
+    return data;
+  },
+
+  async getAdminProperties(
+    status?: string,
+    search?: string,
+    signal?: AbortSignal
+  ): Promise<PropertyItem[]> {
+    const res = await this.getAdminPropertiesPaged(
+      { status, search, pageNumber: 1, pageSize: OPTIONS_FETCH_PAGE_SIZE },
+      signal
+    );
+    return res.items;
   },
 
   async updateAdminStatus(id: number, status: PropertyStatus): Promise<PropertyItem> {
-    const { data } = await apiClient.patch<PropertyItem>(`/admin/properties/${id}/status`, { status });
+    const { data } = await apiClient.patch<PropertyItem>(`/admin/properties/${id}/status`, {
+      status,
+    });
     return data;
   },
 

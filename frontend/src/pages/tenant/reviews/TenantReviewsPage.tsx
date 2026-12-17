@@ -2,12 +2,18 @@ import React, { useState } from "react";
 import { Link } from "react-router-dom";
 import { SubBanner } from "../../../components/banner/SubBanner";
 import { StatCard } from "../../../components/card/StatCard";
+import { EmptyState } from "../../../components/common/EmptyState";
+import { ErrorState } from "../../../components/common/ErrorState";
 import { PageSeo } from "../../../components/common/PageSeo";
 import { Layout } from "../../../components/layout/Layout";
 import { ConfirmModal } from "../../../components/modal/ConfirmModal";
 import { LongSection } from "../../../components/section/LongSection";
 import { QuickInfoSection } from "../../../components/section/QuickInfoSection";
+import { CardGridSkeleton, StatCardSkeleton } from "../../../components/skeleton";
 import { useAuthQuery } from "../../../hooks/useAuthQuery";
+import { useToast } from "../../../hooks/useToast";
+import { queryClient } from "../../../lib/queryClient";
+import { queryKeys } from "../../../lib/queryKeys";
 import { TenantReviewAPIs } from "../../../services/apis/tenant/TenantReviewAPIs";
 import type {
   EligibleLandlordReviewTarget,
@@ -27,19 +33,18 @@ interface ModalContext {
 }
 
 type DeleteTarget =
-  | { kind: "property"; id: number; label: string }
-  | { kind: "landlord"; id: number; label: string };
+  { kind: "property"; id: number; label: string } | { kind: "landlord"; id: number; label: string };
 
 export const TenantReviewsPage: React.FC = () => {
+  const toast = useToast();
   const [modalCtx, setModalCtx] = useState<ModalContext | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [actionError, setActionError] = useState("");
-  const [success, setSuccess] = useState("");
 
-  const { data, loading, error, refetch } = useAuthQuery(
+  const { data, isPending, isFetching, isError, parsedError, refetch } = useAuthQuery(
     (signal) => TenantReviewAPIs.getMyOverview(signal),
-    []
+    queryKeys.reviews.tenantMine()
   );
 
   const eligibleProperties = data?.eligibleProperties ?? [];
@@ -49,7 +54,6 @@ export const TenantReviewsPage: React.FC = () => {
 
   const openForProperty = (target: EligiblePropertyReviewTarget) => {
     setActionError("");
-    setSuccess("");
     setModalCtx({
       propertyId: target.propertyId,
       propertyAddress: target.propertyAddress,
@@ -61,7 +65,6 @@ export const TenantReviewsPage: React.FC = () => {
 
   const openForLandlord = (target: EligibleLandlordReviewTarget) => {
     setActionError("");
-    setSuccess("");
     const matchingProp = eligibleProperties.find((p) => p.landlordId === target.landlordId);
     setModalCtx({
       propertyId: matchingProp?.propertyId ?? eligibleProperties[0]?.propertyId ?? 0,
@@ -76,17 +79,16 @@ export const TenantReviewsPage: React.FC = () => {
     if (!deleteTarget) return;
     setDeleting(true);
     setActionError("");
-    setSuccess("");
     try {
       if (deleteTarget.kind === "property") {
         await TenantReviewAPIs.deletePropertyReview(deleteTarget.id);
-        setSuccess(`Deleted review for property "${deleteTarget.label}".`);
+        toast.success(`Deleted review for property "${deleteTarget.label}".`);
       } else {
         await TenantReviewAPIs.deleteLandlordReview(deleteTarget.id);
-        setSuccess(`Deleted review for landlord ${deleteTarget.label}.`);
+        toast.success(`Deleted review for landlord ${deleteTarget.label}.`);
       }
       setDeleteTarget(null);
-      await refetch();
+      await queryClient.invalidateQueries({ queryKey: queryKeys.reviews.all });
     } catch (err) {
       setActionError(getErrorMessage(err, "Failed to delete review."));
       setDeleteTarget(null);
@@ -96,10 +98,10 @@ export const TenantReviewsPage: React.FC = () => {
   };
 
   const modalExistingProp = modalCtx
-    ? propertyReviews.find((r) => r.propertyId === modalCtx.propertyId) ?? null
+    ? (propertyReviews.find((r) => r.propertyId === modalCtx.propertyId) ?? null)
     : null;
   const modalExistingLandlord = modalCtx
-    ? landlordReviews.find((r) => r.landlordId === modalCtx.landlordId) ?? null
+    ? (landlordReviews.find((r) => r.landlordId === modalCtx.landlordId) ?? null)
     : null;
 
   return (
@@ -108,7 +110,10 @@ export const TenantReviewsPage: React.FC = () => {
         <SubBanner
           title="My Reviews & Ratings"
           subtitle="Rate properties you have leased and the landlords who hosted your tenancy"
-          primaryAction={{ label: "Refresh", onClick: () => void refetch() }}
+          primaryAction={{
+            label: isFetching && !isPending ? "Refreshing..." : "Refresh",
+            onClick: () => void refetch(),
+          }}
         />
       }
     >
@@ -117,16 +122,34 @@ export const TenantReviewsPage: React.FC = () => {
         description="Submit, edit, or remove your property and landlord reviews from your rental leases."
       />
 
-      {error && <div className="alert alert-error">{error}</div>}
-      {actionError && <div className="alert alert-error">{actionError}</div>}
-      {success && <div className="alert alert-success">{success}</div>}
+      {actionError && (
+        <div className="alert alert-error" role="alert">
+          {actionError}
+        </div>
+      )}
 
-      <div className="statsRow">
-        <StatCard label="Eligible Properties" value={eligibleProperties.length} variant="primary" />
-        <StatCard label="Property Reviews Submitted" value={propertyReviews.length} variant="success" />
-        <StatCard label="Eligible Landlords" value={eligibleLandlords.length} />
-        <StatCard label="Landlord Reviews Submitted" value={landlordReviews.length} variant="success" />
-      </div>
+      {isPending ? (
+        <StatCardSkeleton count={4} label="Loading review metrics..." />
+      ) : (
+        <div className="statsRow">
+          <StatCard
+            label="Eligible Properties"
+            value={eligibleProperties.length}
+            variant="primary"
+          />
+          <StatCard
+            label="Property Reviews Submitted"
+            value={propertyReviews.length}
+            variant="success"
+          />
+          <StatCard label="Eligible Landlords" value={eligibleLandlords.length} />
+          <StatCard
+            label="Landlord Reviews Submitted"
+            value={landlordReviews.length}
+            variant="success"
+          />
+        </div>
+      )}
 
       <div className="contentGrid">
         <div className={styles.stackGap}>
@@ -134,13 +157,17 @@ export const TenantReviewsPage: React.FC = () => {
             title="Properties From Your Leases"
             subtitle="Only properties you have leased can be reviewed"
           >
-            {loading ? (
-              <p className={styles.emptyText}>Loading eligible properties...</p>
+            {isPending ? (
+              <CardGridSkeleton count={3} variant="review" label="Loading eligible properties..." />
+            ) : isError ? (
+              <ErrorState error={parsedError} onRetry={() => void refetch()} />
             ) : eligibleProperties.length === 0 ? (
-              <p className={styles.emptyText}>
-                You do not have any lease contracts yet. Apply for a property to unlock property
-                reviews.
-              </p>
+              <EmptyState
+                title="No Eligible Properties"
+                description="You do not have any lease contracts yet. Apply for a property to unlock property reviews."
+                actionLabel="Browse Properties"
+                actionTo="/properties"
+              />
             ) : (
               <div className={styles.targetList}>
                 {eligibleProperties.map((prop) => (
@@ -199,10 +226,15 @@ export const TenantReviewsPage: React.FC = () => {
             title="Landlords From Your Leases"
             subtitle="Rate communication, responsiveness, and lease transparency"
           >
-            {loading ? (
-              <p className={styles.emptyText}>Loading eligible landlords...</p>
+            {isPending ? (
+              <CardGridSkeleton count={2} variant="review" label="Loading eligible landlords..." />
+            ) : isError ? (
+              <ErrorState error={parsedError} onRetry={() => void refetch()} />
             ) : eligibleLandlords.length === 0 ? (
-              <p className={styles.emptyText}>No landlords found from your leases yet.</p>
+              <EmptyState
+                title="No Eligible Landlords"
+                description="No landlords found from your leases yet."
+              />
             ) : (
               <div className={styles.targetList}>
                 {eligibleLandlords.map((l) => (
@@ -264,7 +296,11 @@ export const TenantReviewsPage: React.FC = () => {
             { label: "Updates", value: "You can edit or delete your own reviews anytime" },
           ]}
           footer={
-            <Link to="/leases" className="btn btn-outline full-width" style={{ display: "block", textAlign: "center" }}>
+            <Link
+              to="/leases"
+              className="btn btn-outline full-width"
+              style={{ display: "block", textAlign: "center" }}
+            >
               View My Leases
             </Link>
           }
@@ -281,10 +317,7 @@ export const TenantReviewsPage: React.FC = () => {
           initialTab={modalCtx.initialTab}
           existingPropertyReview={modalExistingProp}
           existingLandlordReview={modalExistingLandlord}
-          onSuccess={(msg) => {
-            setSuccess(msg);
-            void refetch();
-          }}
+          onSuccess={() => void refetch()}
           onClose={() => setModalCtx(null)}
         />
       )}
@@ -292,11 +325,7 @@ export const TenantReviewsPage: React.FC = () => {
       <ConfirmModal
         open={deleteTarget != null}
         title="Delete Review"
-        message={
-          deleteTarget
-            ? `Permanently delete your review for "${deleteTarget.label}"?`
-            : ""
-        }
+        message={deleteTarget ? `Permanently delete your review for "${deleteTarget.label}"?` : ""}
         confirmLabel="Delete Review"
         variant="danger"
         busy={deleting}

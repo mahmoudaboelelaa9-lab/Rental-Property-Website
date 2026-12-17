@@ -1,5 +1,5 @@
-import React, { createContext, useContext, useState } from "react";
-import { BAN_STORAGE_KEY } from "../api/axiosClient";
+import React, { createContext, useContext, useEffect, useState } from "react";
+import { AUTH_EXPIRED_EVENT, BAN_STORAGE_KEY } from "../services/apis/client";
 import { authApi } from "../features/auth/api";
 import type {
   AuthResponse,
@@ -8,6 +8,7 @@ import type {
   RegisterPendingResponse,
   VerifyOtpPayload,
 } from "../features/auth/types";
+import { queryClient } from "../lib/queryClient";
 
 interface AuthContextValue {
   user: AuthResponse | null;
@@ -36,10 +37,20 @@ function loadStoredUser(): AuthResponse | null {
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<AuthResponse | null>(loadStoredUser);
 
+  useEffect(() => {
+    const handleAuthExpired = () => {
+      queryClient.clear();
+      setUser(null);
+    };
+    window.addEventListener(AUTH_EXPIRED_EVENT, handleAuthExpired);
+    return () => window.removeEventListener(AUTH_EXPIRED_EVENT, handleAuthExpired);
+  }, []);
+
   const persistAuth = (data: AuthResponse) => {
     sessionStorage.removeItem(BAN_STORAGE_KEY);
     localStorage.setItem("token", data.token);
     localStorage.setItem("user", JSON.stringify(data));
+    queryClient.clear();
     setUser(data);
   };
 
@@ -78,12 +89,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       try {
         await authApi.logout();
       } catch {
-        // Ignore server errors on best-effort logout (e.g., already expired token)
+        // Best-effort logout even if JWT is already expired
       }
     }
     localStorage.removeItem("token");
     localStorage.removeItem("user");
     sessionStorage.removeItem(BAN_STORAGE_KEY);
+    queryClient.clear();
     setUser(null);
   };
 

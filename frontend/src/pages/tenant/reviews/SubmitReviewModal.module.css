@@ -60,7 +60,7 @@
 
 .tabBtnActive {
   background: var(--primary-color);
-  color: #ffffff;
+  color: var(--text-on-accent);
   border-color: var(--primary-color);
 }
 
@@ -83,13 +83,15 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: transform 0.1s ease, background 0.15s ease;
+  transition:
+    transform 0.1s ease,
+    background 0.15s ease;
 }
 
 .starBtnActive {
-  background: #fef3c7;
-  color: #d97706;
-  border-color: #f59e0b;
+  background: var(--star-bg);
+  color: var(--star-color);
+  border-color: var(--star-border);
 }
 
 .form {

@@ -1,25 +1,25 @@
-import React, { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import React, { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { ApplyNowBanner } from "../../components/ApplyNowBanner";
 import { SubBanner } from "../../components/banner/SubBanner";
 import { StatCard } from "../../components/card/StatCard";
+import { EmptyState } from "../../components/common/EmptyState";
+import { ErrorState } from "../../components/common/ErrorState";
 import { PageSeo } from "../../components/common/PageSeo";
 import { Pagination } from "../../components/common/Pagination";
 import { Layout } from "../../components/layout/Layout";
 import { LongSection } from "../../components/section/LongSection";
-import type { Amenity } from "../../features/amenities/types";
+import { CardGridSkeleton, StatCardSkeleton } from "../../components/skeleton";
 import { useAuthQuery } from "../../hooks/useAuthQuery";
+import { queryKeys } from "../../lib/queryKeys";
 import { AdminAmenityAPIs } from "../../services/apis/admin/AdminAmenityAPIs";
 import { PropertyAPIs } from "../../services/apis/shared/PropertyAPIs";
 import type { PropertySortOption } from "../../types/dtos/PropertySearchDtos";
 import { formatCurrency } from "../../utils/Formatter";
-import {
-  blockInvalidNumericKeys,
-  MAX_NUMERIC_VALUE,
-  MAX_ROOMS,
-  validateNumberRange,
-} from "../../utils/validation";
+import { MAX_NUMERIC_VALUE, MAX_ROOMS, validateNumberRange } from "../../utils/validation";
 import styles from "./BrowsePropertiesPage.module.css";
+import { PropertyCardsGrid } from "./components/PropertyCardsGrid";
+import { PropertySearchFilters } from "./components/PropertySearchFilters";
 
 interface AppliedFilters {
   district: string;
@@ -39,10 +39,6 @@ const DEFAULT_APPLIED: AppliedFilters = {
 };
 
 export const BrowsePropertiesPage: React.FC = () => {
-  const [districts, setDistricts] = useState<string[]>([]);
-  const [amenities, setAmenities] = useState<Amenity[]>([]);
-
-  // Draft form controls
   const [searchInput, setSearchInput] = useState("");
   const [districtInput, setDistrictInput] = useState("");
   const [minPriceInput, setMinPriceInput] = useState("");
@@ -51,23 +47,23 @@ export const BrowsePropertiesPage: React.FC = () => {
   const [selectedAmenityIds, setSelectedAmenityIds] = useState<number[]>([]);
   const [filterError, setFilterError] = useState("");
 
-  // Applied query state
   const [applied, setApplied] = useState<AppliedFilters>(DEFAULT_APPLIED);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(12);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    PropertyAPIs.getDistricts(controller.signal)
-      .then(setDistricts)
-      .catch(() => {});
-    AdminAmenityAPIs.getAll(controller.signal)
-      .then(setAmenities)
-      .catch(() => {});
-    return () => controller.abort();
-  }, []);
+  const districtsQuery = useQuery({
+    queryKey: queryKeys.properties.districts(),
+    queryFn: ({ signal }) => PropertyAPIs.getDistricts(signal),
+  });
+  const amenitiesQuery = useQuery({
+    queryKey: queryKeys.amenities.lookup(),
+    queryFn: ({ signal }) => AdminAmenityAPIs.getAll(signal),
+  });
 
-  const { data, loading, error, refetch } = useAuthQuery(
+  const districts = districtsQuery.data ?? [];
+  const amenities = amenitiesQuery.data ?? [];
+
+  const { data, isPending, isFetching, isError, parsedError, refetch } = useAuthQuery(
     (signal) =>
       PropertyAPIs.searchAvailable(
         {
@@ -83,7 +79,7 @@ export const BrowsePropertiesPage: React.FC = () => {
         },
         signal
       ),
-    [applied, page, pageSize],
+    queryKeys.properties.browse({ ...applied, page, pageSize }),
     { requireAuth: false }
   );
 
@@ -155,13 +151,25 @@ export const BrowsePropertiesPage: React.FC = () => {
     setApplied(DEFAULT_APPLIED);
   };
 
+  const hasActiveFilters = Boolean(
+    applied.district ||
+    applied.search ||
+    applied.minPrice != null ||
+    applied.maxPrice != null ||
+    applied.minRooms != null ||
+    applied.amenityIds.length > 0
+  );
+
   return (
     <Layout
       banner={
         <SubBanner
           title="Explore Available Properties"
           subtitle="Search verified rental homes across Cairo & Giza districts with amenity, room, and rating filters"
-          primaryAction={{ label: "Refresh Listings", onClick: () => void refetch() }}
+          primaryAction={{
+            label: isFetching && !isPending ? "Refreshing..." : "Refresh Listings",
+            onClick: () => void refetch(),
+          }}
         />
       }
     >
@@ -172,131 +180,42 @@ export const BrowsePropertiesPage: React.FC = () => {
 
       <ApplyNowBanner />
 
-      <div className="statsRow">
-        <StatCard label="Matching Listings" value={totalCount} variant="primary" />
-        <StatCard label="Districts Listed" value={districts.length} />
-        <StatCard label="Avg Monthly Rent (Page)" value={formatCurrency(pageAvgPrice)} />
-        <StatCard label="Selected Amenities" value={applied.amenityIds.length} variant="success" />
-      </div>
-
-      {error && <div className="alert alert-error">{error}</div>}
+      {isPending ? (
+        <StatCardSkeleton count={4} label="Loading property search metrics..." />
+      ) : (
+        <div className="statsRow">
+          <StatCard label="Matching Listings" value={totalCount} variant="primary" />
+          <StatCard label="Districts Listed" value={districts.length} />
+          <StatCard label="Avg Monthly Rent (Page)" value={formatCurrency(pageAvgPrice)} />
+          <StatCard
+            label="Selected Amenities"
+            value={applied.amenityIds.length}
+            variant="success"
+          />
+        </div>
+      )}
 
       <div className={styles.browseLayout}>
-        <aside className={styles.filterCard} aria-label="Property Search Filters">
-          <div className={styles.filterHeader}>
-            <h2 className={styles.filterTitle}>Filter Properties</h2>
-            {(applied.district ||
-              applied.search ||
-              applied.minPrice != null ||
-              applied.maxPrice != null ||
-              applied.minRooms != null ||
-              applied.amenityIds.length > 0) && (
-              <button type="button" className="btn btn-outline btn-sm" onClick={handleReset}>
-                Reset
-              </button>
-            )}
-          </div>
-
-          {filterError && <div className="alert alert-error">{filterError}</div>}
-
-          <form noValidate onSubmit={handleApplyFilters} className={styles.filterForm}>
-            <label className={styles.fieldGroup}>
-              Keyword
-              <input
-                type="text"
-                placeholder="Address, district, landlord..."
-                value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
-              />
-            </label>
-
-            <label className={styles.fieldGroup}>
-              District
-              <select
-                aria-label="Filter by district"
-                value={districtInput}
-                onChange={(e) => setDistrictInput(e.target.value)}
-              >
-                <option value="">All Districts</option>
-                {districts.map((d) => (
-                  <option key={d} value={d}>
-                    {d}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <div className={styles.rangeRow}>
-              <label className={styles.fieldGroup}>
-                Min Price (EGP)
-                <input
-                  type="number"
-                  min={0}
-                  max={MAX_NUMERIC_VALUE}
-                  step="0.01"
-                  placeholder="0"
-                  value={minPriceInput}
-                  onKeyDown={(e) => blockInvalidNumericKeys(e, true)}
-                  onChange={(e) => setMinPriceInput(e.target.value)}
-                />
-              </label>
-
-              <label className={styles.fieldGroup}>
-                Max Price (EGP)
-                <input
-                  type="number"
-                  min={0}
-                  max={MAX_NUMERIC_VALUE}
-                  step="0.01"
-                  placeholder="1,000,000"
-                  value={maxPriceInput}
-                  onKeyDown={(e) => blockInvalidNumericKeys(e, true)}
-                  onChange={(e) => setMaxPriceInput(e.target.value)}
-                />
-              </label>
-            </div>
-
-            <label className={styles.fieldGroup}>
-              Minimum Rooms
-              <input
-                type="number"
-                min={0}
-                max={MAX_ROOMS}
-                step={1}
-                placeholder="Any"
-                value={minRoomsInput}
-                onKeyDown={(e) => blockInvalidNumericKeys(e, false)}
-                onChange={(e) => setMinRoomsInput(e.target.value)}
-              />
-            </label>
-
-            <div className={styles.fieldGroup}>
-              <span>Amenities ({selectedAmenityIds.length} selected)</span>
-              {amenities.length === 0 ? (
-                <p className={styles.emptyText}>No standardized amenities listed.</p>
-              ) : (
-                <div className={styles.amenitiesBox}>
-                  {amenities.map((a) => (
-                    <label key={a.amenityId} className={styles.amenityCheck}>
-                      <input
-                        type="checkbox"
-                        checked={selectedAmenityIds.includes(a.amenityId)}
-                        onChange={() => toggleAmenity(a.amenityId)}
-                      />
-                      <span>{a.name}</span>
-                    </label>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className={styles.filterActions}>
-              <button type="submit" className="btn btn-primary full-width">
-                Apply Filters
-              </button>
-            </div>
-          </form>
-        </aside>
+        <PropertySearchFilters
+          districts={districts}
+          amenities={amenities}
+          searchInput={searchInput}
+          onSearchInputChange={setSearchInput}
+          districtInput={districtInput}
+          onDistrictInputChange={setDistrictInput}
+          minPriceInput={minPriceInput}
+          onMinPriceInputChange={setMinPriceInput}
+          maxPriceInput={maxPriceInput}
+          onMaxPriceInputChange={setMaxPriceInput}
+          minRoomsInput={minRoomsInput}
+          onMinRoomsInputChange={setMinRoomsInput}
+          selectedAmenityIds={selectedAmenityIds}
+          onToggleAmenity={toggleAmenity}
+          hasActiveFilters={hasActiveFilters}
+          filterError={filterError}
+          onApply={handleApplyFilters}
+          onReset={handleReset}
+        />
 
         <div className={styles.resultsArea}>
           <LongSection
@@ -333,63 +252,24 @@ export const BrowsePropertiesPage: React.FC = () => {
               </div>
             </div>
 
-            {loading ? (
-              <p className={styles.emptyText}>Searching available properties...</p>
+            {isPending ? (
+              <CardGridSkeleton
+                count={6}
+                variant="property"
+                label="Searching available properties..."
+              />
+            ) : isError ? (
+              <ErrorState error={parsedError} onRetry={() => void refetch()} />
             ) : items.length === 0 ? (
-              <p className={styles.emptyText}>
-                No available properties match your current search criteria.
-              </p>
+              <EmptyState
+                title="No Available Properties"
+                description="No available properties match your current search criteria."
+                actionLabel={hasActiveFilters ? "Reset Filters" : undefined}
+                onAction={hasActiveFilters ? handleReset : undefined}
+              />
             ) : (
               <>
-                <div className={styles.grid}>
-                  {items.map((p) => (
-                    <article key={p.propertyId} className={styles.propertyCard}>
-                      <div className={styles.cardTop}>
-                        <span className="district-tag">{p.district}</span>
-                        <span className="rating-pill">
-                          ★ {p.avgRating.toFixed(1)} ({p.reviewCount})
-                        </span>
-                      </div>
-
-                      <h3 className={styles.cardTitle}>{p.address}</h3>
-
-                      <div className={styles.price}>
-                        {formatCurrency(p.price)} <span>/ month</span>
-                      </div>
-
-                      <p className={styles.specs}>
-                        {p.roomsCount} Rooms · {p.bathroomsCount} Baths · {p.size} m²
-                      </p>
-
-                      <p className={styles.landlordLine}>
-                        Landlord: <strong>{p.landlordName}</strong>
-                      </p>
-
-                      {p.amenities.length > 0 && (
-                        <div className="amenity-pills">
-                          {p.amenities.slice(0, 4).map((a) => (
-                            <span key={a.amenityId} className="amenity-pill">
-                              {a.name}
-                            </span>
-                          ))}
-                          {p.amenities.length > 4 && (
-                            <span className="amenity-pill">+{p.amenities.length - 4} more</span>
-                          )}
-                        </div>
-                      )}
-
-                      <div className={styles.cardFooter}>
-                        <Link
-                          to={`/properties/${p.propertyId}`}
-                          className="btn btn-primary full-width"
-                          style={{ display: "block", textAlign: "center" }}
-                        >
-                          View Details
-                        </Link>
-                      </div>
-                    </article>
-                  ))}
-                </div>
+                <PropertyCardsGrid items={items} />
 
                 <Pagination
                   page={data?.page ?? page}

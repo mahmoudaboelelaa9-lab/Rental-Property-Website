@@ -69,8 +69,8 @@ export const AppNavbar: React.FC<Props> = ({
     isAuthenticated && user?.role === "Admin"
       ? "/admin/properties"
       : isAuthenticated && user?.role === "Landlord"
-      ? "/landlord/properties"
-      : "/properties";
+        ? "/landlord/properties"
+        : "/properties";
 
   return (
     <header className={`navbar${hasSidebar ? " navbar-shell" : ""}`}>

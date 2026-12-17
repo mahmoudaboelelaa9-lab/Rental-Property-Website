@@ -115,13 +115,20 @@
 }
 
 body {
-  font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  font-family:
+    system-ui,
+    -apple-system,
+    Segoe UI,
+    Roboto,
+    sans-serif;
   background: var(--bg-page);
   color: var(--text-body);
   line-height: 1.5;
   display: block;
   min-height: 100vh;
-  transition: background-color 0.2s ease, color 0.2s ease;
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease;
 }
 
 #root {
@@ -220,8 +227,8 @@ select option {
   width: 34px;
   height: 34px;
   border-radius: 9px;
-  background: linear-gradient(135deg, #2563eb, #1d4ed8);
-  color: #ffffff;
+  background: linear-gradient(135deg, var(--primary), var(--primary-hover));
+  color: var(--text-on-accent);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -243,7 +250,9 @@ select option {
   color: var(--text-secondary);
   text-decoration: none;
   white-space: nowrap;
-  transition: background-color 0.15s ease, color 0.15s ease;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
 }
 
 .nav-link:hover {
@@ -349,7 +358,10 @@ select option {
   line-height: 1.3;
   color: var(--text-secondary);
   text-decoration: none;
-  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease;
 }
 
 .sidebar-link:hover {
@@ -396,7 +408,10 @@ select option {
   background: var(--bg-card);
   color: var(--text-secondary);
   cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease;
 }
 
 .btn-theme-toggle:hover {
@@ -414,7 +429,9 @@ select option {
   border: 1px solid var(--border-default);
   background: var(--bg-subtle);
   text-decoration: none;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
 }
 
 .nav-user-chip:hover {
@@ -519,7 +536,12 @@ select option {
     display: block;
     position: fixed;
     inset: 64px 0 0 0;
+    width: 100%;
+    border: none;
+    padding: 0;
+    margin: 0;
     background: rgba(15, 23, 42, 0.45);
+    cursor: pointer;
     z-index: 180;
   }
 
@@ -705,7 +727,10 @@ input[readonly] {
   cursor: pointer;
   border: 1px solid transparent;
   font-size: 0.92rem;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
 }
 
 .btn:disabled {
@@ -715,7 +740,7 @@ input[readonly] {
 
 .btn-primary {
   background: var(--primary);
-  color: #ffffff;
+  color: var(--text-on-accent);
 }
 
 .btn-primary:hover:not(:disabled) {
@@ -814,7 +839,7 @@ input[readonly] {
 .rating-score {
   font-size: 1.6rem;
   font-weight: 700;
-  color: #f59e0b;
+  color: var(--star-icon-color);
 }
 
 .rating-count {
@@ -855,7 +880,7 @@ input[readonly] {
 }
 
 .stars {
-  color: #f59e0b;
+  color: var(--star-icon-color);
 }
 
 .page-header {
@@ -988,21 +1013,21 @@ textarea:focus {
 }
 
 .btn-danger {
-  background: #dc2626;
-  color: #ffffff;
+  background: var(--danger-solid);
+  color: var(--text-on-accent);
 }
 
 .btn-danger:hover:not(:disabled) {
-  background: #b91c1c;
+  background: var(--danger-solid-hover);
 }
 
 .btn-success {
-  background: #16a34a;
-  color: #ffffff;
+  background: var(--success-solid);
+  color: var(--text-on-accent);
 }
 
 .btn-success:hover:not(:disabled) {
-  background: #15803d;
+  background: var(--success-solid-hover);
 }
 
 .action-row {
@@ -1367,7 +1392,7 @@ textarea:focus {
 
 .subnav-link.active {
   background: var(--primary);
-  color: #ffffff;
+  color: var(--text-on-accent);
   border-color: var(--primary);
 }
 
@@ -1491,7 +1516,9 @@ textarea:focus {
   cursor: pointer;
   text-align: left;
   box-shadow: var(--shadow-card);
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
 }
 
 .category-summary-pill:hover {

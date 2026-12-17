@@ -1,234 +1,291 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useForm } from "react-hook-form";
 import { Link, useParams } from "react-router-dom";
-import { extractErrorMessage } from "../../../api/axiosClient";
 import { useAuth } from "../../../auth/AuthContext";
+import { ErrorState } from "../../../components/common/ErrorState";
+import { PageSeo } from "../../../components/common/PageSeo";
+import { FormSkeleton, InlineSpinner } from "../../../components/skeleton";
+import { ROUTES } from "../../../constants/routes";
+import { useAuthQuery } from "../../../hooks/useAuthQuery";
+import { useToast } from "../../../hooks/useToast";
+import { queryClient } from "../../../lib/queryClient";
+import { queryKeys } from "../../../lib/queryKeys";
+import { updateProfileSchema, type UpdateProfileFormValues } from "../../../schemas/userSchemas";
+import { getErrorMessage } from "../../../utils/ErrorHandling";
+import { formatDate } from "../../../utils/Formatter";
+import { getLocalTodayStr } from "../../../utils/validation";
 import { usersApi } from "../api";
 import type { UserProfile } from "../types";
 
-export const ProfilePage: React.FC = () => {
-  const { id } = useParams<{ id?: string }>();
-  const { user, updateStoredUser } = useAuth();
+interface ProfileEditFormProps {
+  profile: UserProfile;
+}
 
-  const isViewingOwn = !id || (user != null && Number(id) === user.userId);
+const ProfileEditForm: React.FC<ProfileEditFormProps> = ({ profile }) => {
+  const { updateStoredUser } = useAuth();
+  const toast = useToast();
+  const [serverError, setServerError] = useState("");
 
-  const [profile, setProfile] = useState<UserProfile | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
-  const [saving, setSaving] = useState(false);
-
-  const [form, setForm] = useState({
-    fName: "",
-    lName: "",
-    phone: "",
-    dateOfBirth: "",
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm<UpdateProfileFormValues>({
+    resolver: zodResolver(updateProfileSchema),
+    defaultValues: {
+      fName: profile.fName,
+      lName: profile.lName,
+      phone: profile.phone ?? "",
+      dateOfBirth: profile.dateOfBirth ? profile.dateOfBirth.slice(0, 10) : "",
+    },
   });
 
-  useEffect(() => {
-    setLoading(true);
-    setError("");
-    setSuccess("");
-
-    const request = isViewingOwn ? usersApi.getMe() : usersApi.getById(Number(id));
-    request
-      .then((data) => {
-        setProfile(data);
-        setForm({
-          fName: data.fName,
-          lName: data.lName,
-          phone: data.phone || "",
-          dateOfBirth: data.dateOfBirth || "",
-        });
-      })
-      .catch((err) => setError(extractErrorMessage(err, "Failed to load user profile.")))
-      .finally(() => setLoading(false));
-  }, [id, isViewingOwn]);
-
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError("");
-    setSuccess("");
-    setSaving(true);
+  const onSave = async (values: UpdateProfileFormValues) => {
+    setServerError("");
     try {
       const updated = await usersApi.updateMe({
-        fName: form.fName.trim(),
-        lName: form.lName.trim(),
-        phone: form.phone.trim() || null,
-        dateOfBirth: form.dateOfBirth || null,
+        fName: values.fName.trim(),
+        lName: values.lName.trim(),
+        phone: values.phone?.trim() || null,
+        dateOfBirth: values.dateOfBirth || null,
       });
-      setProfile(updated);
-      updateStoredUser({
-        fName: updated.fName,
-        lName: updated.lName,
-        fullName: updated.fullName,
-        userName: updated.userName,
-        phone: updated.phone,
-        dateOfBirth: updated.dateOfBirth,
-      });
-      setSuccess("Profile updated successfully.");
+      updateStoredUser({ fullName: updated.fullName });
+      queryClient.setQueryData(queryKeys.users.me(), updated);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.users.all });
+      toast.success("Profile updated successfully.");
     } catch (err) {
-      setError(extractErrorMessage(err, "Failed to update profile."));
-    } finally {
-      setSaving(false);
+      setServerError(getErrorMessage(err, "Failed to update profile."));
     }
   };
 
-  if (loading) {
-    return (
-      <div className="page-container">
-        <p>Loading profile...</p>
-      </div>
-    );
-  }
-
-  if (!profile) {
-    return (
-      <div className="page-container">
-        <div className="alert alert-error">{error || "User not found."}</div>
-        <Link to="/properties" className="btn btn-outline">
-          ← Back to Properties
+  return (
+    <div className="card" style={{ marginTop: "1rem" }}>
+      <div className="card-header">
+        <h2 className="card-title">Edit Personal Details</h2>
+        <Link to={ROUTES.PROFILE_CHANGE_PASSWORD} className="btn btn-outline btn-sm">
+          Change Password
         </Link>
       </div>
+
+      {serverError && (
+        <div className="alert alert-error" role="alert">
+          {serverError}
+        </div>
+      )}
+
+      <form onSubmit={handleSubmit(onSave)} data-testid="profile-form" noValidate>
+        <div className="form-group">
+          <label htmlFor="profile-username">Username (read-only)</label>
+          <input
+            id="profile-username"
+            type="text"
+            value={profile.userName}
+            readOnly
+            disabled
+            aria-readonly="true"
+            title="Username cannot be changed after registration"
+            style={{ opacity: 0.72, cursor: "not-allowed" }}
+          />
+        </div>
+
+        <div className="form-row">
+          <div className="form-group">
+            <label htmlFor="profile-fname">First Name</label>
+            <input
+              id="profile-fname"
+              type="text"
+              aria-invalid={Boolean(errors.fName)}
+              {...register("fName")}
+            />
+            {errors.fName && (
+              <p className="field-error" role="alert">
+                {errors.fName.message}
+              </p>
+            )}
+          </div>
+          <div className="form-group">
+            <label htmlFor="profile-lname">Last Name</label>
+            <input
+              id="profile-lname"
+              type="text"
+              aria-invalid={Boolean(errors.lName)}
+              {...register("lName")}
+            />
+            {errors.lName && (
+              <p className="field-error" role="alert">
+                {errors.lName.message}
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div className="form-row">
+          <div className="form-group">
+            <label htmlFor="profile-phone">Phone</label>
+            <input
+              id="profile-phone"
+              type="tel"
+              aria-invalid={Boolean(errors.phone)}
+              {...register("phone")}
+            />
+            {errors.phone && (
+              <p className="field-error" role="alert">
+                {errors.phone.message}
+              </p>
+            )}
+          </div>
+          <div className="form-group">
+            <label htmlFor="profile-dob">Date of Birth</label>
+            <input
+              id="profile-dob"
+              type="date"
+              max={getLocalTodayStr()}
+              {...register("dateOfBirth")}
+            />
+          </div>
+        </div>
+
+        <button
+          type="submit"
+          className="btn btn-primary"
+          disabled={isSubmitting}
+          data-testid="profile-save"
+        >
+          {isSubmitting ? (
+            <>
+              <InlineSpinner /> Saving...
+            </>
+          ) : (
+            "Save Changes"
+          )}
+        </button>
+      </form>
+    </div>
+  );
+};
+
+export const ProfilePage: React.FC = () => {
+  const { id } = useParams<{ id?: string }>();
+  const { user } = useAuth();
+
+  const isViewingOwn = !id || (user != null && Number(id) === user.userId);
+  const queryKey = isViewingOwn ? queryKeys.users.me() : queryKeys.users.profile(id!);
+
+  const {
+    data: profile,
+    isPending,
+    isError,
+    error,
+    refetch,
+  } = useAuthQuery(
+    (signal) => (isViewingOwn ? usersApi.getMe(signal) : usersApi.getById(Number(id), signal)),
+    queryKey,
+    { enabled: Boolean(isViewingOwn || id) }
+  );
+
+  if (isPending && !profile) {
+    return (
+      <div className="page-container" style={{ maxWidth: 820 }}>
+        <PageSeo title="Profile" />
+        <FormSkeleton fields={6} label="Loading profile details..." />
+      </div>
     );
   }
 
+  if (isError && !profile) {
+    return (
+      <div className="page-container" style={{ maxWidth: 820 }}>
+        <PageSeo title="Profile" />
+        <ErrorState error={error} fallbackMessage="Failed to load profile." onRetry={refetch} />
+      </div>
+    );
+  }
+
+  if (!profile) return null;
+
   return (
-    <div className="page-container">
+    <div className="page-container" style={{ maxWidth: 820 }}>
+      <PageSeo title={isViewingOwn ? "My Profile" : `${profile.fullName} — Profile`} />
       <div className="page-header">
         <div>
-          <h2>{isViewingOwn ? "My Profile" : `${profile.fullName}'s Profile`}</h2>
-          <p className="subtitle">
-            @{profile.userName} · {profile.email}
+          <h1>{isViewingOwn ? "My Profile" : profile.fullName}</h1>
+          <p className="muted">
+            @{profile.userName} · {profile.role} · Status: {profile.accountStatus}
           </p>
         </div>
-        {isViewingOwn && (
-          <Link to="/profile/change-password" className="btn btn-outline">
-            Change Password
-          </Link>
+        {profile.reviewCount > 0 && (
+          <div className="rating-pill" aria-label={`Rating ${profile.avgRating.toFixed(1)} stars`}>
+            ★ {profile.avgRating.toFixed(1)} ({profile.reviewCount}{" "}
+            {profile.reviewCount === 1 ? "review" : "reviews"})
+          </div>
         )}
       </div>
 
-      {error && <div className="alert alert-error">{error}</div>}
-      {success && <div className="alert alert-success">{success}</div>}
-
-      <div className="grid-two">
-        <div className="card">
-          <div className="profile-header">
-            <div>
-              <h3>{profile.fullName}</h3>
-              <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.4rem", flexWrap: "wrap" }}>
-                <span className={`role-badge role-${profile.role.toLowerCase()}`}>
-                  {profile.role}
-                </span>
-                <span
-                  className={`status-badge status-${profile.accountStatus
-                    .toLowerCase()
-                    .replace(/\s+/g, "-")}`}
-                >
-                  {profile.accountStatus}
-                </span>
-              </div>
-            </div>
-            {(profile.role === "Landlord" || profile.role === "Tenant") && (
-              <div className="rating-box">
-                <div className="rating-score">★ {profile.avgRating.toFixed(2)}</div>
-                <div className="rating-count">{profile.reviewCount} reviews</div>
-              </div>
-            )}
-          </div>
-
-          {isViewingOwn ? (
-            <form onSubmit={handleSave} className="form">
-              <div className="form-row">
-                <label>
-                  First Name *
-                  <input
-                    required
-                    value={form.fName}
-                    onChange={(e) => setForm({ ...form, fName: e.target.value })}
-                  />
-                </label>
-                <label>
-                  Last Name *
-                  <input
-                    required
-                    value={form.lName}
-                    onChange={(e) => setForm({ ...form, lName: e.target.value })}
-                  />
-                </label>
-              </div>
-
-              <label>
-                Username
-                <input
-                  type="text"
-                  value={profile.userName}
-                  readOnly
-                  disabled
-                  aria-readonly="true"
-                  className="input-readonly"
-                />
-                <span className="field-hint">Username cannot be changed after registration.</span>
-              </label>
-
-              <div className="form-row">
-                <label>
-                  Phone
-                  <input
-                    value={form.phone}
-                    onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                    placeholder="+20-10..."
-                  />
-                </label>
-                <label>
-                  Date of Birth
-                  <input
-                    type="date"
-                    value={form.dateOfBirth}
-                    onChange={(e) => setForm({ ...form, dateOfBirth: e.target.value })}
-                  />
-                </label>
-              </div>
-
-              <button type="submit" className="btn btn-primary" disabled={saving}>
-                {saving ? "Saving..." : "Save Profile Changes"}
-              </button>
-            </form>
-          ) : (
-            <div className="form">
-              <p>
-                <strong>Phone:</strong> {profile.phone || "Not provided"}
-              </p>
-              {profile.age != null && (
-                <p>
-                  <strong>Age:</strong> {profile.age}
-                </p>
-              )}
-            </div>
-          )}
+      {profile.isBanned && (
+        <div className="alert alert-error" role="alert">
+          <strong>Account Currently Banned</strong>
+          {profile.isPermanentBan
+            ? " — Permanent ban."
+            : profile.banEndAt
+              ? ` — Ends ${formatDate(profile.banEndAt)}.`
+              : "."}
         </div>
+      )}
 
-        <div className="card">
-          <h3>Recent Reviews ({profile.recentReviews.length})</h3>
-          {profile.recentReviews.length === 0 ? (
-            <p className="subtitle" style={{ marginTop: "0.5rem" }}>
-              No reviews recorded yet.
-            </p>
-          ) : (
-            <div className="review-list" style={{ marginTop: "0.75rem" }}>
-              {profile.recentReviews.map((r, idx) => (
-                <div key={`${r.reviewerId}-${r.createdAt}-${idx}`} className="review-item">
-                  <div className="review-header">
-                    <strong>{r.reviewerName}</strong>
-                    <span>★ {r.rate}/5</span>
-                  </div>
-                  {r.comment && <p className="subtitle" style={{ margin: "0.35rem 0 0" }}>{r.comment}</p>}
-                </div>
-              ))}
-            </div>
-          )}
+      <div className="card">
+        <h2 className="card-title" style={{ marginBottom: "1rem" }}>
+          Account Overview
+        </h2>
+        <div className="info-grid">
+          <div>
+            <span className="muted">Full Name</span>
+            <strong>{profile.fullName}</strong>
+          </div>
+          <div>
+            <span className="muted">Username</span>
+            <strong>@{profile.userName}</strong>
+          </div>
+          <div>
+            <span className="muted">Email</span>
+            <strong>{profile.email}</strong>
+          </div>
+          <div>
+            <span className="muted">Phone</span>
+            <strong>{profile.phone || "—"}</strong>
+          </div>
+          <div>
+            <span className="muted">Age</span>
+            <strong>{profile.age != null ? `${profile.age} yrs` : "—"}</strong>
+          </div>
+          <div>
+            <span className="muted">Role</span>
+            <strong>{profile.role}</strong>
+          </div>
         </div>
       </div>
+
+      {isViewingOwn && <ProfileEditForm key={profile.userId} profile={profile} />}
+
+      {profile.recentReviews && profile.recentReviews.length > 0 && (
+        <div className="card" style={{ marginTop: "1rem" }}>
+          <h2 className="card-title" style={{ marginBottom: "0.75rem" }}>
+            Recent Reviews
+          </h2>
+          <div className="review-list">
+            {profile.recentReviews.map((rev, idx) => (
+              <div key={`${rev.reviewerId}-${idx}`} className="review-item">
+                <div className="review-meta">
+                  <strong>{rev.reviewerName}</strong>
+                  <span>{"★".repeat(rev.rate)}</span>
+                  <span className="muted">{formatDate(rev.createdAt)}</span>
+                </div>
+                {rev.comment && <p>{rev.comment}</p>}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

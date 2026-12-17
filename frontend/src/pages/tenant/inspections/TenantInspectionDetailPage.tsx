@@ -2,12 +2,16 @@ import React from "react";
 import { Link, useParams } from "react-router-dom";
 import { SubBanner } from "../../../components/banner/SubBanner";
 import { StatCard } from "../../../components/card/StatCard";
+import { EmptyState } from "../../../components/common/EmptyState";
+import { ErrorState } from "../../../components/common/ErrorState";
 import { PageSeo } from "../../../components/common/PageSeo";
 import { Layout } from "../../../components/layout/Layout";
 import { LongSection } from "../../../components/section/LongSection";
 import { QuickInfoSection } from "../../../components/section/QuickInfoSection";
+import { DetailPageSkeleton } from "../../../components/skeleton";
 import { StatusBadge } from "../../../components/StatusBadge";
 import { useAuthQuery } from "../../../hooks/useAuthQuery";
+import { queryKeys } from "../../../lib/queryKeys";
 import { TenantInspectionAPIs } from "../../../services/apis/tenant/TenantInspectionAPIs";
 import { formatCurrency, formatDate } from "../../../utils/Formatter";
 import styles from "./TenantInspectionDetailPage.module.css";
@@ -20,24 +24,30 @@ export const TenantInspectionDetailPage: React.FC<Props> = ({ lookupBy = "report
   const { reportId, leaseId } = useParams<{ reportId?: string; leaseId?: string }>();
   const targetId = lookupBy === "lease" ? Number(leaseId) : Number(reportId);
 
-  const { data: report, loading, error } = useAuthQuery(
+  const {
+    data: report,
+    isPending,
+    isError,
+    parsedError,
+    refetch,
+  } = useAuthQuery(
     (signal) =>
       lookupBy === "lease"
         ? TenantInspectionAPIs.getByLeaseId(targetId, signal)
         : TenantInspectionAPIs.getByReportId(targetId, signal),
-    [lookupBy, targetId],
+    queryKeys.inspections.detail(targetId, lookupBy),
     { enabled: Number.isFinite(targetId) && targetId > 0 }
   );
 
-  if (loading) {
+  if (isPending) {
     return (
       <Layout>
-        <p className="subtitle">Loading move-out inspection settlement...</p>
+        <DetailPageSkeleton label="Loading move-out inspection settlement..." />
       </Layout>
     );
   }
 
-  if (!report) {
+  if (isError || !report) {
     return (
       <Layout
         banner={
@@ -48,9 +58,10 @@ export const TenantInspectionDetailPage: React.FC<Props> = ({ lookupBy = "report
           />
         }
       >
-        <div className="alert alert-error">
-          {error || "No move-out inspection report found for this lease yet."}
-        </div>
+        <ErrorState
+          error={parsedError ?? "No move-out inspection report found for this lease yet."}
+          onRetry={() => void refetch()}
+        />
       </Layout>
     );
   }
@@ -63,11 +74,7 @@ export const TenantInspectionDetailPage: React.FC<Props> = ({ lookupBy = "report
           subtitle={`${report.district} · Landlord: ${report.landlordName} · Inspected ${formatDate(report.inspectionDate)}`}
           badge={
             <StatusBadge
-              status={
-                report.isFinalized
-                  ? report.settlementInvoiceStatus || "Unpaid"
-                  : "Open"
-              }
+              status={report.isFinalized ? report.settlementInvoiceStatus || "Unpaid" : "Open"}
             />
           }
           backTo="/tenant/inspections"
@@ -87,10 +94,12 @@ export const TenantInspectionDetailPage: React.FC<Props> = ({ lookupBy = "report
         description="Read-only itemized move-out damage breakdown and security deposit settlement."
       />
 
-      {error && <div className="alert alert-error">{error}</div>}
-
       <div className="statsRow">
-        <StatCard label="Security Deposit" value={formatCurrency(report.securityDeposit)} variant="primary" />
+        <StatCard
+          label="Security Deposit"
+          value={formatCurrency(report.securityDeposit)}
+          variant="primary"
+        />
         <StatCard
           label="Total Damages"
           value={formatCurrency(report.totalDamages)}
@@ -125,9 +134,10 @@ export const TenantInspectionDetailPage: React.FC<Props> = ({ lookupBy = "report
             subtitle="Read-only move-out inspection findings"
           >
             {report.damages.length === 0 ? (
-              <p className="subtitle" style={{ margin: 0 }}>
-                No property damages were recorded during this move-out inspection.
-              </p>
+              <EmptyState
+                title="No Damages Recorded"
+                description="No property damages were recorded during this move-out inspection."
+              />
             ) : (
               <div className={styles.tableWrap}>
                 <table>

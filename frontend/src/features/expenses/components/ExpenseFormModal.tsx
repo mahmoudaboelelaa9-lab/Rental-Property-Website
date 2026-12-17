@@ -1,10 +1,17 @@
-import React, { useEffect, useState } from "react";
-import { extractErrorMessage } from "../../../api/axiosClient";
+import React, { useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useForm } from "react-hook-form";
+import { BaseModal } from "../../../components/modal/BaseModal";
+import { InlineSpinner } from "../../../components/skeleton";
+import { useToast } from "../../../hooks/useToast";
+import { queryClient } from "../../../lib/queryClient";
+import { queryKeys } from "../../../lib/queryKeys";
+import { expenseFormSchema } from "../../../schemas/marketplaceSchemas";
+import { getErrorMessage } from "../../../utils/ErrorHandling";
 import {
   MAX_NUMERIC_VALUE,
   blockInvalidNumericKeys,
   getLocalTodayStr,
-  validateNumberRange,
 } from "../../../utils/validation";
 import { expensesApi } from "../api";
 import type { LandlordExpense } from "../types";
@@ -16,149 +23,165 @@ interface Props {
   onSaved: (saved: LandlordExpense, isEdit: boolean) => void;
 }
 
-export const ExpenseFormModal: React.FC<Props> = ({
-  open,
-  editingExpense,
-  onClose,
-  onSaved,
-}) => {
-  const [amount, setAmount] = useState("");
-  const [expenseDate, setExpenseDate] = useState(getLocalTodayStr());
-  const [description, setDescription] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
+interface ExpenseValues {
+  amount: number;
+  expenseDate: string;
+  description: string;
+}
 
-  useEffect(() => {
-    if (!open) return;
-    setError("");
-    if (editingExpense) {
-      setAmount(String(editingExpense.amount));
-      setExpenseDate(editingExpense.expenseDate);
-      setDescription(editingExpense.description || "");
-    } else {
-      setAmount("");
-      setExpenseDate(getLocalTodayStr());
-      setDescription("");
-    }
-  }, [open, editingExpense]);
+const ExpenseFormBody: React.FC<{
+  editingExpense: LandlordExpense | null;
+  busy: boolean;
+  setBusy: (b: boolean) => void;
+  onClose: () => void;
+  onSaved: (saved: LandlordExpense, isEdit: boolean) => void;
+}> = ({ editingExpense, busy, setBusy, onClose, onSaved }) => {
+  const toast = useToast();
+  const [serverError, setServerError] = useState("");
 
-  if (!open) return null;
+  const {
+    register,
+    handleSubmit,
+    formState: { errors },
+  } = useForm<ExpenseValues>({
+    resolver: zodResolver(expenseFormSchema),
+    defaultValues: {
+      amount: editingExpense?.amount ?? (undefined as unknown as number),
+      expenseDate: editingExpense?.expenseDate ?? getLocalTodayStr(),
+      description: editingExpense?.description ?? "",
+    },
+  });
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError("");
-
-    const amountErr = validateNumberRange(amount, "Amount", 0.01, MAX_NUMERIC_VALUE, {
-      required: true,
-    });
-    if (amountErr) {
-      setError(amountErr);
-      return;
-    }
-
-    const trimmedDesc = description.trim();
-    if (trimmedDesc.length < 3 || trimmedDesc.length > 500) {
-      setError("Description must be between 3 and 500 characters.");
-      return;
-    }
-
-    setSaving(true);
+  const onSubmit = async (values: ExpenseValues) => {
+    setServerError("");
+    setBusy(true);
     try {
       if (editingExpense) {
         const updated = await expensesApi.updateManualExpense(editingExpense.expenseId, {
-          amount: Number(amount),
-          expenseDate: expenseDate || null,
-          description: trimmedDesc,
+          amount: values.amount,
+          expenseDate: values.expenseDate || null,
+          description: values.description.trim(),
         });
+        await queryClient.invalidateQueries({ queryKey: queryKeys.expenses.all });
+        toast.success("Manual expense updated.");
         onSaved(updated, true);
       } else {
         const created = await expensesApi.createManualExpense({
-          amount: Number(amount),
-          expenseDate: expenseDate || null,
-          description: trimmedDesc,
+          amount: values.amount,
+          expenseDate: values.expenseDate || null,
+          description: values.description.trim(),
         });
+        await queryClient.invalidateQueries({ queryKey: queryKeys.expenses.all });
+        toast.success("Manual expense saved.");
         onSaved(created, false);
       }
       onClose();
     } catch (err) {
-      setError(extractErrorMessage(err, "Failed to save expense."));
+      setServerError(getErrorMessage(err, "Failed to save expense."));
     } finally {
-      setSaving(false);
+      setBusy(false);
     }
   };
 
   return (
-    <div
-      className="modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      onClick={() => !saving && onClose()}
-    >
-      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-        <h3>{editingExpense ? "Edit Manual Expense" : "Log Manual Property Expense"}</h3>
-        <p className="subtitle" style={{ marginBottom: "1rem" }}>
-          Manual entries are recorded under category <strong>Other</strong>. System-generated Maintenance, Service Order, and Penalty expenses remain read-only.
-        </p>
+    <>
+      {serverError && (
+        <div className="alert alert-error" role="alert">
+          {serverError}
+        </div>
+      )}
 
-        {error && <div className="alert alert-error">{error}</div>}
-
-        <form onSubmit={handleSubmit} className="form">
-          <div className="form-row">
-            <label>
-              Amount (EGP) *
-              <input
-                type="number"
-                required
-                min={0.01}
-                max={MAX_NUMERIC_VALUE}
-                step="0.01"
-                placeholder="e.g., 450"
-                value={amount}
-                onKeyDown={(e) => blockInvalidNumericKeys(e, true)}
-                onChange={(e) => setAmount(e.target.value)}
-              />
-            </label>
-
-            <label>
-              Expense Date *
-              <input
-                type="date"
-                required
-                min="2000-01-01"
-                value={expenseDate}
-                onChange={(e) => setExpenseDate(e.target.value)}
-              />
-            </label>
-          </div>
-
-          <label>
-            Description *
-            <textarea
-              required
-              rows={3}
-              minLength={3}
-              maxLength={500}
-              placeholder="e.g., Building security fee, HOA utilities, cleaning supplies..."
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
+      <form onSubmit={handleSubmit(onSubmit)} className="form" noValidate>
+        <div className="form-row">
+          <label htmlFor="expense-amount">
+            Amount (EGP) *
+            <input
+              id="expense-amount"
+              type="number"
+              min={0.01}
+              max={MAX_NUMERIC_VALUE}
+              step="0.01"
+              placeholder="e.g., 450"
+              onKeyDown={(e) => blockInvalidNumericKeys(e, true)}
+              aria-invalid={Boolean(errors.amount)}
+              {...register("amount")}
             />
+            {errors.amount && (
+              <span className="field-error" role="alert">
+                {errors.amount.message}
+              </span>
+            )}
           </label>
 
-          <div className="modal-actions">
-            <button
-              type="button"
-              className="btn btn-outline"
-              disabled={saving}
-              onClick={onClose}
-            >
-              Cancel
-            </button>
-            <button type="submit" className="btn btn-primary" disabled={saving}>
-              {saving ? "Saving..." : editingExpense ? "Update Expense" : "Save Expense"}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+          <label htmlFor="expense-date">
+            Expense Date *
+            <input
+              id="expense-date"
+              type="date"
+              min="2000-01-01"
+              aria-invalid={Boolean(errors.expenseDate)}
+              {...register("expenseDate")}
+            />
+            {errors.expenseDate && (
+              <span className="field-error" role="alert">
+                {errors.expenseDate.message}
+              </span>
+            )}
+          </label>
+        </div>
+
+        <label htmlFor="expense-description">
+          Description *
+          <textarea
+            id="expense-description"
+            rows={3}
+            maxLength={500}
+            placeholder="e.g., Building security fee, HOA utilities, cleaning supplies..."
+            aria-invalid={Boolean(errors.description)}
+            {...register("description")}
+          />
+          {errors.description && (
+            <span className="field-error" role="alert">
+              {errors.description.message}
+            </span>
+          )}
+        </label>
+
+        <div className="modal-actions">
+          <button type="button" className="btn btn-outline" disabled={busy} onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={busy}>
+            {busy && <InlineSpinner />}
+            {busy ? "Saving..." : editingExpense ? "Update Expense" : "Save Expense"}
+          </button>
+        </div>
+      </form>
+    </>
+  );
+};
+
+export const ExpenseFormModal: React.FC<Props> = ({ open, editingExpense, onClose, onSaved }) => {
+  const [busy, setBusy] = useState(false);
+
+  return (
+    <BaseModal
+      open={open}
+      title={editingExpense ? "Edit Manual Expense" : "Log Manual Property Expense"}
+      subtitle="Manual entries are recorded under category Other. System-generated Maintenance, Service Order, and Penalty expenses remain read-only."
+      busy={busy}
+      onClose={onClose}
+    >
+      {open && (
+        <ExpenseFormBody
+          key={editingExpense ? `edit-${editingExpense.expenseId}` : "new-expense"}
+          editingExpense={editingExpense}
+          busy={busy}
+          setBusy={setBusy}
+          onClose={onClose}
+          onSaved={onSaved}
+        />
+      )}
+    </BaseModal>
   );
 };

@@ -1,83 +1,83 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useMemo } from "react";
+import { useQuery, type QueryKey } from "@tanstack/react-query";
 import { useAuth } from "../auth/AuthContext";
+import { queryClient } from "../lib/queryClient";
 import { parseProblemDetails, type ParsedApiError } from "../utils/ErrorHandling";
 
 export interface UseAuthQueryOptions {
   enabled?: boolean;
   requireAuth?: boolean;
+  staleTime?: number;
 }
 
 export interface UseAuthQueryResult<T> {
   data: T | null;
   loading: boolean;
+  isPending: boolean;
+  isFetching: boolean;
+  isError: boolean;
   error: string;
   parsedError: ParsedApiError | null;
   refetch: () => Promise<void>;
-  setData: React.Dispatch<React.SetStateAction<T | null>>;
+  setData: (updater: T | null | ((prev: T | null) => T | null)) => void;
 }
 
+/**
+ * Auth-aware TanStack Query wrapper.
+ * Callers should pass an explicit unique namespaced queryKey from queryKeys.* (or unique array).
+ */
 export function useAuthQuery<T>(
   fetcher: (signal: AbortSignal) => Promise<T>,
-  deps: readonly unknown[] = [],
+  depsOrKey: QueryKey | readonly unknown[],
   options: UseAuthQueryOptions = {}
 ): UseAuthQueryResult<T> {
-  const { enabled = true, requireAuth = true } = options;
-  const { isAuthenticated } = useAuth();
+  const { enabled = true, requireAuth = true, staleTime } = options;
+  const { isAuthenticated, user } = useAuth();
 
-  const [data, setData] = useState<T | null>(null);
-  const [loading, setLoading] = useState<boolean>(Boolean(enabled && (!requireAuth || isAuthenticated)));
-  const [error, setError] = useState<string>("");
-  const [parsedError, setParsedError] = useState<ParsedApiError | null>(null);
+  const resolvedEnabled = Boolean(enabled && (!requireAuth || isAuthenticated));
+  const userScope = requireAuth ? (user?.userId ?? "anon") : "public";
+  const queryKey = useMemo<QueryKey>(
+    () => ["auth-query", userScope, ...depsOrKey],
+    [userScope, depsOrKey]
+  );
 
-  const fetcherRef = useRef(fetcher);
-  fetcherRef.current = fetcher;
+  const query = useQuery<T, unknown>({
+    queryKey,
+    queryFn: ({ signal }) => fetcher(signal),
+    enabled: resolvedEnabled,
+    ...(staleTime !== undefined ? { staleTime } : {}),
+  });
 
-  const abortRef = useRef<AbortController | null>(null);
+  const parsedError = useMemo(
+    () => (query.isError ? parseProblemDetails(query.error, "Failed to load data.") : null),
+    [query.isError, query.error]
+  );
 
-  const execute = useCallback(async () => {
-    if (!enabled || (requireAuth && !isAuthenticated)) {
-      setLoading(false);
-      return;
-    }
+  const refetch = useCallback(async () => {
+    await query.refetch();
+  }, [query]);
 
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-
-    setLoading(true);
-    setError("");
-    setParsedError(null);
-
-    try {
-      const result = await fetcherRef.current(controller.signal);
-      if (!controller.signal.aborted) {
-        setData(result);
-      }
-    } catch (err) {
-      if (controller.signal.aborted) return;
-      const parsed = parseProblemDetails(err, "Failed to load data.");
-      setError(parsed.message);
-      setParsedError(parsed);
-    } finally {
-      if (!controller.signal.aborted) {
-        setLoading(false);
-      }
-    }
-  }, [enabled, requireAuth, isAuthenticated, ...deps]);
-
-  useEffect(() => {
-    void execute();
-    return () => {
-      abortRef.current?.abort();
-    };
-  }, [execute]);
+  const setData = useCallback(
+    (updater: T | null | ((prev: T | null) => T | null)) => {
+      queryClient.setQueryData<T | null>(queryKey, (prev) => {
+        const current = prev ?? null;
+        return typeof updater === "function"
+          ? (updater as (p: T | null) => T | null)(current)
+          : updater;
+      });
+    },
+    [queryKey]
+  );
 
   return {
-    data,
-    loading,
-    error,
+    data: query.data ?? null,
+    loading: resolvedEnabled ? query.isPending : false,
+    isPending: resolvedEnabled ? query.isPending : false,
+    isFetching: query.isFetching,
+    isError: query.isError,
+    error: parsedError?.message ?? "",
     parsedError,
-    refetch: execute,
+    refetch,
     setData,
   };
 }

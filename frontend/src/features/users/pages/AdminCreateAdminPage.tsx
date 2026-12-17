@@ -1,141 +1,186 @@
 import React, { useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useForm } from "react-hook-form";
 import { Link, useNavigate } from "react-router-dom";
-import { extractErrorMessage } from "../../../api/axiosClient";
+import type { z } from "zod";
+import { PageSeo } from "../../../components/common/PageSeo";
 import { PasswordInput } from "../../../components/PasswordInput";
+import { InlineSpinner } from "../../../components/skeleton";
+import { ROUTES } from "../../../constants/routes";
+import { useToast } from "../../../hooks/useToast";
+import { queryClient } from "../../../lib/queryClient";
+import { queryKeys } from "../../../lib/queryKeys";
+import { createUserSchema } from "../../../schemas/userSchemas";
+import { getErrorMessage } from "../../../utils/ErrorHandling";
 import { getLocalTodayStr } from "../../../utils/validation";
 import { usersApi } from "../api";
 
+const adminOnlySchema = createUserSchema.omit({ role: true });
+type CreateAdminFormValues = z.infer<typeof adminOnlySchema>;
+
 export const AdminCreateAdminPage: React.FC = () => {
   const navigate = useNavigate();
+  const toast = useToast();
+  const [serverError, setServerError] = useState("");
 
-  const [form, setForm] = useState({
-    fName: "",
-    lName: "",
-    userName: "",
-    email: "",
-    password: "",
-    phone: "",
-    dateOfBirth: "",
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm<CreateAdminFormValues>({
+    resolver: zodResolver(adminOnlySchema),
+    defaultValues: {
+      fName: "",
+      lName: "",
+      userName: "",
+      email: "",
+      password: "",
+      phone: "",
+      dateOfBirth: "",
+    },
   });
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError("");
-    setSaving(true);
+  const onSubmit = async (values: CreateAdminFormValues) => {
+    setServerError("");
     try {
       await usersApi.createAdmin({
-        fName: form.fName.trim(),
-        lName: form.lName.trim(),
-        userName: form.userName.trim(),
-        email: form.email.trim(),
-        password: form.password,
-        phone: form.phone.trim() || undefined,
-        dateOfBirth: form.dateOfBirth || undefined,
+        fName: values.fName.trim(),
+        lName: values.lName.trim(),
+        userName: values.userName.trim(),
+        email: values.email.trim(),
+        password: values.password,
+        phone: values.phone?.trim() || undefined,
+        dateOfBirth: values.dateOfBirth || undefined,
       });
-      navigate("/admin/users");
+      await queryClient.invalidateQueries({ queryKey: queryKeys.users.all });
+      toast.success("Admin account created successfully.");
+      navigate(ROUTES.ADMIN.USERS);
     } catch (err) {
-      setError(extractErrorMessage(err, "Failed to create Admin account."));
-    } finally {
-      setSaving(false);
+      setServerError(getErrorMessage(err, "Failed to create admin user."));
     }
   };
 
   return (
-    <div className="page-container">
+    <div className="page-container" style={{ maxWidth: 640 }}>
+      <PageSeo title="Create Admin Account" />
       <div className="page-header">
         <div>
-          <h2>Add New Admin</h2>
-          <p className="subtitle">Provision a new platform administrator account</p>
+          <h1>Create Admin Account</h1>
+          <p className="muted">Provision a verified administrator account directly</p>
         </div>
-        <Link to="/admin/users" className="btn btn-outline">
+        <Link to={ROUTES.ADMIN.USERS} className="btn btn-outline btn-sm">
           ← Back to Users
         </Link>
       </div>
 
-      <div className="card" style={{ maxWidth: 620 }}>
-        {error && <div className="alert alert-error">{error}</div>}
+      <div className="card">
+        {serverError && (
+          <div className="alert alert-error" role="alert">
+            {serverError}
+          </div>
+        )}
 
-        <form onSubmit={handleSubmit} className="form">
+        <form onSubmit={handleSubmit(onSubmit)} data-testid="create-admin-form" noValidate>
           <div className="form-row">
-            <label>
-              First Name *
-              <input name="fName" required maxLength={50} value={form.fName} onChange={handleChange} />
-            </label>
-            <label>
-              Last Name *
-              <input name="lName" required maxLength={50} value={form.lName} onChange={handleChange} />
-            </label>
+            <div className="form-group">
+              <label htmlFor="admin-fname">First Name</label>
+              <input
+                id="admin-fname"
+                type="text"
+                aria-invalid={Boolean(errors.fName)}
+                {...register("fName")}
+              />
+              {errors.fName && (
+                <p className="field-error" role="alert">
+                  {errors.fName.message}
+                </p>
+              )}
+            </div>
+            <div className="form-group">
+              <label htmlFor="admin-lname">Last Name</label>
+              <input
+                id="admin-lname"
+                type="text"
+                aria-invalid={Boolean(errors.lName)}
+                {...register("lName")}
+              />
+              {errors.lName && (
+                <p className="field-error" role="alert">
+                  {errors.lName.message}
+                </p>
+              )}
+            </div>
           </div>
 
-          <div className="form-row">
-            <label>
-              Username *
-              <input
-                name="userName"
-                required
-                minLength={3}
-                maxLength={50}
-                value={form.userName}
-                onChange={handleChange}
-              />
-            </label>
-            <label>
-              Email *
-              <input
-                type="email"
-                name="email"
-                required
-                maxLength={100}
-                value={form.email}
-                onChange={handleChange}
-              />
-            </label>
-          </div>
-
-          <label>
-            Password * (min 6 chars)
-            <PasswordInput
-              name="password"
-              required
-              minLength={6}
-              maxLength={100}
-              value={form.password}
-              onChange={handleChange}
+          <div className="form-group">
+            <label htmlFor="admin-username">Username</label>
+            <input
+              id="admin-username"
+              type="text"
+              aria-invalid={Boolean(errors.userName)}
+              {...register("userName")}
             />
-          </label>
+            {errors.userName && (
+              <p className="field-error" role="alert">
+                {errors.userName.message}
+              </p>
+            )}
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="admin-email">Email</label>
+            <input
+              id="admin-email"
+              type="email"
+              aria-invalid={Boolean(errors.email)}
+              {...register("email")}
+            />
+            {errors.email && (
+              <p className="field-error" role="alert">
+                {errors.email.message}
+              </p>
+            )}
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="admin-password">Password</label>
+            <PasswordInput
+              id="admin-password"
+              aria-invalid={Boolean(errors.password)}
+              {...register("password")}
+            />
+            {errors.password && (
+              <p className="field-error" role="alert">
+                {errors.password.message}
+              </p>
+            )}
+          </div>
 
           <div className="form-row">
-            <label>
-              Phone (Optional)
-              <input name="phone" maxLength={20} value={form.phone} onChange={handleChange} />
-            </label>
-            <label>
-              Date of Birth (Optional)
+            <div className="form-group">
+              <label htmlFor="admin-phone">Phone (optional)</label>
+              <input id="admin-phone" type="tel" {...register("phone")} />
+            </div>
+            <div className="form-group">
+              <label htmlFor="admin-dob">Date of Birth (optional)</label>
               <input
+                id="admin-dob"
                 type="date"
-                name="dateOfBirth"
-                min="1900-01-01"
                 max={getLocalTodayStr()}
-                value={form.dateOfBirth}
-                onChange={handleChange}
+                {...register("dateOfBirth")}
               />
-            </label>
+            </div>
           </div>
 
-          <div className="action-row">
-            <button type="submit" className="btn btn-primary" disabled={saving}>
-              {saving ? "Creating..." : "Create Admin"}
-            </button>
-            <Link to="/admin/users" className="btn btn-outline">
-              Cancel
-            </Link>
-          </div>
+          <button type="submit" className="btn btn-primary" disabled={isSubmitting}>
+            {isSubmitting ? (
+              <>
+                <InlineSpinner /> Creating...
+              </>
+            ) : (
+              "Create Admin"
+            )}
+          </button>
         </form>
       </div>
     </div>

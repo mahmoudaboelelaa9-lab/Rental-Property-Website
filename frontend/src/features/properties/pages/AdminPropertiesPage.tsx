@@ -1,14 +1,24 @@
-import React, { useEffect, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { extractErrorMessage } from "../../../api/axiosClient";
+import { EmptyState } from "../../../components/common/EmptyState";
+import { ErrorState } from "../../../components/common/ErrorState";
+import { PageSeo } from "../../../components/common/PageSeo";
+import { Pagination } from "../../../components/common/Pagination";
 import { ConfirmModal } from "../../../components/modal/ConfirmModal";
+import { TableSkeleton } from "../../../components/skeleton";
+import { StatusBadge } from "../../../components/StatusBadge";
+import { DEFAULT_ADMIN_PAGE_SIZE } from "../../../constants/pagination";
+import { ROUTES } from "../../../constants/routes";
+import { PROPERTY_STATUSES } from "../../../constants/statuses";
+import { useAuthQuery } from "../../../hooks/useAuthQuery";
+import { useToast } from "../../../hooks/useToast";
+import { queryClient } from "../../../lib/queryClient";
+import { queryKeys } from "../../../lib/queryKeys";
 import { AdminPropertyModerationAPIs } from "../../../services/apis/admin/AdminPropertyModerationAPIs";
+import { getErrorMessage } from "../../../utils/ErrorHandling";
 import { propertiesApi } from "../api";
+import { AdminPropertyInspectModal } from "../components/AdminPropertyInspectModal";
 import type { PropertyItem, PropertyStatus } from "../types";
-
-function getStatusClass(status: string) {
-  return `status-badge status-${status.toLowerCase().replace(/\s+/g, "-")}`;
-}
 
 type ModerationAction =
   | { kind: "approve"; property: PropertyItem }
@@ -18,75 +28,79 @@ type ModerationAction =
   | { kind: "delete"; property: PropertyItem };
 
 export const AdminPropertiesPage: React.FC = () => {
-  const [properties, setProperties] = useState<PropertyItem[]>([]);
+  const toast = useToast();
   const [activeTab, setActiveTab] = useState<"all" | "pending">("pending");
   const [statusFilter, setStatusFilter] = useState("");
-  const [search, setSearch] = useState("");
-  const [pendingCount, setPendingCount] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
+  const [searchInput, setSearchInput] = useState("");
+  const [appliedSearch, setAppliedSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_ADMIN_PAGE_SIZE);
 
   const [inspectingProperty, setInspectingProperty] = useState<PropertyItem | null>(null);
   const [pendingAction, setPendingAction] = useState<ModerationAction | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
 
-  const fetchProperties = async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const effectiveStatus = activeTab === "pending" ? "Pending Approval" : statusFilter || undefined;
-      const data = await propertiesApi.getAdminProperties(effectiveStatus, search.trim() || undefined);
-      setProperties(data);
+  const effectiveStatus = activeTab === "pending" ? "Pending Approval" : statusFilter || undefined;
 
-      if (activeTab === "pending" && !search.trim()) {
-        setPendingCount(data.length);
-      } else {
-        const pendingList = await propertiesApi.getAdminProperties("Pending Approval");
-        setPendingCount(pendingList.length);
-      }
-    } catch (err) {
-      setError(extractErrorMessage(err, "Failed to load properties."));
-    } finally {
-      setLoading(false);
-    }
-  };
+  const listParams = useMemo(
+    () => ({
+      status: effectiveStatus,
+      search: appliedSearch || undefined,
+      pageNumber: page,
+      pageSize,
+    }),
+    [effectiveStatus, appliedSearch, page, pageSize]
+  );
 
-  useEffect(() => {
-    void fetchProperties();
-  }, [activeTab, statusFilter]);
+  const listQuery = useAuthQuery(
+    (signal) => propertiesApi.getAdminPropertiesPaged(listParams, signal),
+    queryKeys.properties.adminList(listParams)
+  );
+
+  const pendingBadgeQuery = useAuthQuery(
+    (signal) =>
+      propertiesApi.getAdminPropertiesPaged(
+        { status: "Pending Approval", pageNumber: 1, pageSize: 1 },
+        signal
+      ),
+    queryKeys.properties.adminList({ badge: "pending" })
+  );
+
+  const properties = listQuery.data?.items ?? [];
+  const pendingCount =
+    activeTab === "pending" && !appliedSearch
+      ? (listQuery.data?.totalCount ?? 0)
+      : (pendingBadgeQuery.data?.totalCount ?? 0);
 
   const handleConfirmAction = async () => {
     if (!pendingAction) return;
-    setError("");
-    setSuccess("");
     setActionBusy(true);
     try {
       const { kind, property } = pendingAction;
       if (kind === "approve") {
         await AdminPropertyModerationAPIs.approve(property.propertyId);
-        setSuccess(`Listing "${property.address}" approved and set to Available.`);
+        toast.success(`Listing "${property.address}" approved and set to Available.`);
       } else if (kind === "reject") {
         await AdminPropertyModerationAPIs.reject(property.propertyId);
-        setSuccess(`Listing "${property.address}" rejected and set to Inactive.`);
+        toast.success(`Listing "${property.address}" rejected and set to Inactive.`);
       } else if (kind === "delist") {
         const res = await AdminPropertyModerationAPIs.forceDelist(property.propertyId);
-        setSuccess(res.message);
+        toast.success(res.message);
       } else if (kind === "restore") {
         await propertiesApi.updateAdminStatus(property.propertyId, "Available" as PropertyStatus);
-        setSuccess(`Listing "${property.address}" restored to Available.`);
+        toast.success(`Listing "${property.address}" restored to Available.`);
       } else if (kind === "delete") {
         await propertiesApi.removeAdminProperty(property.propertyId);
-        setSuccess(`Listing "${property.address}" deleted permanently.`);
+        toast.success(`Listing "${property.address}" deleted permanently.`);
       }
 
       setPendingAction(null);
       if (inspectingProperty?.propertyId === property.propertyId) {
         setInspectingProperty(null);
       }
-      await fetchProperties();
+      await queryClient.invalidateQueries({ queryKey: queryKeys.properties.all });
     } catch (err) {
-      setError(extractErrorMessage(err, "Failed to perform property moderation action."));
+      toast.error(getErrorMessage(err, "Failed to perform property moderation action."));
       setPendingAction(null);
     } finally {
       setActionBusy(false);
@@ -137,20 +151,19 @@ export const AdminPropertiesPage: React.FC = () => {
 
   return (
     <div className="page-container">
+      <PageSeo title="Property Approvals & Moderation" />
       <div className="page-header">
         <div>
           <h2>Property Approvals & Moderation</h2>
           <p className="subtitle">
             Review pending listings, inspect unit specs & amenities, and moderate platform listings
+            {listQuery.isFetching && !listQuery.isPending ? " · Refreshing..." : ""}
           </p>
         </div>
-        <Link to="/admin/properties/flagged" className="btn btn-outline">
+        <Link to={ROUTES.ADMIN.FLAGGED_PROPERTIES} className="btn btn-outline">
           View Flagged Properties Queue →
         </Link>
       </div>
-
-      {error && <div className="alert alert-error">{error}</div>}
-      {success && <div className="alert alert-success">{success}</div>}
 
       <div className="card">
         <div
@@ -164,14 +177,20 @@ export const AdminPropertiesPage: React.FC = () => {
           <button
             type="button"
             className={`btn btn-sm ${activeTab === "pending" ? "btn-primary" : "btn-outline"}`}
-            onClick={() => setActiveTab("pending")}
+            onClick={() => {
+              setActiveTab("pending");
+              setPage(1);
+            }}
           >
             Pending Approval ({pendingCount})
           </button>
           <button
             type="button"
             className={`btn btn-sm ${activeTab === "all" ? "btn-primary" : "btn-outline"}`}
-            onClick={() => setActiveTab("all")}
+            onClick={() => {
+              setActiveTab("all");
+              setPage(1);
+            }}
           >
             All Listings
           </button>
@@ -181,222 +200,176 @@ export const AdminPropertiesPage: React.FC = () => {
           className="toolbar"
           onSubmit={(e) => {
             e.preventDefault();
-            void fetchProperties();
+            setAppliedSearch(searchInput.trim());
+            setPage(1);
           }}
         >
           <input
+            type="search"
+            aria-label="Search properties"
             placeholder="Search address, district, landlord name, or username..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
           />
           {activeTab === "all" && (
-            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+            <select
+              aria-label="Filter by property status"
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setPage(1);
+              }}
+            >
               <option value="">All Statuses</option>
-              <option value="Pending Approval">Pending Approval</option>
-              <option value="Available">Available</option>
-              <option value="Rented">Rented</option>
-              <option value="Under Maintenance">Under Maintenance</option>
-              <option value="Inactive">Inactive</option>
+              {PROPERTY_STATUSES.map((st) => (
+                <option key={st} value={st}>
+                  {st}
+                </option>
+              ))}
             </select>
           )}
           <button type="submit" className="btn btn-primary">
             Search
           </button>
-          <button type="button" className="btn btn-outline" onClick={() => void fetchProperties()}>
+          <button type="button" className="btn btn-outline" onClick={listQuery.refetch}>
             Refresh
           </button>
         </form>
 
-        {loading ? (
-          <p>Loading properties...</p>
+        {listQuery.isPending && !listQuery.data ? (
+          <TableSkeleton rows={6} columns={5} label="Loading properties..." />
+        ) : listQuery.isError && !listQuery.data ? (
+          <ErrorState
+            error={listQuery.error}
+            fallbackMessage="Failed to load properties."
+            onRetry={listQuery.refetch}
+          />
         ) : properties.length === 0 ? (
-          <p className="subtitle" style={{ margin: 0 }}>
-            {activeTab === "pending"
-              ? "No properties are awaiting approval right now."
-              : "No properties match your filter."}
-          </p>
+          <EmptyState
+            title={
+              activeTab === "pending" ? "No pending approvals" : "No properties match your filter"
+            }
+            description={
+              activeTab === "pending"
+                ? "No properties are awaiting approval right now."
+                : "Try clearing or changing your search query or status filter."
+            }
+          />
         ) : (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Property</th>
-                  <th>Landlord</th>
-                  <th>Price</th>
-                  <th>Status</th>
-                  <th>Moderation Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {properties.map((p) => (
-                  <tr key={p.propertyId}>
-                    <td>
-                      <Link to={`/properties/${p.propertyId}`}>{p.address}</Link>
-                      <div className="field-hint">
-                        {p.district} · {p.roomsCount}R / {p.bathroomsCount}B / {p.size}m²
-                      </div>
-                    </td>
-                    <td>
-                      <Link to={`/users/${p.landlordId}`}>{p.landlordName}</Link>
-                      <div className="field-hint">@{p.landlordUserName}</div>
-                    </td>
-                    <td>{p.price.toLocaleString()} EGP</td>
-                    <td>
-                      <span className={getStatusClass(p.status)}>{p.status}</span>
-                    </td>
-                    <td>
-                      <div className="action-row">
-                        <button
-                          type="button"
-                          className="btn btn-outline btn-sm"
-                          onClick={() => setInspectingProperty(p)}
-                        >
-                          Inspect
-                        </button>
-                        {p.status === "Pending Approval" && (
-                          <>
-                            <button
-                              type="button"
-                              className="btn btn-success btn-sm"
-                              onClick={() => setPendingAction({ kind: "approve", property: p })}
-                            >
-                              Approve
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-danger btn-sm"
-                              onClick={() => setPendingAction({ kind: "reject", property: p })}
-                            >
-                              Reject
-                            </button>
-                          </>
-                        )}
-                        {p.status !== "Inactive" &&
-                          p.status !== "Pending Approval" &&
-                          p.status !== "Rented" && (
-                            <button
-                              type="button"
-                              className="btn btn-outline btn-sm"
-                              onClick={() => setPendingAction({ kind: "delist", property: p })}
-                            >
-                              Force-Delist
-                            </button>
-                          )}
-                        {p.status === "Inactive" && (
+          <>
+            <div className="table-wrap">
+              <table data-testid="admin-properties-table">
+                <thead>
+                  <tr>
+                    <th>Property</th>
+                    <th>Landlord</th>
+                    <th>Price</th>
+                    <th>Status</th>
+                    <th>Moderation Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {properties.map((p) => (
+                    <tr key={p.propertyId}>
+                      <td>
+                        <Link to={ROUTES.PROPERTY_DETAIL(p.propertyId)}>{p.address}</Link>
+                        <div className="field-hint">
+                          {p.district} · {p.roomsCount}R / {p.bathroomsCount}B / {p.size}m²
+                        </div>
+                      </td>
+                      <td>
+                        <Link to={ROUTES.USER_PROFILE(p.landlordId)}>{p.landlordName}</Link>
+                        <div className="field-hint">@{p.landlordUserName}</div>
+                      </td>
+                      <td>{p.price.toLocaleString()} EGP</td>
+                      <td>
+                        <StatusBadge status={p.status} />
+                      </td>
+                      <td>
+                        <div className="action-row">
                           <button
                             type="button"
                             className="btn btn-outline btn-sm"
-                            onClick={() => setPendingAction({ kind: "restore", property: p })}
+                            onClick={() => setInspectingProperty(p)}
                           >
-                            Restore
+                            Inspect
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          className="btn btn-danger btn-sm"
-                          onClick={() => setPendingAction({ kind: "delete", property: p })}
-                        >
-                          Delete
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                          {p.status === "Pending Approval" && (
+                            <>
+                              <button
+                                type="button"
+                                className="btn btn-success btn-sm"
+                                onClick={() => setPendingAction({ kind: "approve", property: p })}
+                              >
+                                Approve
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-danger btn-sm"
+                                onClick={() => setPendingAction({ kind: "reject", property: p })}
+                              >
+                                Reject
+                              </button>
+                            </>
+                          )}
+                          {p.status !== "Inactive" &&
+                            p.status !== "Pending Approval" &&
+                            p.status !== "Rented" && (
+                              <button
+                                type="button"
+                                className="btn btn-outline btn-sm"
+                                onClick={() => setPendingAction({ kind: "delist", property: p })}
+                              >
+                                Force-Delist
+                              </button>
+                            )}
+                          {p.status === "Inactive" && (
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-sm"
+                              onClick={() => setPendingAction({ kind: "restore", property: p })}
+                            >
+                              Restore
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="btn btn-danger btn-sm"
+                            onClick={() => setPendingAction({ kind: "delete", property: p })}
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {listQuery.data && (
+              <Pagination
+                page={listQuery.data.page}
+                totalPages={listQuery.data.totalPages}
+                totalCount={listQuery.data.totalCount}
+                pageSize={listQuery.data.pageSize}
+                onPageChange={setPage}
+                onPageSizeChange={(next) => {
+                  setPageSize(next);
+                  setPage(1);
+                }}
+              />
+            )}
+          </>
         )}
       </div>
 
-      {inspectingProperty && (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="inspect-property-title"
-          onClick={() => setInspectingProperty(null)}
-        >
-          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "0.75rem" }}>
-              <div>
-                <h3 id="inspect-property-title" style={{ margin: 0 }}>
-                  {inspectingProperty.address}
-                </h3>
-                <p className="subtitle" style={{ margin: "0.2rem 0 0" }}>
-                  {inspectingProperty.district} · Landlord: {inspectingProperty.landlordName}
-                </p>
-              </div>
-              <StatusBadgeDot status={inspectingProperty.status} />
-            </div>
-
-            <div className="spec-boxes" style={{ marginTop: "1rem" }}>
-              <div className="spec-box">
-                <strong>{inspectingProperty.price.toLocaleString()} EGP</strong>
-                <span>Monthly Rent</span>
-              </div>
-              <div className="spec-box">
-                <strong>{inspectingProperty.roomsCount}R / {inspectingProperty.bathroomsCount}B</strong>
-                <span>Layout</span>
-              </div>
-              <div className="spec-box">
-                <strong>{inspectingProperty.size} m²</strong>
-                <span>Area</span>
-              </div>
-              <div className="spec-box">
-                <strong>{inspectingProperty.maxOccupants ?? "Unlimited"}</strong>
-                <span>Max Occupants</span>
-              </div>
-            </div>
-
-            <p style={{ marginTop: "0.85rem" }}>
-              <strong>Description:</strong> {inspectingProperty.description || "No description provided."}
-            </p>
-
-            <div style={{ marginTop: "0.75rem" }}>
-              <strong>Amenities ({inspectingProperty.amenities.length}):</strong>
-              {inspectingProperty.amenities.length === 0 ? (
-                <p className="field-hint">None specified</p>
-              ) : (
-                <div className="amenity-pills" style={{ marginTop: "0.4rem" }}>
-                  {inspectingProperty.amenities.map((a) => (
-                    <span key={a.amenityId} className="amenity-pill">
-                      {a.name}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="modal-actions" style={{ marginTop: "1.25rem" }}>
-              {inspectingProperty.status === "Pending Approval" && (
-                <>
-                  <button
-                    type="button"
-                    className="btn btn-success"
-                    onClick={() => setPendingAction({ kind: "approve", property: inspectingProperty })}
-                  >
-                    Approve Listing
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-danger"
-                    onClick={() => setPendingAction({ kind: "reject", property: inspectingProperty })}
-                  >
-                    Reject Listing
-                  </button>
-                </>
-              )}
-              <button
-                type="button"
-                className="btn btn-outline"
-                onClick={() => setInspectingProperty(null)}
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <AdminPropertyInspectModal
+        property={inspectingProperty}
+        onClose={() => setInspectingProperty(null)}
+        onApprove={(p) => setPendingAction({ kind: "approve", property: p })}
+        onReject={(p) => setPendingAction({ kind: "reject", property: p })}
+      />
 
       <ConfirmModal
         open={modalConfig != null}
@@ -411,7 +384,3 @@ export const AdminPropertiesPage: React.FC = () => {
     </div>
   );
 };
-
-const StatusBadgeDot: React.FC<{ status: string }> = ({ status }) => (
-  <span className={getStatusClass(status)}>{status}</span>
-);

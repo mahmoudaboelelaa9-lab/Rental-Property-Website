@@ -32,12 +32,7 @@ export function parseProblemDetails(
       const firstFieldError = Object.values(fieldErrors).flat().find(Boolean);
 
       const message =
-        raw.detail ||
-        raw.message ||
-        firstFieldError ||
-        raw.title ||
-        error.message ||
-        fallback;
+        raw.detail || raw.message || firstFieldError || raw.title || error.message || fallback;
 
       return {
         status,

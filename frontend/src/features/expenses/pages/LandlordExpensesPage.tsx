@@ -1,66 +1,72 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { NavLink } from "react-router-dom";
-import { extractErrorMessage } from "../../../api/axiosClient";
-import { ConfirmDialog } from "../../../components/ConfirmDialog";
-import { StatusBadge } from "../../../components/StatusBadge";
+import { EmptyState } from "../../../components/common/EmptyState";
+import { ErrorState } from "../../../components/common/ErrorState";
+import { PageSeo } from "../../../components/common/PageSeo";
+import { Pagination } from "../../../components/common/Pagination";
+import { ConfirmModal } from "../../../components/modal/ConfirmModal";
+import { TableSkeleton } from "../../../components/skeleton";
+import { DEFAULT_PAGE_SIZE } from "../../../constants/pagination";
+import { ROUTES } from "../../../constants/routes";
+import { useAuthQuery } from "../../../hooks/useAuthQuery";
+import { useToast } from "../../../hooks/useToast";
+import { queryClient } from "../../../lib/queryClient";
+import { queryKeys } from "../../../lib/queryKeys";
+import { getErrorMessage } from "../../../utils/ErrorHandling";
 import { expensesApi } from "../api";
 import { ExpenseFormModal } from "../components/ExpenseFormModal";
+import { LandlordExpensesTable } from "../components/LandlordExpensesTable";
 import type { ExpenseCategory, LandlordExpense } from "../types";
 
 const CATEGORIES: ExpenseCategory[] = ["Maintenance", "Service Order", "Penalty", "Other"];
 
 export const LandlordExpensesPage: React.FC = () => {
-  const [allExpenses, setAllExpenses] = useState<LandlordExpense[]>([]);
-  const [expenses, setExpenses] = useState<LandlordExpense[]>([]);
-  const [categoryFilter, setCategoryFilter] = useState<string>("");
-  const [fromDate, setFromDate] = useState("");
-  const [toDate, setToDate] = useState("");
+  const toast = useToast();
 
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState<string>("");
+  const [draftFromDate, setDraftFromDate] = useState("");
+  const [draftToDate, setDraftToDate] = useState("");
+  const [appliedFromDate, setAppliedFromDate] = useState("");
+  const [appliedToDate, setAppliedToDate] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState<LandlordExpense | null>(null);
   const [deletingExpense, setDeletingExpense] = useState<LandlordExpense | null>(null);
   const [deletingBusy, setDeletingBusy] = useState(false);
 
-  const loadExpenses = async (opts?: { category?: string; from?: string; to?: string }) => {
-    const activeCat = opts?.category !== undefined ? opts.category : categoryFilter;
-    const activeFrom = opts?.from !== undefined ? opts.from : fromDate;
-    const activeTo = opts?.to !== undefined ? opts.to : toDate;
+  const listParams = useMemo(
+    () => ({
+      category: categoryFilter || undefined,
+      from: appliedFromDate || undefined,
+      to: appliedToDate || undefined,
+      pageNumber: page,
+      pageSize,
+    }),
+    [categoryFilter, appliedFromDate, appliedToDate, page, pageSize]
+  );
 
-    if (activeFrom && activeTo && activeFrom > activeTo) {
-      setError("Start date cannot be after end date.");
-      return;
-    }
+  const allDateParams = useMemo(
+    () => ({
+      from: appliedFromDate || undefined,
+      to: appliedToDate || undefined,
+    }),
+    [appliedFromDate, appliedToDate]
+  );
 
-    setLoading(true);
-    setError("");
-    try {
-      const [filteredData, unfilteredForPills] = await Promise.all([
-        expensesApi.getMyExpenses({
-          category: activeCat || undefined,
-          from: activeFrom || undefined,
-          to: activeTo || undefined,
-        }),
-        expensesApi.getMyExpenses({
-          from: activeFrom || undefined,
-          to: activeTo || undefined,
-        }),
-      ]);
-      setExpenses(filteredData);
-      setAllExpenses(unfilteredForPills);
-    } catch (err) {
-      setError(extractErrorMessage(err, "Failed to load property expenses."));
-    } finally {
-      setLoading(false);
-    }
-  };
+  const listQuery = useAuthQuery(
+    (signal) => expensesApi.getMyExpensesPaged(listParams, signal),
+    queryKeys.expenses.landlordList(listParams)
+  );
 
-  useEffect(() => {
-    loadExpenses();
-  }, [categoryFilter]);
+  const allForPillsQuery = useAuthQuery(
+    (signal) => expensesApi.getMyExpenses(allDateParams, signal),
+    queryKeys.expenses.landlordList({ scope: "pills", ...allDateParams })
+  );
+
+  const expenses = listQuery.data?.items ?? [];
+  const allExpenses = useMemo(() => allForPillsQuery.data ?? [], [allForPillsQuery.data]);
 
   const categorySummary = useMemo(() => {
     const map = new Map<string, { count: number; total: number }>();
@@ -76,50 +82,57 @@ export const LandlordExpensesPage: React.FC = () => {
     return map;
   }, [allExpenses]);
 
-  const totalAll = useMemo(
-    () => allExpenses.reduce((sum, e) => sum + e.amount, 0),
-    [allExpenses]
-  );
+  const totalAll = useMemo(() => allExpenses.reduce((sum, e) => sum + e.amount, 0), [allExpenses]);
+
+  const handleApplyDates = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (draftFromDate && draftToDate && draftFromDate > draftToDate) {
+      toast.warning("Start date cannot be after end date.");
+      return;
+    }
+    setAppliedFromDate(draftFromDate);
+    setAppliedToDate(draftToDate);
+    setPage(1);
+  };
+
+  const handleResetFilters = () => {
+    setCategoryFilter("");
+    setDraftFromDate("");
+    setDraftToDate("");
+    setAppliedFromDate("");
+    setAppliedToDate("");
+    setPage(1);
+  };
 
   const handleDeleteConfirm = async () => {
     if (!deletingExpense) return;
     setDeletingBusy(true);
-    setError("");
-    setSuccess("");
     try {
       await expensesApi.deleteManualExpense(deletingExpense.expenseId);
-      setSuccess("Manual expense deleted successfully.");
+      toast.success("Manual expense deleted successfully.");
       setDeletingExpense(null);
-      await loadExpenses();
+      await queryClient.invalidateQueries({ queryKey: queryKeys.expenses.all });
     } catch (err) {
-      setError(extractErrorMessage(err, "Failed to delete expense."));
+      toast.error(getErrorMessage(err, "Failed to delete expense."));
     } finally {
       setDeletingBusy(false);
     }
   };
 
-  const renderSourceDetail = (e: LandlordExpense) => {
-    if (e.orderSummary) return `Order: ${e.orderSummary}`;
-    if (e.maintenanceSummary) return `Maintenance: ${e.maintenanceSummary}`;
-    if (e.penaltyReason) return `Penalty: ${e.penaltyReason}`;
-    return e.isManual ? "Manual landlord entry" : "System record";
-  };
-
   return (
     <div className="page-container">
+      <PageSeo title="Property Expenses" />
       <div className="page-header">
         <div>
           <h2>Property Expenses</h2>
           <p className="subtitle">
-            Landlord-only expense ledger combining Maintenance, Service Orders, Penalties, and manual Other costs
+            Landlord-only expense ledger combining Maintenance, Service Orders, Penalties, and
+            manual Other costs
+            {listQuery.isFetching && !listQuery.isPending ? " · Refreshing..." : ""}
           </p>
         </div>
         <div className="action-row">
-          <button
-            type="button"
-            className="btn btn-outline"
-            onClick={() => loadExpenses()}
-          >
+          <button type="button" className="btn btn-outline" onClick={listQuery.refetch}>
             Refresh
           </button>
           <button
@@ -127,8 +140,6 @@ export const LandlordExpensesPage: React.FC = () => {
             className="btn btn-primary"
             onClick={() => {
               setEditingExpense(null);
-              setError("");
-              setSuccess("");
               setModalOpen(true);
             }}
           >
@@ -139,27 +150,27 @@ export const LandlordExpensesPage: React.FC = () => {
 
       <div className="subnav-links" aria-label="Landlord finance navigation">
         <NavLink
-          to="/landlord/expenses"
+          to={ROUTES.LANDLORD.EXPENSES}
           className={({ isActive }) => `subnav-link${isActive ? " active" : ""}`}
         >
           Property Expenses
         </NavLink>
         <NavLink
-          to="/landlord/finance"
+          to={ROUTES.LANDLORD.FINANCE}
           className={({ isActive }) => `subnav-link${isActive ? " active" : ""}`}
         >
           Financial Summary
         </NavLink>
       </div>
 
-      {error && <div className="alert alert-error">{error}</div>}
-      {success && <div className="alert alert-success">{success}</div>}
-
       <div className="category-summary-pills" role="group" aria-label="Expense category summary">
         <button
           type="button"
           className={`category-summary-pill${categoryFilter === "" ? " active" : ""}`}
-          onClick={() => setCategoryFilter("")}
+          onClick={() => {
+            setCategoryFilter("");
+            setPage(1);
+          }}
         >
           <span className="pill-title">All Categories ({allExpenses.length})</span>
           <strong className="pill-amount">{totalAll.toLocaleString()} EGP</strong>
@@ -172,7 +183,10 @@ export const LandlordExpensesPage: React.FC = () => {
               key={cat}
               type="button"
               className={`category-summary-pill${categoryFilter === cat ? " active" : ""}`}
-              onClick={() => setCategoryFilter(cat)}
+              onClick={() => {
+                setCategoryFilter(cat);
+                setPage(1);
+              }}
             >
               <span className="pill-title">
                 {cat} ({stat.count})
@@ -184,30 +198,26 @@ export const LandlordExpensesPage: React.FC = () => {
       </div>
 
       <div className="card">
-        <form
-          className="toolbar"
-          onSubmit={(e) => {
-            e.preventDefault();
-            loadExpenses();
-          }}
-        >
-          <label className="toolbar-date-field">
+        <form className="toolbar" onSubmit={handleApplyDates}>
+          <label htmlFor="exp-from" className="toolbar-date-field">
             From Date
             <input
+              id="exp-from"
               type="date"
               aria-label="From date"
-              value={fromDate}
-              onChange={(e) => setFromDate(e.target.value)}
+              value={draftFromDate}
+              onChange={(e) => setDraftFromDate(e.target.value)}
             />
           </label>
 
-          <label className="toolbar-date-field">
+          <label htmlFor="exp-to" className="toolbar-date-field">
             To Date
             <input
+              id="exp-to"
               type="date"
               aria-label="To date"
-              value={toDate}
-              onChange={(e) => setToDate(e.target.value)}
+              value={draftToDate}
+              onChange={(e) => setDraftToDate(e.target.value)}
             />
           </label>
 
@@ -215,92 +225,51 @@ export const LandlordExpensesPage: React.FC = () => {
             Apply Dates
           </button>
 
-          {(fromDate || toDate || categoryFilter) && (
-            <button
-              type="button"
-              className="btn btn-outline"
-              onClick={() => {
-                setCategoryFilter("");
-                setFromDate("");
-                setToDate("");
-                loadExpenses({ category: "", from: "", to: "" });
-              }}
-            >
+          {(draftFromDate || draftToDate || categoryFilter) && (
+            <button type="button" className="btn btn-outline" onClick={handleResetFilters}>
               Reset Filters
             </button>
           )}
         </form>
 
-        {loading ? (
-          <p>Loading property expenses...</p>
+        {listQuery.isPending && !listQuery.data ? (
+          <TableSkeleton rows={5} columns={6} label="Loading property expenses..." />
+        ) : listQuery.isError && !listQuery.data ? (
+          <ErrorState
+            error={listQuery.error}
+            fallbackMessage="Failed to load property expenses."
+            onRetry={listQuery.refetch}
+          />
         ) : expenses.length === 0 ? (
-          <p className="subtitle" style={{ margin: 0 }}>
-            No expenses found for the current filters.
-          </p>
+          <EmptyState
+            title="No expenses found"
+            description="No expenses match the current filters."
+          />
         ) : (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Date</th>
-                  <th>Category</th>
-                  <th>Description & Source</th>
-                  <th>Amount</th>
-                  <th>Origin</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {expenses.map((exp) => (
-                  <tr key={exp.expenseId}>
-                    <td>
-                      <strong>{exp.expenseDate}</strong>
-                    </td>
-                    <td>
-                      <StatusBadge status={exp.category} />
-                    </td>
-                    <td>
-                      <div>{exp.description || "—"}</div>
-                      <div className="field-hint">{renderSourceDetail(exp)}</div>
-                    </td>
-                    <td>
-                      <strong>{exp.amount.toLocaleString()} EGP</strong>
-                    </td>
-                    <td>
-                      <StatusBadge status={exp.isManual ? "Manual" : "Auto-Logged"} />
-                    </td>
-                    <td>
-                      {exp.isManual ? (
-                        <div className="action-row">
-                          <button
-                            type="button"
-                            className="btn btn-outline btn-sm"
-                            onClick={() => {
-                              setEditingExpense(exp);
-                              setError("");
-                              setSuccess("");
-                              setModalOpen(true);
-                            }}
-                          >
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-danger btn-sm"
-                            onClick={() => setDeletingExpense(exp)}
-                          >
-                            Delete
-                          </button>
-                        </div>
-                      ) : (
-                        <span className="field-hint">Audit locked</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <>
+            <LandlordExpensesTable
+              expenses={expenses}
+              onEdit={(exp) => {
+                setEditingExpense(exp);
+                setModalOpen(true);
+              }}
+              onDelete={setDeletingExpense}
+            />
+
+            {listQuery.data && (
+              <Pagination
+                page={listQuery.data.page}
+                totalPages={listQuery.data.totalPages}
+                totalCount={listQuery.data.totalCount}
+                pageSize={listQuery.data.pageSize}
+                onPageChange={setPage}
+                onPageSizeChange={(next) => {
+                  setPageSize(next);
+                  setPage(1);
+                }}
+              />
+            )}
+          </>
         )}
       </div>
 
@@ -309,16 +278,14 @@ export const LandlordExpensesPage: React.FC = () => {
         editingExpense={editingExpense}
         onClose={() => setModalOpen(false)}
         onSaved={(_saved, isEdit) => {
-          setSuccess(
-            isEdit
-              ? "Manual expense updated successfully."
-              : "Manual expense logged successfully."
+          toast.success(
+            isEdit ? "Manual expense updated successfully." : "Manual expense logged successfully."
           );
-          loadExpenses();
+          void queryClient.invalidateQueries({ queryKey: queryKeys.expenses.all });
         }}
       />
 
-      <ConfirmDialog
+      <ConfirmModal
         open={Boolean(deletingExpense)}
         title="Delete Manual Expense?"
         message={
@@ -327,7 +294,7 @@ export const LandlordExpensesPage: React.FC = () => {
             : ""
         }
         confirmLabel="Delete Expense"
-        confirmVariant="danger"
+        variant="danger"
         busy={deletingBusy}
         onCancel={() => setDeletingExpense(null)}
         onConfirm={handleDeleteConfirm}

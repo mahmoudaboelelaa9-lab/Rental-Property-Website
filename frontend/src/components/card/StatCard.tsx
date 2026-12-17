@@ -28,12 +28,12 @@ export const StatCard: React.FC<StatCardProps> = ({
     variant === "primary"
       ? styles.variantPrimary
       : variant === "success"
-      ? styles.variantSuccess
-      : variant === "warning"
-      ? styles.variantWarning
-      : variant === "danger"
-      ? styles.variantDanger
-      : "";
+        ? styles.variantSuccess
+        : variant === "warning"
+          ? styles.variantWarning
+          : variant === "danger"
+            ? styles.variantDanger
+            : "";
 
   return (
     <div className={styles.card}>
@@ -41,9 +41,7 @@ export const StatCard: React.FC<StatCardProps> = ({
         <span className={styles.label}>{label}</span>
         {icon && <span className={styles.icon}>{icon}</span>}
       </div>
-      <div className={variantClass ? `${styles.value} ${variantClass}` : styles.value}>
-        {value}
-      </div>
+      <div className={variantClass ? `${styles.value} ${variantClass}` : styles.value}>{value}</div>
       {subtitle && <div className={styles.subtitle}>{subtitle}</div>}
       {footerLink && (
         <Link to={footerLink.to} className={styles.footerLink}>

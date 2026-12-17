@@ -1,10 +1,15 @@
-import React, { useEffect, useState } from "react";
-import { extractErrorMessage } from "../../../api/axiosClient";
-import {
-  blockInvalidNumericKeys,
-  MAX_NUMERIC_VALUE,
-  validateNumberRange,
-} from "../../../utils/validation";
+import React, { useEffect, useMemo, useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useForm, useWatch } from "react-hook-form";
+import { BaseModal } from "../../../components/modal/BaseModal";
+import { InlineSpinner } from "../../../components/skeleton";
+import { MAX_NUMERIC_VALUE } from "../../../constants/validation";
+import { useToast } from "../../../hooks/useToast";
+import { queryClient } from "../../../lib/queryClient";
+import { queryKeys } from "../../../lib/queryKeys";
+import { createAdjustInvoiceSchema } from "../../../schemas/billingSchemas";
+import { getErrorMessage } from "../../../utils/ErrorHandling";
+import { blockInvalidNumericKeys } from "../../../utils/validation";
 import { billingApi } from "../api";
 import type { AdminInvoiceItem } from "../types";
 
@@ -14,174 +19,192 @@ interface Props {
   onAdjusted: () => void;
 }
 
+interface AdjustFormValues {
+  amount: number;
+  reason: string;
+}
+
 export const AdjustInvoiceModal: React.FC<Props> = ({ invoice, onClose, onAdjusted }) => {
+  const toast = useToast();
   const [direction, setDirection] = useState<"increase" | "decrease">("increase");
-  const [amount, setAmount] = useState("");
-  const [reason, setReason] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState("");
+  const [serverError, setServerError] = useState("");
+
+  const currentAmount = invoice?.amountToPay ?? 0;
+  const schema = useMemo(
+    () => createAdjustInvoiceSchema(direction, currentAmount),
+    [direction, currentAmount]
+  );
+
+  const {
+    register,
+    control,
+    handleSubmit,
+    reset,
+    formState: { errors, isSubmitting },
+  } = useForm<AdjustFormValues>({
+    resolver: zodResolver(schema),
+    defaultValues: { amount: 0, reason: "" },
+  });
 
   useEffect(() => {
-    setDirection("increase");
-    setAmount("");
-    setReason("");
-    setError("");
-  }, [invoice?.invoiceId]);
+    reset({ amount: undefined as unknown as number, reason: "" });
+  }, [invoice?.invoiceId, reset]);
 
-  if (!invoice) return null;
-
-  const parsedAmount = Number(amount);
-  const validNumber = amount.trim() !== "" && Number.isFinite(parsedAmount) && parsedAmount > 0;
-  const signedAdjustment = validNumber
-    ? direction === "increase"
-      ? parsedAmount
-      : -parsedAmount
-    : 0;
-  const previewNewAmount = invoice.amountToPay + signedAdjustment;
+  const rawAmount = Number(useWatch({ control, name: "amount" }));
+  const validNumber = Number.isFinite(rawAmount) && rawAmount > 0;
+  const signedAdjustment = validNumber ? (direction === "increase" ? rawAmount : -rawAmount) : 0;
+  const previewNewAmount = currentAmount + signedAdjustment;
   const wouldBeNegative = validNumber && previewNewAmount < 0;
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError("");
-
-    const amtErr = validateNumberRange(amount, "Adjustment amount", 0.01, MAX_NUMERIC_VALUE, {
-      required: true,
-    });
-    if (amtErr) {
-      setError(amtErr);
-      return;
-    }
-
-    if (wouldBeNegative) {
-      setError("Decrease amount cannot exceed the current invoice amount.");
-      return;
-    }
-
-    const trimmedReason = reason.trim();
-    if (trimmedReason.length < 3 || trimmedReason.length > 300) {
-      setError("Reason must be between 3 and 300 characters.");
-      return;
-    }
-
-    setSubmitting(true);
+  const onSubmit = async (values: AdjustFormValues) => {
+    if (!invoice) return;
+    setServerError("");
+    const adjustmentAmount = direction === "increase" ? values.amount : -values.amount;
     try {
       await billingApi.adjustAdminInvoice(invoice.invoiceId, {
-        adjustmentAmount: signedAdjustment,
-        reason: trimmedReason,
+        adjustmentAmount,
+        reason: values.reason.trim(),
       });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.billing.all });
+      toast.success("Tenant invoice adjusted and logged to audit trail.");
       onAdjusted();
       onClose();
     } catch (err) {
-      setError(extractErrorMessage(err, "Failed to adjust invoice."));
-    } finally {
-      setSubmitting(false);
+      setServerError(getErrorMessage(err, "Failed to adjust invoice."));
     }
   };
 
   return (
-    <div
-      className="modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="adjust-invoice-title"
-      onClick={() => !submitting && onClose()}
+    <BaseModal
+      open={Boolean(invoice)}
+      title="Adjust Tenant Invoice (+/-)"
+      subtitle={
+        invoice
+          ? `Tenant: ${invoice.tenantName} · Property: ${invoice.propertyAddress} (${invoice.type})`
+          : undefined
+      }
+      titleId="adjust-invoice-title"
+      size="lg"
+      busy={isSubmitting}
+      onClose={onClose}
     >
-      <div className="modal-card modal-card-lg" onClick={(e) => e.stopPropagation()}>
-        <h3 id="adjust-invoice-title">Adjust Tenant Invoice (+/-)</h3>
-        <p className="subtitle" style={{ marginBottom: "1rem" }}>
-          Tenant: <strong>{invoice.tenantName}</strong> · Property:{" "}
-          <strong>{invoice.propertyAddress}</strong> ({invoice.type})
-        </p>
-
-        {error && <div className="alert alert-error">{error}</div>}
-
-        <form onSubmit={handleSubmit} className="form" noValidate>
-          <div className="role-toggle">
-            <button
-              type="button"
-              className={`role-option ${direction === "increase" ? "active" : ""}`}
-              onClick={() => setDirection("increase")}
-            >
-              Increase Invoice (+)
-            </button>
-            <button
-              type="button"
-              className={`role-option ${direction === "decrease" ? "active" : ""}`}
-              onClick={() => setDirection("decrease")}
-            >
-              Decrease Invoice (-)
-            </button>
-          </div>
-
-          <label>
-            {direction === "increase" ? "Surcharge / Fee Amount (EGP) *" : "Discount / Credit Amount (EGP) *"}
-            <input
-              type="number"
-              min={0.01}
-              max={direction === "decrease" ? Math.min(invoice.amountToPay, MAX_NUMERIC_VALUE) : MAX_NUMERIC_VALUE}
-              step="0.01"
-              required
-              placeholder="Enter positive amount"
-              value={amount}
-              onKeyDown={(e) => blockInvalidNumericKeys(e, true)}
-              onChange={(e) => setAmount(e.target.value)}
-            />
-          </label>
-
-          <div className="spec-boxes">
-            <div className="spec-box">
-              <strong>{invoice.originalAmount.toLocaleString()} EGP</strong>
-              <span>Original</span>
-            </div>
-            <div className="spec-box">
-              <strong>{invoice.amountToPay.toLocaleString()} EGP</strong>
-              <span>Current</span>
-            </div>
-            <div className="spec-box">
-              <strong style={wouldBeNegative ? { color: "var(--badge-red-text)" } : undefined}>
-                {previewNewAmount.toLocaleString()} EGP
-              </strong>
-              <span>New Amount</span>
-            </div>
-          </div>
-
-          {wouldBeNegative && (
-            <div className="alert alert-error" style={{ marginBottom: 0 }}>
-              New invoice amount cannot be below 0 EGP.
+      {invoice && (
+        <>
+          {serverError && (
+            <div className="alert alert-error" role="alert">
+              {serverError}
             </div>
           )}
 
-          <label>
-            Mandatory Reason (logged in Penalty Audit Trail) *
-            <textarea
-              rows={3}
-              required
-              minLength={3}
-              maxLength={300}
-              placeholder="Explain why this invoice is being increased or decreased..."
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-            />
-          </label>
+          <form onSubmit={handleSubmit(onSubmit)} className="form" noValidate>
+            <div className="role-toggle">
+              <button
+                type="button"
+                className={`role-option ${direction === "increase" ? "active" : ""}`}
+                onClick={() => setDirection("increase")}
+              >
+                Increase Invoice (+)
+              </button>
+              <button
+                type="button"
+                className={`role-option ${direction === "decrease" ? "active" : ""}`}
+                onClick={() => setDirection("decrease")}
+              >
+                Decrease Invoice (-)
+              </button>
+            </div>
 
-          <div className="modal-actions">
-            <button type="button" className="btn btn-outline" disabled={submitting} onClick={onClose}>
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className={direction === "increase" ? "btn btn-danger" : "btn btn-primary"}
-              disabled={submitting || wouldBeNegative}
-            >
-              {submitting
-                ? "Applying..."
-                : direction === "increase"
-                ? "Apply Increase (+)"
-                : "Apply Decrease (-)"}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+            <label htmlFor="adjust-invoice-amount">
+              {direction === "increase"
+                ? "Surcharge / Fee Amount (EGP) *"
+                : "Discount / Credit Amount (EGP) *"}
+              <input
+                id="adjust-invoice-amount"
+                type="number"
+                min={0.01}
+                max={
+                  direction === "decrease"
+                    ? Math.min(invoice.amountToPay, MAX_NUMERIC_VALUE)
+                    : MAX_NUMERIC_VALUE
+                }
+                step="0.01"
+                placeholder="Enter positive amount"
+                onKeyDown={(e) => blockInvalidNumericKeys(e, true)}
+                aria-invalid={Boolean(errors.amount)}
+                {...register("amount")}
+              />
+              {errors.amount && (
+                <span className="field-error" role="alert">
+                  {errors.amount.message}
+                </span>
+              )}
+            </label>
+
+            <div className="spec-boxes">
+              <div className="spec-box">
+                <strong>{invoice.originalAmount.toLocaleString()} EGP</strong>
+                <span>Original</span>
+              </div>
+              <div className="spec-box">
+                <strong>{invoice.amountToPay.toLocaleString()} EGP</strong>
+                <span>Current</span>
+              </div>
+              <div className="spec-box">
+                <strong style={wouldBeNegative ? { color: "var(--badge-red-text)" } : undefined}>
+                  {previewNewAmount.toLocaleString()} EGP
+                </strong>
+                <span>New Amount</span>
+              </div>
+            </div>
+
+            {wouldBeNegative && (
+              <div className="alert alert-error" style={{ marginBottom: 0 }}>
+                New invoice amount cannot be below 0 EGP.
+              </div>
+            )}
+
+            <label htmlFor="adjust-invoice-reason">
+              Mandatory Reason (logged in Penalty Audit Trail) *
+              <textarea
+                id="adjust-invoice-reason"
+                rows={3}
+                maxLength={300}
+                placeholder="Explain why this invoice is being increased or decreased..."
+                aria-invalid={Boolean(errors.reason)}
+                {...register("reason")}
+              />
+              {errors.reason && (
+                <span className="field-error" role="alert">
+                  {errors.reason.message}
+                </span>
+              )}
+            </label>
+
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn btn-outline"
+                disabled={isSubmitting}
+                onClick={onClose}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className={direction === "increase" ? "btn btn-danger" : "btn btn-primary"}
+                disabled={isSubmitting || wouldBeNegative}
+              >
+                {isSubmitting && <InlineSpinner />}
+                {isSubmitting
+                  ? "Applying..."
+                  : direction === "increase"
+                    ? "Apply Increase (+)"
+                    : "Apply Decrease (-)"}
+              </button>
+            </div>
+          </form>
+        </>
+      )}
+    </BaseModal>
   );
 };

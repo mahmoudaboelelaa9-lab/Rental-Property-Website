@@ -1,19 +1,70 @@
+import { lazy } from "react";
 import type { RouteObject } from "react-router-dom";
 import { ProtectedRoute } from "../auth/ProtectedRoute";
-import { TenantApplicationsPage } from "../features/applications/pages/TenantApplicationsPage";
-import { MyInvoicesPage } from "../features/billing/pages/MyInvoicesPage";
-import { MyComplaintsAndPenaltiesPage } from "../features/governance/pages/MyComplaintsAndPenaltiesPage";
-import { LeaseDetailsPage } from "../features/leases/pages/LeaseDetailsPage";
-import { LeasesListPage } from "../features/leases/pages/LeasesListPage";
-import { TenantBrowseServicesPage } from "../features/marketplace/pages/TenantBrowseServicesPage";
-import { TenantViewingsPage } from "../features/viewings/pages/TenantViewingsPage";
 import { TenantLayout } from "../layouts/TenantLayout";
-import { TenantInspectionDetailPage } from "../pages/tenant/inspections/TenantInspectionDetailPage";
-import { TenantInspectionsListPage } from "../pages/tenant/inspections/TenantInspectionsListPage";
-import { TenantMaintenanceCreatePage } from "../pages/tenant/maintenance/TenantMaintenanceCreatePage";
-import { TenantMaintenanceDetailPage } from "../pages/tenant/maintenance/TenantMaintenanceDetailPage";
-import { TenantMaintenanceListPage } from "../pages/tenant/maintenance/TenantMaintenanceListPage";
-import { TenantReviewsPage } from "../pages/tenant/reviews/TenantReviewsPage";
+import { withLazyRoute } from "./LazyRoute";
+
+const TenantApplicationsPage = lazy(() =>
+  import("../features/applications/pages/TenantApplicationsPage").then((m) => ({
+    default: m.TenantApplicationsPage,
+  }))
+);
+const MyInvoicesPage = lazy(() =>
+  import("../features/billing/pages/MyInvoicesPage").then((m) => ({ default: m.MyInvoicesPage }))
+);
+const MyComplaintsAndPenaltiesPage = lazy(() =>
+  import("../features/governance/pages/MyComplaintsAndPenaltiesPage").then((m) => ({
+    default: m.MyComplaintsAndPenaltiesPage,
+  }))
+);
+const LeaseDetailsPage = lazy(() =>
+  import("../features/leases/pages/LeaseDetailsPage").then((m) => ({
+    default: m.LeaseDetailsPage,
+  }))
+);
+const LeasesListPage = lazy(() =>
+  import("../features/leases/pages/LeasesListPage").then((m) => ({ default: m.LeasesListPage }))
+);
+const TenantBrowseServicesPage = lazy(() =>
+  import("../features/marketplace/pages/TenantBrowseServicesPage").then((m) => ({
+    default: m.TenantBrowseServicesPage,
+  }))
+);
+const TenantViewingsPage = lazy(() =>
+  import("../features/viewings/pages/TenantViewingsPage").then((m) => ({
+    default: m.TenantViewingsPage,
+  }))
+);
+const TenantInspectionDetailPage = lazy(() =>
+  import("../pages/tenant/inspections/TenantInspectionDetailPage").then((m) => ({
+    default: m.TenantInspectionDetailPage,
+  }))
+);
+const TenantInspectionsListPage = lazy(() =>
+  import("../pages/tenant/inspections/TenantInspectionsListPage").then((m) => ({
+    default: m.TenantInspectionsListPage,
+  }))
+);
+const TenantMaintenanceCreatePage = lazy(() =>
+  import("../pages/tenant/maintenance/TenantMaintenanceCreatePage").then((m) => ({
+    default: m.TenantMaintenanceCreatePage,
+  }))
+);
+const TenantMaintenanceDetailPage = lazy(() =>
+  import("../pages/tenant/maintenance/TenantMaintenanceDetailPage").then((m) => ({
+    default: m.TenantMaintenanceDetailPage,
+  }))
+);
+const TenantMaintenanceListPage = lazy(() =>
+  import("../pages/tenant/maintenance/TenantMaintenanceListPage").then((m) => ({
+    default: m.TenantMaintenanceListPage,
+  }))
+);
+const TenantReviewsPage = lazy(() =>
+  import("../pages/tenant/reviews/TenantReviewsPage").then((m) => ({
+    default: m.TenantReviewsPage,
+  }))
+);
 
 export const tenantRoutes: RouteObject[] = [
   {
@@ -22,26 +73,53 @@ export const tenantRoutes: RouteObject[] = [
       {
         element: <TenantLayout />,
         children: [
-          { path: "/viewings", element: <TenantViewingsPage /> },
-          { path: "/applications", element: <TenantApplicationsPage /> },
-          { path: "/leases", element: <LeasesListPage /> },
-          { path: "/leases/:leaseId", element: <LeaseDetailsPage /> },
-          { path: "/tenant/invoices", element: <MyInvoicesPage /> },
-          { path: "/tenant/maintenance", element: <TenantMaintenanceListPage /> },
-          { path: "/tenant/maintenance/new", element: <TenantMaintenanceCreatePage /> },
-          { path: "/tenant/maintenance/:reqId", element: <TenantMaintenanceDetailPage /> },
-          { path: "/tenant/inspections", element: <TenantInspectionsListPage /> },
-          { path: "/tenant/inspections/lease/:leaseId", element: <TenantInspectionDetailPage lookupBy="lease" /> },
-          { path: "/tenant/inspections/:reportId", element: <TenantInspectionDetailPage /> },
-          { path: "/tenant/services", element: <TenantBrowseServicesPage /> },
-          { path: "/tenant/reviews", element: <TenantReviewsPage /> },
+          { path: "/viewings", element: withLazyRoute(<TenantViewingsPage />, "table") },
+          { path: "/applications", element: withLazyRoute(<TenantApplicationsPage />, "table") },
+          { path: "/leases", element: withLazyRoute(<LeasesListPage />, "table") },
+          { path: "/leases/:leaseId", element: withLazyRoute(<LeaseDetailsPage />, "detail") },
+          { path: "/tenant/invoices", element: withLazyRoute(<MyInvoicesPage />, "table") },
+          {
+            path: "/tenant/maintenance",
+            element: withLazyRoute(<TenantMaintenanceListPage />, "table"),
+          },
+          {
+            path: "/tenant/maintenance/new",
+            element: withLazyRoute(<TenantMaintenanceCreatePage />, "form"),
+          },
+          {
+            path: "/tenant/maintenance/:reqId",
+            element: withLazyRoute(<TenantMaintenanceDetailPage />, "detail"),
+          },
+          {
+            path: "/tenant/inspections",
+            element: withLazyRoute(<TenantInspectionsListPage />, "table"),
+          },
+          {
+            path: "/tenant/inspections/lease/:leaseId",
+            element: withLazyRoute(<TenantInspectionDetailPage lookupBy="lease" />, "detail"),
+          },
+          {
+            path: "/tenant/inspections/:reportId",
+            element: withLazyRoute(<TenantInspectionDetailPage />, "detail"),
+          },
+          {
+            path: "/tenant/services",
+            element: withLazyRoute(<TenantBrowseServicesPage />, "cards"),
+          },
+          { path: "/tenant/reviews", element: withLazyRoute(<TenantReviewsPage />, "cards") },
           {
             path: "/tenant/complaints",
-            element: <MyComplaintsAndPenaltiesPage role="Tenant" view="complaints" />,
+            element: withLazyRoute(
+              <MyComplaintsAndPenaltiesPage role="Tenant" view="complaints" />,
+              "table"
+            ),
           },
           {
             path: "/tenant/penalties",
-            element: <MyComplaintsAndPenaltiesPage role="Tenant" view="penalties" />,
+            element: withLazyRoute(
+              <MyComplaintsAndPenaltiesPage role="Tenant" view="penalties" />,
+              "table"
+            ),
           },
         ],
       },

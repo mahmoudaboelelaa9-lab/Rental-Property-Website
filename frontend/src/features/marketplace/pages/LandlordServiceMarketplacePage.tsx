@@ -1,84 +1,79 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
-import { extractErrorMessage } from "../../../api/axiosClient";
-import {
-  blockInvalidNumericKeys,
-  validateNumberRange,
-} from "../../../utils/validation";
+import { EmptyState } from "../../../components/common/EmptyState";
+import { ErrorState } from "../../../components/common/ErrorState";
+import { PageSeo } from "../../../components/common/PageSeo";
+import { Pagination } from "../../../components/common/Pagination";
+import { CardGridSkeleton } from "../../../components/skeleton";
+import { DEFAULT_PAGE_SIZE } from "../../../constants/pagination";
+import { ROUTES } from "../../../constants/routes";
+import { useAuthQuery } from "../../../hooks/useAuthQuery";
+import { useToast } from "../../../hooks/useToast";
+import { queryClient } from "../../../lib/queryClient";
+import { queryKeys } from "../../../lib/queryKeys";
+import { getErrorMessage } from "../../../utils/ErrorHandling";
+import { validateNumberRange } from "../../../utils/validation";
 import { marketplaceApi } from "../api";
-import type { LandlordMaintenanceOption, ServicePackage } from "../types";
-
-interface CartEntry {
-  pkg: ServicePackage;
-  quantity: number;
-}
+import { type CartEntry, MarketplaceCartDrawer } from "../components/MarketplaceCartDrawer";
+import type { ServicePackage } from "../types";
 
 export const LandlordServiceMarketplacePage: React.FC = () => {
   const navigate = useNavigate();
-
-  const [packages, setPackages] = useState<ServicePackage[]>([]);
-  const [maintenanceOptions, setMaintenanceOptions] = useState<LandlordMaintenanceOption[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
+  const toast = useToast();
 
   const [selectedCategory, setSelectedCategory] = useState("");
-  const [search, setSearch] = useState("");
+  const [searchInput, setSearchInput] = useState("");
+  const [appliedSearch, setAppliedSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
+
   const [cart, setCart] = useState<CartEntry[]>([]);
   const [selectedMaintenanceReqId, setSelectedMaintenanceReqId] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
-  const fetchData = async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const [catalogData, maintData] = await Promise.all([
-        marketplaceApi.getActiveCatalog(),
-        marketplaceApi.getLinkableMaintenanceRequests().catch(() => []),
-      ]);
-      setPackages(catalogData);
-      setMaintenanceOptions(maintData);
-    } catch (err) {
-      setError(extractErrorMessage(err, "Failed to load service marketplace."));
-    } finally {
-      setLoading(false);
-    }
-  };
+  const catalogParams = useMemo(
+    () => ({
+      category: selectedCategory || undefined,
+      q: appliedSearch || undefined,
+      pageNumber: page,
+      pageSize,
+    }),
+    [selectedCategory, appliedSearch, page, pageSize]
+  );
 
-  useEffect(() => {
-    fetchData();
-  }, []);
+  const catalogQuery = useAuthQuery(
+    (signal) => marketplaceApi.getActiveCatalogPaged(catalogParams, signal),
+    queryKeys.marketplace.catalog(catalogParams)
+  );
+
+  const allCategoriesQuery = useAuthQuery(
+    (signal) => marketplaceApi.getActiveCatalog(undefined, undefined, signal),
+    queryKeys.marketplace.catalog({ scope: "categories" })
+  );
+
+  const maintQuery = useAuthQuery(
+    (signal) => marketplaceApi.getLinkableMaintenanceRequests(signal),
+    queryKeys.maintenance.landlordOrders()
+  );
+
+  const packages = catalogQuery.data?.items ?? [];
+  const allPackages = useMemo(() => allCategoriesQuery.data ?? [], [allCategoriesQuery.data]);
+  const maintenanceOptions = maintQuery.data ?? [];
 
   const categories = useMemo(
     () =>
-      Array.from(new Set(packages.map((p) => p.serviceCategory))).sort((a, b) =>
+      Array.from(new Set(allPackages.map((p) => p.serviceCategory))).sort((a, b) =>
         a.localeCompare(b)
       ),
-    [packages]
+    [allPackages]
   );
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return packages.filter((p) => {
-      if (selectedCategory && p.serviceCategory !== selectedCategory) return false;
-      if (q) {
-        const hay = `${p.title} ${p.serviceCategory} ${p.description ?? ""} ${p.estimatedTime ?? ""}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [packages, selectedCategory, search]);
-
   const addToCart = (pkg: ServicePackage) => {
-    setError("");
-    setSuccess("");
     setCart((prev) => {
       const existing = prev.find((c) => c.pkg.packageId === pkg.packageId);
       if (existing) {
         return prev.map((c) =>
-          c.pkg.packageId === pkg.packageId
-            ? { ...c, quantity: Math.min(1000, c.quantity + 1) }
-            : c
+          c.pkg.packageId === pkg.packageId ? { ...c, quantity: Math.min(1000, c.quantity + 1) } : c
         );
       }
       return [...prev, { pkg, quantity: 1 }];
@@ -96,33 +91,23 @@ export const LandlordServiceMarketplacePage: React.FC = () => {
     setCart((prev) => prev.filter((c) => c.pkg.packageId !== packageId));
   };
 
-  const cartTotal = useMemo(
-    () => cart.reduce((sum, item) => sum + item.pkg.price * item.quantity, 0),
-    [cart]
-  );
-
-  const totalCartUnits = useMemo(
-    () => cart.reduce((sum, item) => sum + item.quantity, 0),
-    [cart]
-  );
-
   const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError("");
-    setSuccess("");
-
     if (cart.length === 0) {
-      setError("Add at least one service package to your cart before placing an order.");
+      toast.warning("Add at least one service package to your cart before placing an order.");
       return;
     }
 
     for (const item of cart) {
-      const qtyErr = validateNumberRange(String(item.quantity), `${item.pkg.title} quantity`, 1, 1000, {
-        required: true,
-        integer: true,
-      });
+      const qtyErr = validateNumberRange(
+        String(item.quantity),
+        `${item.pkg.title} quantity`,
+        1,
+        1000,
+        { required: true, integer: true }
+      );
       if (qtyErr) {
-        setError(qtyErr);
+        toast.warning(qtyErr);
         return;
       }
     }
@@ -130,9 +115,7 @@ export const LandlordServiceMarketplacePage: React.FC = () => {
     setSubmitting(true);
     try {
       await marketplaceApi.createOrder({
-        maintenanceReqId: selectedMaintenanceReqId
-          ? Number(selectedMaintenanceReqId)
-          : null,
+        maintenanceReqId: selectedMaintenanceReqId ? Number(selectedMaintenanceReqId) : null,
         items: cart.map((c) => ({
           packageId: c.pkg.packageId,
           quantity: c.quantity,
@@ -140,13 +123,12 @@ export const LandlordServiceMarketplacePage: React.FC = () => {
       });
       setCart([]);
       setSelectedMaintenanceReqId("");
-      setSuccess("Service order placed successfully! View and manage it in My Service Orders.");
-      const updatedMaint = await marketplaceApi
-        .getLinkableMaintenanceRequests()
-        .catch(() => []);
-      setMaintenanceOptions(updatedMaint);
+      toast.success("Service order placed successfully!");
+      await queryClient.invalidateQueries({ queryKey: queryKeys.marketplace.all });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.maintenance.all });
+      navigate(ROUTES.LANDLORD.ORDERS);
     } catch (err) {
-      setError(extractErrorMessage(err, "Failed to place service order."));
+      toast.error(getErrorMessage(err, "Failed to place service order."));
     } finally {
       setSubmitting(false);
     }
@@ -154,83 +136,93 @@ export const LandlordServiceMarketplacePage: React.FC = () => {
 
   return (
     <div className="page-container">
+      <PageSeo title="Service Marketplace & Orders" />
       <div className="page-header">
         <div>
           <h2>Service Marketplace & Orders</h2>
           <p className="subtitle">
-            Order standardized property services and optionally link them to open maintenance requests
+            Order standardized property services and optionally link them to open maintenance
+            requests
+            {catalogQuery.isFetching && !catalogQuery.isPending ? " · Refreshing..." : ""}
           </p>
         </div>
-        <button type="button" className="btn btn-outline" onClick={fetchData}>
+        <button type="button" className="btn btn-outline" onClick={catalogQuery.refetch}>
           Refresh
         </button>
       </div>
 
       <div className="subnav-links" aria-label="Marketplace navigation">
         <NavLink
-          to="/landlord/marketplace"
+          to={ROUTES.LANDLORD.MARKETPLACE}
           className={({ isActive }) => `subnav-link${isActive ? " active" : ""}`}
         >
           Service Marketplace
         </NavLink>
         <NavLink
-          to="/landlord/orders"
+          to={ROUTES.LANDLORD.ORDERS}
           className={({ isActive }) => `subnav-link${isActive ? " active" : ""}`}
         >
           My Service Orders
         </NavLink>
       </div>
 
-      {error && <div className="alert alert-error">{error}</div>}
-      {success && (
-        <div className="alert alert-success" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
-          <span>{success}</span>
-          <button
-            type="button"
-            className="btn btn-outline btn-sm"
-            onClick={() => navigate("/landlord/orders")}
-          >
-            Go to My Orders →
-          </button>
-        </div>
-      )}
-
       <div className="marketplace-layout">
         <div>
           <div className="card" style={{ marginBottom: "1.25rem" }}>
-            <div className="toolbar" style={{ marginBottom: categories.length > 0 ? "0.75rem" : 0 }}>
+            <form
+              className="toolbar"
+              style={{ marginBottom: categories.length > 0 ? "0.75rem" : 0 }}
+              onSubmit={(e) => {
+                e.preventDefault();
+                setAppliedSearch(searchInput.trim());
+                setPage(1);
+              }}
+            >
               <input
-                type="text"
+                type="search"
+                aria-label="Search service packages"
                 placeholder="Search service packages..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
               />
+              <button type="submit" className="btn btn-primary btn-sm">
+                Search
+              </button>
               {selectedCategory && (
                 <button
                   type="button"
-                  className="btn btn-outline"
-                  onClick={() => setSelectedCategory("")}
+                  className="btn btn-outline btn-sm"
+                  onClick={() => {
+                    setSelectedCategory("");
+                    setPage(1);
+                  }}
                 >
                   All Categories
                 </button>
               )}
-            </div>
+            </form>
 
             {categories.length > 0 && (
               <div className="category-pill-row">
                 <button
                   type="button"
                   className={`category-pill${selectedCategory === "" ? " active" : ""}`}
-                  onClick={() => setSelectedCategory("")}
+                  onClick={() => {
+                    setSelectedCategory("");
+                    setPage(1);
+                  }}
                 >
-                  All ({packages.length})
+                  All ({allPackages.length})
                 </button>
                 {categories.map((cat) => (
                   <button
                     key={cat}
                     type="button"
                     className={`category-pill${selectedCategory === cat ? " active" : ""}`}
-                    onClick={() => setSelectedCategory(cat)}
+                    onClick={() => {
+                      setSelectedCategory(cat);
+                      setPage(1);
+                    }}
                   >
                     {cat}
                   </button>
@@ -239,169 +231,92 @@ export const LandlordServiceMarketplacePage: React.FC = () => {
             )}
           </div>
 
-          {loading ? (
-            <div className="card">
-              <p>Loading marketplace services...</p>
-            </div>
-          ) : filtered.length === 0 ? (
-            <div className="card">
-              <p className="subtitle" style={{ margin: 0 }}>
-                No active service packages match your filter.
-              </p>
-            </div>
+          {catalogQuery.isPending && !catalogQuery.data ? (
+            <CardGridSkeleton count={6} variant="card" label="Loading marketplace services..." />
+          ) : catalogQuery.isError && !catalogQuery.data ? (
+            <ErrorState
+              error={catalogQuery.error}
+              fallbackMessage="Failed to load service marketplace."
+              onRetry={catalogQuery.refetch}
+            />
+          ) : packages.length === 0 ? (
+            <EmptyState
+              title="No active packages"
+              description="No active service packages match your filter."
+            />
           ) : (
-            <div className="property-grid">
-              {filtered.map((pkg) => {
-                const inCart = cart.find((c) => c.pkg.packageId === pkg.packageId);
-                return (
-                  <div key={pkg.packageId} className="card property-card">
-                    <div className="property-card-top">
-                      <span className="district-tag">{pkg.serviceCategory}</span>
-                      {pkg.estimatedTime && (
-                        <span className="field-hint">Est. {pkg.estimatedTime}</span>
-                      )}
+            <>
+              <div className="property-grid">
+                {packages.map((pkg) => {
+                  const inCart = cart.find((c) => c.pkg.packageId === pkg.packageId);
+                  return (
+                    <div key={pkg.packageId} className="card property-card">
+                      <div className="property-card-top">
+                        <span className="district-tag">{pkg.serviceCategory}</span>
+                        {pkg.estimatedTime && (
+                          <span className="field-hint">Est. {pkg.estimatedTime}</span>
+                        )}
+                      </div>
+
+                      <h3 className="property-title">{pkg.title}</h3>
+
+                      <div className="property-price">
+                        {pkg.price.toLocaleString()} EGP <span>/ unit</span>
+                      </div>
+
+                      <p className="property-desc">
+                        {pkg.description || "Standardized property service package."}
+                      </p>
+
+                      <div className="property-card-footer">
+                        {inCart ? (
+                          <span className="status-badge status-confirmed">
+                            In Cart: {inCart.quantity}
+                          </span>
+                        ) : (
+                          <span className="field-hint">Ready to order</span>
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => addToCart(pkg)}
+                        >
+                          {inCart ? "+ Add Another" : "+ Add to Cart"}
+                        </button>
+                      </div>
                     </div>
+                  );
+                })}
+              </div>
 
-                    <h3 className="property-title">{pkg.title}</h3>
-
-                    <div className="property-price">
-                      {pkg.price.toLocaleString()} EGP <span>/ unit</span>
-                    </div>
-
-                    <p className="property-desc">
-                      {pkg.description || "Standardized property service package."}
-                    </p>
-
-                    <div className="property-card-footer">
-                      {inCart ? (
-                        <span className="status-badge status-confirmed">
-                          In Cart: {inCart.quantity}
-                        </span>
-                      ) : (
-                        <span className="field-hint">Ready to order</span>
-                      )}
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        onClick={() => addToCart(pkg)}
-                      >
-                        {inCart ? "+ Add Another" : "+ Add to Cart"}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+              {catalogQuery.data && (
+                <Pagination
+                  page={catalogQuery.data.page}
+                  totalPages={catalogQuery.data.totalPages}
+                  totalCount={catalogQuery.data.totalCount}
+                  pageSize={catalogQuery.data.pageSize}
+                  onPageChange={setPage}
+                  onPageSizeChange={(next) => {
+                    setPageSize(next);
+                    setPage(1);
+                  }}
+                />
+              )}
+            </>
           )}
         </div>
 
-        <aside className="card cart-drawer" aria-label="Service order cart">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.75rem" }}>
-            <h3 style={{ margin: 0 }}>Order Cart ({totalCartUnits})</h3>
-            {cart.length > 0 && (
-              <button
-                type="button"
-                className="btn btn-outline btn-sm"
-                onClick={() => setCart([])}
-              >
-                Clear
-              </button>
-            )}
-          </div>
-
-          {cart.length === 0 ? (
-            <p className="subtitle" style={{ margin: "0.5rem 0 0" }}>
-              Select one or more service packages from the catalog to build an order.
-            </p>
-          ) : (
-            <form onSubmit={handlePlaceOrder} className="form">
-              <div className="cart-items-list">
-                {cart.map(({ pkg, quantity }) => (
-                  <div key={pkg.packageId} className="cart-item-row">
-                    <div style={{ minWidth: 0 }}>
-                      <strong>{pkg.title}</strong>
-                      <div className="field-hint">
-                        {pkg.serviceCategory} · {pkg.price.toLocaleString()} EGP each
-                      </div>
-                    </div>
-                    <div className="cart-qty-controls">
-                      <button
-                        type="button"
-                        className="btn btn-outline btn-sm"
-                        aria-label={`Decrease ${pkg.title} quantity`}
-                        onClick={() =>
-                          quantity > 1
-                            ? updateCartQuantity(pkg.packageId, quantity - 1)
-                            : removeFromCart(pkg.packageId)
-                        }
-                      >
-                        −
-                      </button>
-                      <input
-                        type="number"
-                        min={1}
-                        max={1000}
-                        aria-label={`${pkg.title} quantity`}
-                        value={quantity}
-                        onKeyDown={(e) => blockInvalidNumericKeys(e, false)}
-                        onChange={(e) =>
-                          updateCartQuantity(pkg.packageId, Number(e.target.value))
-                        }
-                        style={{ width: "62px", textAlign: "center", padding: "0.35rem" }}
-                      />
-                      <button
-                        type="button"
-                        className="btn btn-outline btn-sm"
-                        aria-label={`Increase ${pkg.title} quantity`}
-                        onClick={() => updateCartQuantity(pkg.packageId, quantity + 1)}
-                      >
-                        +
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-danger btn-sm"
-                        aria-label={`Remove ${pkg.title}`}
-                        onClick={() => removeFromCart(pkg.packageId)}
-                      >
-                        ×
-                      </button>
-                    </div>
-                    <div style={{ textAlign: "right", fontWeight: 600 }}>
-                      {(pkg.price * quantity).toLocaleString()} EGP
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <label>
-                Link Maintenance Request (Optional)
-                <select
-                  value={selectedMaintenanceReqId}
-                  onChange={(e) => setSelectedMaintenanceReqId(e.target.value)}
-                >
-                  <option value="">Standalone Service Order (No Maintenance Link)</option>
-                  {maintenanceOptions.map((m) => (
-                    <option key={m.reqId} value={m.reqId}>
-                      {m.propertyAddress} ({m.district}) — {m.description.slice(0, 45)} [{m.status}]
-                    </option>
-                  ))}
-                </select>
-                <span className="field-hint">
-                  When the order is marked Completed, the total is automatically logged into your Property Expenses.
-                </span>
-              </label>
-
-              <div className="cart-summary-box">
-                <span>Order Total</span>
-                <strong>{cartTotal.toLocaleString()} EGP</strong>
-              </div>
-
-              <button type="submit" className="btn btn-primary full-width" disabled={submitting}>
-                {submitting ? "Placing Order..." : "Place Service Order"}
-              </button>
-            </form>
-          )}
-        </aside>
+        <MarketplaceCartDrawer
+          cart={cart}
+          maintenanceOptions={maintenanceOptions}
+          selectedMaintenanceReqId={selectedMaintenanceReqId}
+          submitting={submitting}
+          onChangeMaintenanceReqId={setSelectedMaintenanceReqId}
+          onUpdateQuantity={updateCartQuantity}
+          onRemoveFromCart={removeFromCart}
+          onClearCart={() => setCart([])}
+          onSubmitOrder={handlePlaceOrder}
+        />
       </div>
     </div>
   );

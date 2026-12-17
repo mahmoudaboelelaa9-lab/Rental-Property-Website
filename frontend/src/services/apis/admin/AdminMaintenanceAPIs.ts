@@ -7,19 +7,16 @@ export const AdminMaintenanceAPIs = {
     params?: { status?: string; district?: string; search?: string } & PaginationQuery,
     signal?: AbortSignal
   ): Promise<PagedResponse<MaintenanceRequest>> {
-    const { data } = await apiClient.get<PagedResponse<MaintenanceRequest>>(
-      "/admin/maintenance",
-      {
-        params: {
-          status: params?.status || undefined,
-          district: params?.district || undefined,
-          search: params?.search || undefined,
-          pageNumber: params?.page ?? 1,
-          pageSize: params?.pageSize ?? 20,
-        },
-        signal,
-      }
-    );
+    const { data } = await apiClient.get<PagedResponse<MaintenanceRequest>>("/admin/maintenance", {
+      params: {
+        status: params?.status || undefined,
+        district: params?.district || undefined,
+        search: params?.search || undefined,
+        pageNumber: params?.page ?? 1,
+        pageSize: params?.pageSize ?? 20,
+      },
+      signal,
+    });
     return data;
   },
 };

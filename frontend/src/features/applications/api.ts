@@ -1,4 +1,5 @@
-import { apiClient } from "../../api/axiosClient";
+import { DEFAULT_PAGE_SIZE, OPTIONS_FETCH_PAGE_SIZE } from "../../constants/pagination";
+import { apiClient } from "../../services/apis/client";
 import type { PagedResponse } from "../../types/responses/PagedResponse";
 import type {
   CancelApplicationResponse,
@@ -14,11 +15,29 @@ export const applicationsApi = {
     return data;
   },
 
-  async getMine(): Promise<RentalApplicationItem[]> {
-    const { data } = await apiClient.get<PagedResponse<RentalApplicationItem>>("/applications/mine", {
-      params: { pageNumber: 1, pageSize: 100 },
-    });
-    return data.items;
+  async getMinePaged(
+    params?: { pageNumber?: number; pageSize?: number },
+    signal?: AbortSignal
+  ): Promise<PagedResponse<RentalApplicationItem>> {
+    const { data } = await apiClient.get<PagedResponse<RentalApplicationItem>>(
+      "/applications/mine",
+      {
+        signal,
+        params: {
+          pageNumber: params?.pageNumber ?? 1,
+          pageSize: params?.pageSize ?? DEFAULT_PAGE_SIZE,
+        },
+      }
+    );
+    return data;
+  },
+
+  async getMine(signal?: AbortSignal): Promise<RentalApplicationItem[]> {
+    const res = await this.getMinePaged(
+      { pageNumber: 1, pageSize: OPTIONS_FETCH_PAGE_SIZE },
+      signal
+    );
+    return res.items;
   },
 
   async cancel(applicationId: number): Promise<CancelApplicationResponse> {
@@ -28,19 +47,39 @@ export const applicationsApi = {
     return data;
   },
 
-  async getLandlordApplications(params?: {
-    status?: string;
-    propertyId?: number;
-  }): Promise<RentalApplicationItem[]> {
-    const { data } = await apiClient.get<PagedResponse<RentalApplicationItem>>("/landlord/applications", {
-      params: {
-        status: params?.status || undefined,
-        propertyId: params?.propertyId ?? undefined,
-        pageNumber: 1,
-        pageSize: 100,
-      },
-    });
-    return data.items;
+  async getLandlordApplicationsPaged(
+    params?: {
+      status?: string;
+      propertyId?: number;
+      pageNumber?: number;
+      pageSize?: number;
+    },
+    signal?: AbortSignal
+  ): Promise<PagedResponse<RentalApplicationItem>> {
+    const { data } = await apiClient.get<PagedResponse<RentalApplicationItem>>(
+      "/landlord/applications",
+      {
+        signal,
+        params: {
+          status: params?.status || undefined,
+          propertyId: params?.propertyId ?? undefined,
+          pageNumber: params?.pageNumber ?? 1,
+          pageSize: params?.pageSize ?? DEFAULT_PAGE_SIZE,
+        },
+      }
+    );
+    return data;
+  },
+
+  async getLandlordApplications(
+    params?: { status?: string; propertyId?: number },
+    signal?: AbortSignal
+  ): Promise<RentalApplicationItem[]> {
+    const res = await this.getLandlordApplicationsPaged(
+      { ...params, pageNumber: 1, pageSize: OPTIONS_FETCH_PAGE_SIZE },
+      signal
+    );
+    return res.items;
   },
 
   async decide(

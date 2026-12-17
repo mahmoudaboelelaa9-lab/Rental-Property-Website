@@ -2,19 +2,24 @@
   /* Modular Architecture Design Tokens (Light Theme) */
   --surface-page: var(--bg-page, #f4f6f9);
   --surface-card: var(--bg-card, #ffffff);
+  --surface-color: var(--bg-card, #ffffff);
+  --surface-muted-color: var(--bg-subtle, #f8fafc);
   --surface-subtle: var(--bg-subtle, #f8fafc);
   --surface-hover: var(--bg-hover, #f1f5f9);
   --surface-input: var(--bg-input, #ffffff);
 
   --text-primary: var(--text-heading, #0f172a);
+  --text-color: var(--text-body, #1e293b);
   --text-body-color: var(--text-body, #1e293b);
   --text-secondary-color: var(--text-secondary, #475569);
   --text-muted-color: var(--text-muted, #64748b);
+  --text-on-accent: #ffffff;
 
   --border-color: var(--border-default, #e2e8f0);
   --border-strong: var(--border-input, #cbd5e1);
 
   --accent-primary: var(--primary, #2563eb);
+  --primary-color: var(--primary, #2563eb);
   --accent-primary-hover: var(--primary-hover, #1d4ed8);
   --accent-soft-surface: var(--accent-soft-bg, #eff6ff);
   --accent-soft-ink: var(--accent-soft-text, #1d4ed8);
@@ -26,6 +31,48 @@
   --accent-warning-bg: var(--badge-amber-bg, #fef3c7);
   --accent-danger: var(--badge-red-text, #b91c1c);
   --accent-danger-bg: var(--badge-red-bg, #fee2e2);
+
+  /* Solid Action & Rating Tokens */
+  --danger-solid: #dc2626;
+  --danger-solid-hover: #b91c1c;
+  --success-solid: #16a34a;
+  --success-solid-hover: #15803d;
+  --warning-solid: #d97706;
+  --warning-solid-hover: #b45309;
+  --star-color: #d97706;
+  --star-icon-color: #f59e0b;
+  --star-bg: #fef3c7;
+  --star-border: #f59e0b;
+
+  /* Skeleton Shimmer Tokens */
+  --skeleton-base: #e2e8f0;
+  --skeleton-highlight: #f8fafc;
+
+  /* Accessible Chart Series Tokens */
+  --chart-1: #2563eb;
+  --chart-2: #10b981;
+  --chart-3: #f59e0b;
+  --chart-4: #ef4444;
+  --chart-5: #8b5cf6;
+  --chart-6: #06b6d4;
+  --chart-7: #ec4899;
+  --chart-8: #94a3b8;
+
+  /* Spacing & Typography Scale */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+
+  --font-xs: 0.75rem;
+  --font-sm: 0.875rem;
+  --font-md: 1rem;
+  --font-lg: 1.125rem;
+  --font-xl: 1.25rem;
+  --font-2xl: 1.5rem;
 
   --radius-sm: 6px;
   --radius-md: 10px;
@@ -41,19 +88,24 @@
 [data-theme="dark"] {
   --surface-page: var(--bg-page, #0b1120);
   --surface-card: var(--bg-card, #111827);
+  --surface-color: var(--bg-card, #111827);
+  --surface-muted-color: var(--bg-subtle, #1e293b);
   --surface-subtle: var(--bg-subtle, #1e293b);
   --surface-hover: var(--bg-hover, #263348);
   --surface-input: var(--bg-input, #0f172a);
 
   --text-primary: var(--text-heading, #f8fafc);
+  --text-color: var(--text-body, #f1f5f9);
   --text-body-color: var(--text-body, #f1f5f9);
   --text-secondary-color: var(--text-secondary, #e2e8f0);
   --text-muted-color: var(--text-muted, #cbd5e1);
+  --text-on-accent: #ffffff;
 
   --border-color: var(--border-default, #334155);
   --border-strong: var(--border-input, #475569);
 
   --accent-primary: var(--primary, #3b82f6);
+  --primary-color: var(--primary, #3b82f6);
   --accent-primary-hover: var(--primary-hover, #2563eb);
   --accent-soft-surface: var(--accent-soft-bg, rgba(59, 130, 246, 0.2));
   --accent-soft-ink: var(--accent-soft-text, #bfdbfe);
@@ -66,7 +118,55 @@
   --accent-danger: var(--badge-red-text, #fecaca);
   --accent-danger-bg: var(--badge-red-bg, rgba(239, 68, 68, 0.22));
 
+  --danger-solid: #ef4444;
+  --danger-solid-hover: #dc2626;
+  --success-solid: #22c55e;
+  --success-solid-hover: #16a34a;
+  --warning-solid: #f59e0b;
+  --warning-solid-hover: #d97706;
+  --star-color: #fbbf24;
+  --star-icon-color: #fbbf24;
+  --star-bg: rgba(245, 158, 11, 0.18);
+  --star-border: rgba(251, 191, 36, 0.45);
+
+  --skeleton-base: #1e293b;
+  --skeleton-highlight: #334155;
+
+  --chart-1: #60a5fa;
+  --chart-2: #34d399;
+  --chart-3: #fbbf24;
+  --chart-4: #f87171;
+  --chart-5: #a78bfa;
+  --chart-6: #22d3ee;
+  --chart-7: #f472b6;
+  --chart-8: #cbd5e1;
+
   --shadow-sm: var(--shadow-card, 0 2px 8px rgba(0, 0, 0, 0.35));
   --shadow-md: 0 6px 18px rgba(0, 0, 0, 0.45);
   --shadow-lg: var(--shadow-dropdown, 0 12px 28px rgba(0, 0, 0, 0.55));
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.field-error {
+  display: block;
+  color: var(--accent-danger);
+  font-size: 0.8rem;
+  font-weight: 500;
+  margin-top: 0.25rem;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus-ring, #93c5fd);
+  outline-offset: 2px;
 }

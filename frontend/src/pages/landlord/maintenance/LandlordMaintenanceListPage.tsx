@@ -1,34 +1,40 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { SubBanner } from "../../../components/banner/SubBanner";
 import { StatCard } from "../../../components/card/StatCard";
+import { EmptyState } from "../../../components/common/EmptyState";
+import { ErrorState } from "../../../components/common/ErrorState";
 import { PageSeo } from "../../../components/common/PageSeo";
 import { Pagination } from "../../../components/common/Pagination";
 import { Layout } from "../../../components/layout/Layout";
 import { LongSection } from "../../../components/section/LongSection";
 import { QuickInfoSection } from "../../../components/section/QuickInfoSection";
+import { StatCardSkeleton, TableSkeleton } from "../../../components/skeleton";
 import { StatusBadge } from "../../../components/StatusBadge";
+import { DEFAULT_ADMIN_PAGE_SIZE } from "../../../constants/pagination";
 import { propertiesApi } from "../../../features/properties/api";
-import type { PropertyItem } from "../../../features/properties/types";
 import { useAuthQuery } from "../../../hooks/useAuthQuery";
+import { queryKeys } from "../../../lib/queryKeys";
 import { LandlordMaintenanceAPIs } from "../../../services/apis/landlord/LandlordMaintenanceAPIs";
 import { formatCurrency, formatDate, truncateText } from "../../../utils/Formatter";
 import styles from "./LandlordMaintenanceListPage.module.css";
 
 export const LandlordMaintenanceListPage: React.FC = () => {
-  const [properties, setProperties] = useState<PropertyItem[]>([]);
   const [statusFilter, setStatusFilter] = useState("");
   const [propertyFilter, setPropertyFilter] = useState("");
   const [searchInput, setSearchInput] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
+  const [pageSize, setPageSize] = useState(DEFAULT_ADMIN_PAGE_SIZE);
 
-  useEffect(() => {
-    propertiesApi.getLandlordProperties().then(setProperties).catch(() => {});
-  }, []);
+  const propertiesQuery = useQuery({
+    queryKey: queryKeys.properties.landlordList({ options: true }),
+    queryFn: ({ signal }) => propertiesApi.getLandlordProperties(signal),
+  });
+  const properties = propertiesQuery.data ?? [];
 
-  const { data, loading, error, refetch } = useAuthQuery(
+  const { data, isPending, isFetching, isError, parsedError, refetch } = useAuthQuery(
     (signal) =>
       LandlordMaintenanceAPIs.getRequests(
         {
@@ -40,7 +46,7 @@ export const LandlordMaintenanceListPage: React.FC = () => {
         },
         signal
       ),
-    [statusFilter, propertyFilter, appliedSearch, page, pageSize]
+    queryKeys.maintenance.landlord({ statusFilter, propertyFilter, appliedSearch, page, pageSize })
   );
 
   const items = data?.items ?? [];
@@ -48,6 +54,14 @@ export const LandlordMaintenanceListPage: React.FC = () => {
   const openCount = items.filter((i) => i.status === "Open").length;
   const inProgressCount = items.filter((i) => i.status === "In Progress").length;
   const pageExpenseSum = items.reduce((sum, i) => sum + i.recordedExpense, 0);
+
+  const resetFilters = () => {
+    setStatusFilter("");
+    setPropertyFilter("");
+    setSearchInput("");
+    setAppliedSearch("");
+    setPage(1);
+  };
 
   return (
     <Layout
@@ -68,19 +82,21 @@ export const LandlordMaintenanceListPage: React.FC = () => {
         description="Review and resolve maintenance requests across your rental properties."
       />
 
-      {error && <div className="alert alert-error">{error}</div>}
-
-      <div className="statsRow">
-        <StatCard label="Total Requests" value={totalCount} variant="primary" />
-        <StatCard label="Open Requests" value={openCount} variant="warning" />
-        <StatCard label="In Progress" value={inProgressCount} variant="primary" />
-        <StatCard
-          label="Recorded Expenses (Page)"
-          value={formatCurrency(pageExpenseSum)}
-          variant="danger"
-          footerLink={{ to: "/landlord/expenses", label: "Expenses Ledger" }}
-        />
-      </div>
+      {isPending ? (
+        <StatCardSkeleton count={4} label="Loading maintenance summary..." />
+      ) : (
+        <div className="statsRow">
+          <StatCard label="Total Requests" value={totalCount} variant="primary" />
+          <StatCard label="Open Requests" value={openCount} variant="warning" />
+          <StatCard label="In Progress" value={inProgressCount} variant="primary" />
+          <StatCard
+            label="Recorded Expenses (Page)"
+            value={formatCurrency(pageExpenseSum)}
+            variant="danger"
+            footerLink={{ to: "/landlord/expenses", label: "Expenses Ledger" }}
+          />
+        </div>
+      )}
 
       <div className="contentGrid">
         <LongSection
@@ -88,7 +104,7 @@ export const LandlordMaintenanceListPage: React.FC = () => {
           subtitle="Open a request to start work or resolve internally/externally via sp_Maintenance_RecordCost"
           headerAction={
             <button type="button" className="btn btn-outline btn-sm" onClick={() => void refetch()}>
-              Refresh
+              {isFetching && !isPending ? "Refreshing..." : "Refresh"}
             </button>
           }
         >
@@ -102,6 +118,7 @@ export const LandlordMaintenanceListPage: React.FC = () => {
           >
             <input
               type="text"
+              aria-label="Search maintenance queue"
               className={styles.searchInput}
               placeholder="Search tenant, property, issue, or method..."
               value={searchInput}
@@ -142,26 +159,25 @@ export const LandlordMaintenanceListPage: React.FC = () => {
               Apply
             </button>
             {(statusFilter || propertyFilter || appliedSearch) && (
-              <button
-                type="button"
-                className="btn btn-outline"
-                onClick={() => {
-                  setStatusFilter("");
-                  setPropertyFilter("");
-                  setSearchInput("");
-                  setAppliedSearch("");
-                  setPage(1);
-                }}
-              >
+              <button type="button" className="btn btn-outline" onClick={resetFilters}>
                 Reset
               </button>
             )}
           </form>
 
-          {loading ? (
-            <p className={styles.emptyText}>Loading maintenance requests...</p>
+          {isPending ? (
+            <TableSkeleton rows={6} columns={7} label="Loading maintenance requests..." />
+          ) : isError ? (
+            <ErrorState error={parsedError} onRetry={() => void refetch()} />
           ) : items.length === 0 ? (
-            <p className={styles.emptyText}>No maintenance requests match your filters.</p>
+            <EmptyState
+              title="No Maintenance Requests Found"
+              description="No maintenance requests match your filters."
+              actionLabel={
+                statusFilter || propertyFilter || appliedSearch ? "Reset Filters" : undefined
+              }
+              onAction={statusFilter || propertyFilter || appliedSearch ? resetFilters : undefined}
+            />
           ) : (
             <>
               <div className={styles.tableWrap}>
@@ -197,8 +213,8 @@ export const LandlordMaintenanceListPage: React.FC = () => {
                           {req.actualCost != null
                             ? formatCurrency(req.actualCost)
                             : req.estimatedCost != null
-                            ? `Est. ${formatCurrency(req.estimatedCost)}`
-                            : "—"}
+                              ? `Est. ${formatCurrency(req.estimatedCost)}`
+                              : "—"}
                         </td>
                         <td>
                           {req.recordedExpense > 0 ? (
@@ -249,10 +265,18 @@ export const LandlordMaintenanceListPage: React.FC = () => {
           ]}
           footer={
             <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-              <Link to="/landlord/marketplace" className="btn btn-outline full-width" style={{ textAlign: "center" }}>
+              <Link
+                to="/landlord/marketplace"
+                className="btn btn-outline full-width"
+                style={{ textAlign: "center" }}
+              >
                 Order from Marketplace
               </Link>
-              <Link to="/landlord/finance" className="btn btn-outline full-width" style={{ textAlign: "center" }}>
+              <Link
+                to="/landlord/finance"
+                className="btn btn-outline full-width"
+                style={{ textAlign: "center" }}
+              >
                 Financial Summary
               </Link>
             </div>

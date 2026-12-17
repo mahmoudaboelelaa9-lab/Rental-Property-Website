@@ -1,30 +1,58 @@
+import { lazy } from "react";
 import { Navigate, type RouteObject } from "react-router-dom";
 import { ProtectedRoute } from "../auth/ProtectedRoute";
-import { BannedAccountPage } from "../features/auth/pages/BannedAccountPage";
-import { LoginPage } from "../features/auth/pages/LoginPage";
-import { RegisterPage } from "../features/auth/pages/RegisterPage";
-import { PropertyDetailsPage } from "../features/properties/pages/PropertyDetailsPage";
-import { BrowsePropertiesPage } from "../pages/landing/BrowsePropertiesPage";
-import { ChangePasswordPage } from "../features/users/pages/ChangePasswordPage";
-import { ProfilePage } from "../features/users/pages/ProfilePage";
 import { PublicLayout } from "../layouts/PublicLayout";
+import { withLazyRoute } from "./LazyRoute";
+
+const BannedAccountPage = lazy(() =>
+  import("../features/auth/pages/BannedAccountPage").then((m) => ({
+    default: m.BannedAccountPage,
+  }))
+);
+const LoginPage = lazy(() =>
+  import("../features/auth/pages/LoginPage").then((m) => ({ default: m.LoginPage }))
+);
+const RegisterPage = lazy(() =>
+  import("../features/auth/pages/RegisterPage").then((m) => ({ default: m.RegisterPage }))
+);
+const PropertyDetailsPage = lazy(() =>
+  import("../features/properties/pages/PropertyDetailsPage").then((m) => ({
+    default: m.PropertyDetailsPage,
+  }))
+);
+const BrowsePropertiesPage = lazy(() =>
+  import("../pages/landing/BrowsePropertiesPage").then((m) => ({
+    default: m.BrowsePropertiesPage,
+  }))
+);
+const ChangePasswordPage = lazy(() =>
+  import("../features/users/pages/ChangePasswordPage").then((m) => ({
+    default: m.ChangePasswordPage,
+  }))
+);
+const ProfilePage = lazy(() =>
+  import("../features/users/pages/ProfilePage").then((m) => ({ default: m.ProfilePage }))
+);
 
 export const publicRoutes: RouteObject[] = [
   {
     element: <PublicLayout />,
     children: [
       { path: "/", element: <Navigate to="/properties" replace /> },
-      { path: "/login", element: <LoginPage /> },
-      { path: "/register", element: <RegisterPage /> },
-      { path: "/banned", element: <BannedAccountPage /> },
-      { path: "/properties", element: <BrowsePropertiesPage /> },
-      { path: "/properties/:id", element: <PropertyDetailsPage /> },
-      { path: "/users/:id", element: <ProfilePage /> },
+      { path: "/login", element: withLazyRoute(<LoginPage />, "form") },
+      { path: "/register", element: withLazyRoute(<RegisterPage />, "form") },
+      { path: "/banned", element: withLazyRoute(<BannedAccountPage />, "form") },
+      { path: "/properties", element: withLazyRoute(<BrowsePropertiesPage />, "cards") },
+      { path: "/properties/:id", element: withLazyRoute(<PropertyDetailsPage />, "detail") },
+      { path: "/users/:id", element: withLazyRoute(<ProfilePage />, "detail") },
       {
         element: <ProtectedRoute />,
         children: [
-          { path: "/profile", element: <ProfilePage /> },
-          { path: "/profile/change-password", element: <ChangePasswordPage /> },
+          { path: "/profile", element: withLazyRoute(<ProfilePage />, "form") },
+          {
+            path: "/profile/change-password",
+            element: withLazyRoute(<ChangePasswordPage />, "form"),
+          },
         ],
       },
     ],

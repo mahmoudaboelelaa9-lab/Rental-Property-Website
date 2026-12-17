@@ -1,62 +1,61 @@
-import React, { useEffect, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { NavLink } from "react-router-dom";
-import { extractErrorMessage } from "../../../api/axiosClient";
+import { EmptyState } from "../../../components/common/EmptyState";
+import { ErrorState } from "../../../components/common/ErrorState";
+import { PageSeo } from "../../../components/common/PageSeo";
+import { Pagination } from "../../../components/common/Pagination";
+import { TableSkeleton } from "../../../components/skeleton";
 import { StatusBadge } from "../../../components/StatusBadge";
+import { DEFAULT_ADMIN_PAGE_SIZE } from "../../../constants/pagination";
+import { ROUTES } from "../../../constants/routes";
+import { useAuthQuery } from "../../../hooks/useAuthQuery";
+import { useToast } from "../../../hooks/useToast";
+import { queryClient } from "../../../lib/queryClient";
+import { queryKeys } from "../../../lib/queryKeys";
+import { formatDateTime } from "../../../utils/Formatter";
 import { governanceApi } from "../api";
 import { IssuePenaltyModal } from "../components/IssuePenaltyModal";
-import type { PenaltyItem } from "../types";
 
 export const AdminPenaltiesPage: React.FC = () => {
-  const [penalties, setPenalties] = useState<PenaltyItem[]>([]);
-  const [totalCount, setTotalCount] = useState(0);
-  const [page, setPage] = useState(1);
-  const pageSize = 20;
+  const toast = useToast();
 
   const [recipientRole, setRecipientRole] = useState("");
   const [typeFilter, setTypeFilter] = useState("");
   const [sourceFilter, setSourceFilter] = useState("");
-  const [search, setSearch] = useState("");
-
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
+  const [searchInput, setSearchInput] = useState("");
+  const [appliedSearch, setAppliedSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_ADMIN_PAGE_SIZE);
   const [issueOpen, setIssueOpen] = useState(false);
 
-  const fetchPenalties = async (targetPage = page) => {
-    setLoading(true);
-    setError("");
-    try {
-      const data = await governanceApi.getAdminPenalties({
-        recipientRole: recipientRole || undefined,
-        type: typeFilter || undefined,
-        source: sourceFilter || undefined,
-        search: search.trim() || undefined,
-        page: targetPage,
-        pageSize,
-      });
-      setPenalties(data.items);
-      setTotalCount(data.totalCount);
-      setPage(data.page);
-    } catch (err) {
-      setError(extractErrorMessage(err, "Failed to load penalties ledger."));
-    } finally {
-      setLoading(false);
-    }
-  };
+  const filterParams = useMemo(
+    () => ({
+      recipientRole: recipientRole || undefined,
+      type: typeFilter || undefined,
+      source: sourceFilter || undefined,
+      search: appliedSearch || undefined,
+      page,
+      pageSize,
+    }),
+    [recipientRole, typeFilter, sourceFilter, appliedSearch, page, pageSize]
+  );
 
-  useEffect(() => {
-    fetchPenalties(1);
-  }, [recipientRole, typeFilter, sourceFilter]);
+  const { data, isPending, isFetching, isError, error, refetch } = useAuthQuery(
+    (signal) => governanceApi.getAdminPenalties(filterParams, signal),
+    queryKeys.governance.adminPenalties(filterParams)
+  );
 
-  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+  const penalties = data?.items ?? [];
 
   return (
     <div className="page-container">
+      <PageSeo title="Penalties Management" />
       <div className="page-header">
         <div>
           <h2>Penalties Management</h2>
           <p className="subtitle">
             Issue Direct or Complaint-linked penalties (Tenant Invoices vs. Landlord Expenses)
+            {isFetching && !isPending ? " · Refreshing..." : ""}
           </p>
         </div>
         <button type="button" className="btn btn-primary" onClick={() => setIssueOpen(true)}>
@@ -66,21 +65,18 @@ export const AdminPenaltiesPage: React.FC = () => {
 
       <div className="subnav-links">
         <NavLink
-          to="/admin/penalties"
+          to={ROUTES.ADMIN.PENALTIES}
           className={({ isActive }) => `subnav-link${isActive ? " active" : ""}`}
         >
           Penalties Ledger
         </NavLink>
         <NavLink
-          to="/admin/bans"
+          to={ROUTES.ADMIN.BANS}
           className={({ isActive }) => `subnav-link${isActive ? " active" : ""}`}
         >
           User Bans Management
         </NavLink>
       </div>
-
-      {error && <div className="alert alert-error">{error}</div>}
-      {success && <div className="alert alert-success">{success}</div>}
 
       <div className="card">
         <form
@@ -88,26 +84,50 @@ export const AdminPenaltiesPage: React.FC = () => {
           style={{ flexWrap: "wrap" }}
           onSubmit={(e) => {
             e.preventDefault();
-            fetchPenalties(1);
+            setAppliedSearch(searchInput.trim());
+            setPage(1);
           }}
         >
           <input
+            type="search"
+            aria-label="Search penalties"
             placeholder="Search by recipient name, username, admin, or reason..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
           />
-          <select value={recipientRole} onChange={(e) => setRecipientRole(e.target.value)}>
+          <select
+            aria-label="Filter by recipient role"
+            value={recipientRole}
+            onChange={(e) => {
+              setRecipientRole(e.target.value);
+              setPage(1);
+            }}
+          >
             <option value="">All Recipients</option>
             <option value="Tenant">Tenant</option>
             <option value="Landlord">Landlord</option>
           </select>
-          <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
+          <select
+            aria-label="Filter by penalty type"
+            value={typeFilter}
+            onChange={(e) => {
+              setTypeFilter(e.target.value);
+              setPage(1);
+            }}
+          >
             <option value="">All Types</option>
             <option value="Addition">Addition</option>
             <option value="Deduction">Deduction</option>
             <option value="Ban">Ban</option>
           </select>
-          <select value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)}>
+          <select
+            aria-label="Filter by penalty source"
+            value={sourceFilter}
+            onChange={(e) => {
+              setSourceFilter(e.target.value);
+              setPage(1);
+            }}
+          >
             <option value="">All Sources</option>
             <option value="Direct">Direct (No Complaint)</option>
             <option value="Complaint">Complaint-Linked</option>
@@ -115,21 +135,28 @@ export const AdminPenaltiesPage: React.FC = () => {
           <button type="submit" className="btn btn-primary">
             Filter
           </button>
-          <button type="button" className="btn btn-outline" onClick={() => fetchPenalties(page)}>
+          <button type="button" className="btn btn-outline" onClick={refetch}>
             Refresh
           </button>
         </form>
 
-        {loading ? (
-          <p>Loading penalties...</p>
+        {isPending && !data ? (
+          <TableSkeleton rows={6} columns={6} label="Loading penalties..." />
+        ) : isError && !data ? (
+          <ErrorState
+            error={error}
+            fallbackMessage="Failed to load penalties ledger."
+            onRetry={refetch}
+          />
         ) : penalties.length === 0 ? (
-          <p className="subtitle" style={{ margin: 0 }}>
-            No penalties match your filter criteria.
-          </p>
+          <EmptyState
+            title="No penalties found"
+            description="No penalties match your filter criteria."
+          />
         ) : (
           <>
             <div className="table-wrap">
-              <table>
+              <table data-testid="admin-penalties-table">
                 <thead>
                   <tr>
                     <th>Recipient</th>
@@ -164,8 +191,8 @@ export const AdminPenaltiesPage: React.FC = () => {
                               {p.isPermanentBan
                                 ? "Permanent Ban"
                                 : p.banEndAt
-                                ? `Until ${new Date(p.banEndAt).toLocaleString()}`
-                                : "Temporary Ban"}
+                                  ? `Until ${formatDateTime(p.banEndAt)}`
+                                  : "Temporary Ban"}
                             </strong>
                             {p.banStatus && (
                               <div style={{ marginTop: "0.2rem" }}>
@@ -201,7 +228,7 @@ export const AdminPenaltiesPage: React.FC = () => {
                       </td>
                       <td>
                         <strong>{p.adminName}</strong>
-                        <div className="field-hint">{new Date(p.issuedAt).toLocaleString()}</div>
+                        <div className="field-hint">{formatDateTime(p.issuedAt)}</div>
                       </td>
                     </tr>
                   ))}
@@ -209,32 +236,19 @@ export const AdminPenaltiesPage: React.FC = () => {
               </table>
             </div>
 
-            <div
-              className="action-row"
-              style={{ justifyContent: "space-between", marginTop: "1rem" }}
-            >
-              <span className="field-hint">
-                Showing page {page} of {totalPages} ({totalCount} total penalties)
-              </span>
-              <div className="action-row">
-                <button
-                  type="button"
-                  className="btn btn-outline btn-sm"
-                  disabled={page <= 1}
-                  onClick={() => fetchPenalties(page - 1)}
-                >
-                  Previous
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-outline btn-sm"
-                  disabled={page >= totalPages}
-                  onClick={() => fetchPenalties(page + 1)}
-                >
-                  Next
-                </button>
-              </div>
-            </div>
+            {data && (
+              <Pagination
+                page={data.page}
+                totalPages={data.totalPages}
+                totalCount={data.totalCount}
+                pageSize={data.pageSize}
+                onPageChange={setPage}
+                onPageSizeChange={(next) => {
+                  setPageSize(next);
+                  setPage(1);
+                }}
+              />
+            )}
           </>
         )}
       </div>
@@ -243,8 +257,8 @@ export const AdminPenaltiesPage: React.FC = () => {
         open={issueOpen}
         onClose={() => setIssueOpen(false)}
         onCreated={() => {
-          setSuccess("Penalty recorded successfully.");
-          fetchPenalties(1);
+          toast.success("Penalty recorded successfully.");
+          void queryClient.invalidateQueries({ queryKey: queryKeys.governance.all });
         }}
       />
     </div>

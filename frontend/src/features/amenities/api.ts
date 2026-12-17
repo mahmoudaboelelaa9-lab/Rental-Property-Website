@@ -1,9 +1,9 @@
-import { apiClient } from "../../api/axiosClient";
+import { apiClient } from "../../services/apis/client";
 import type { Amenity, AmenityPayload } from "./types";
 
 export const amenitiesApi = {
-  async getAll(): Promise<Amenity[]> {
-    const { data } = await apiClient.get<Amenity[]>("/amenities");
+  async getAll(signal?: AbortSignal): Promise<Amenity[]> {
+    const { data } = await apiClient.get<Amenity[]>("/amenities", { signal });
     return data;
   },
 

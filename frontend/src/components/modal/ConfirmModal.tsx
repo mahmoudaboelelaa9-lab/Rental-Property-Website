@@ -1,4 +1,5 @@
-import React, { useEffect } from "react";
+import React from "react";
+import { BaseModal } from "./BaseModal";
 import styles from "./ConfirmModal.module.css";
 
 export type ConfirmModalVariant = "primary" | "danger" | "warning" | "success";
@@ -26,60 +27,43 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   onConfirm,
   onCancel,
 }) => {
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !busy) {
-        onCancel();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, busy, onCancel]);
-
-  if (!open) return null;
-
   const confirmVariantClass =
     variant === "danger"
       ? styles.btnDanger
       : variant === "success"
-      ? styles.btnSuccess
-      : variant === "warning"
-      ? styles.btnWarning
-      : styles.btnPrimary;
+        ? styles.btnSuccess
+        : variant === "warning"
+          ? styles.btnWarning
+          : styles.btnPrimary;
 
   return (
-    <div
-      className={styles.backdrop}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="confirm-modal-title"
-      onClick={() => !busy && onCancel()}
+    <BaseModal
+      open={open}
+      title={title}
+      titleId="confirm-modal-title"
+      size="sm"
+      busy={busy}
+      onClose={onCancel}
     >
-      <div className={styles.dialog} onClick={(e) => e.stopPropagation()}>
-        <h3 id="confirm-modal-title" className={styles.title}>
-          {title}
-        </h3>
-        <p className={styles.message}>{message}</p>
-        <div className={styles.actions}>
-          <button
-            type="button"
-            className={`${styles.btn} ${styles.btnCancel}`}
-            disabled={busy}
-            onClick={onCancel}
-          >
-            {cancelLabel}
-          </button>
-          <button
-            type="button"
-            className={`${styles.btn} ${confirmVariantClass}`}
-            disabled={busy}
-            onClick={onConfirm}
-          >
-            {busy ? "Processing..." : confirmLabel}
-          </button>
-        </div>
+      <p className={styles.message}>{message}</p>
+      <div className={styles.actions}>
+        <button
+          type="button"
+          className={`${styles.btn} ${styles.btnCancel}`}
+          disabled={busy}
+          onClick={onCancel}
+        >
+          {cancelLabel}
+        </button>
+        <button
+          type="button"
+          className={`${styles.btn} ${confirmVariantClass}`}
+          disabled={busy}
+          onClick={onConfirm}
+        >
+          {busy ? "Processing..." : confirmLabel}
+        </button>
       </div>
-    </div>
+    </BaseModal>
   );
 };

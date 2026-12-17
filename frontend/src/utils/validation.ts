@@ -1,9 +1,12 @@
 import type React from "react";
+import {
+  MAX_BATHROOMS,
+  MAX_NUMERIC_VALUE,
+  MAX_OCCUPANTS,
+  MAX_ROOMS,
+} from "../constants/validation";
 
-export const MAX_NUMERIC_VALUE = 1_000_000;
-export const MAX_ROOMS = 20;
-export const MAX_BATHROOMS = 20;
-export const MAX_OCCUPANTS = 20;
+export { MAX_BATHROOMS, MAX_NUMERIC_VALUE, MAX_OCCUPANTS, MAX_ROOMS };
 
 export function blockInvalidNumericKeys(
   e: React.KeyboardEvent<HTMLInputElement>,

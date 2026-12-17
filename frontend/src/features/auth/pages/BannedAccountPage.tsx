@@ -31,8 +31,8 @@ export const BannedAccountPage: React.FC = () => {
             {banNotice?.code === "USER_BANNED_PERMANENT"
               ? "Permanent Ban"
               : banNotice?.code === "USER_BANNED_TEMPORARY"
-              ? "Temporary Ban"
-              : banNotice?.status || "Account Restricted"}
+                ? "Temporary Ban"
+                : banNotice?.status || "Account Restricted"}
           </span>
         </div>
 
@@ -40,8 +40,8 @@ export const BannedAccountPage: React.FC = () => {
           {banNotice?.code === "USER_BANNED_PERMANENT"
             ? "Account Permanently Banned"
             : banNotice?.code === "USER_BANNED_TEMPORARY"
-            ? "Account Temporarily Banned"
-            : "Account Access Restricted"}
+              ? "Account Temporarily Banned"
+              : "Account Access Restricted"}
         </h2>
 
         <p className="subtitle">
@@ -71,11 +71,7 @@ export const BannedAccountPage: React.FC = () => {
         )}
 
         <div className="action-row" style={{ marginTop: "1rem" }}>
-          <button
-            type="button"
-            className="btn btn-primary full-width"
-            onClick={handleSignOut}
-          >
+          <button type="button" className="btn btn-primary full-width" onClick={handleSignOut}>
             Sign Out & Return to Login
           </button>
         </div>

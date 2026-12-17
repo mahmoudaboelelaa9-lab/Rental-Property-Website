@@ -1,122 +1,156 @@
 import React, { useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useForm } from "react-hook-form";
 import { Link, useNavigate } from "react-router-dom";
-import {
-  extractBanError,
-  extractErrorMessage,
-  type BanErrorPayload,
-} from "../../../api/axiosClient";
 import { useAuth } from "../../../auth/AuthContext";
 import { useBanBanner } from "../../../auth/BanBannerContext";
+import { PageSeo } from "../../../components/common/PageSeo";
 import { PasswordInput } from "../../../components/PasswordInput";
-
-function formatBanEndDate(value?: string | null): string {
-  if (!value) return "an unspecified date";
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return value;
-  return parsed.toLocaleString();
-}
+import { InlineSpinner } from "../../../components/skeleton";
+import { ROUTES } from "../../../constants/routes";
+import { useToast } from "../../../hooks/useToast";
+import { loginSchema, type LoginFormValues } from "../../../schemas/authSchemas";
+import { extractBanError, extractErrorMessage } from "../../../services/apis/client";
 
 export const LoginPage: React.FC = () => {
   const { login } = useAuth();
   const { setBanNotice, clearBanNotice } = useBanBanner();
   const navigate = useNavigate();
+  const toast = useToast();
 
-  const [identifier, setIdentifier] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
-  const [banError, setBanError] = useState<BanErrorPayload | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [banError, setBanError] = useState<{
+    message: string;
+    isPermanent: boolean;
+    banEndAt?: string | null;
+  } | null>(null);
+  const [serverError, setServerError] = useState("");
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError("");
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm<LoginFormValues>({
+    resolver: zodResolver(loginSchema),
+    defaultValues: {
+      identifier: "",
+      password: "",
+    },
+  });
+
+  const onSubmit = async (values: LoginFormValues) => {
+    setServerError("");
     setBanError(null);
     clearBanNotice();
-    setLoading(true);
+
     try {
-      const data = await login({ identifier: identifier.trim(), password });
-      if (data.role === "Admin") {
-        navigate("/admin/properties");
-      } else if (data.role === "Landlord") {
-        navigate("/landlord/properties");
-      } else {
-        navigate("/properties");
-      }
+      const auth = await login({
+        identifier: values.identifier.trim(),
+        password: values.password,
+      });
+      toast.success(`Welcome back, ${auth.fullName}!`);
+      if (auth.role === "Admin") navigate(ROUTES.ADMIN.PROPERTIES, { replace: true });
+      else if (auth.role === "Landlord") navigate(ROUTES.LANDLORD.PROPERTIES, { replace: true });
+      else navigate(ROUTES.PROPERTIES, { replace: true });
     } catch (err) {
       const ban = extractBanError(err);
       if (ban) {
+        setBanError({
+          message: ban.message,
+          isPermanent: Boolean(ban.isPermanent),
+          banEndAt: ban.banEndAt,
+        });
         setBanNotice(ban);
-        setBanError(ban);
       } else {
-        setError(extractErrorMessage(err, "Login failed. Please verify your credentials."));
+        setServerError(
+          extractErrorMessage(err, "Login failed. Check your credentials and try again.")
+        );
       }
-    } finally {
-      setLoading(false);
     }
   };
 
   return (
-    <div className="auth-container">
-      <div className="card auth-card">
-        <h2>Welcome Back</h2>
-        <p className="subtitle">Sign in to your Sakan account</p>
+    <div className="auth-page">
+      <PageSeo title="Sign In" description="Sign in to your Sakan rental management account." />
+      <div className="auth-card card">
+        <div className="auth-header">
+          <h1>Welcome Back</h1>
+          <p className="muted">Sign in with your username or email address</p>
+        </div>
 
         {banError && (
           <div className="alert alert-error" role="alert">
             <strong>
-              {banError.code === "USER_BANNED_PERMANENT"
-                ? "Account Permanently Banned"
-                : banError.code === "USER_BANNED_TEMPORARY"
-                ? "Account Temporarily Banned"
-                : "Account Inactive"}
+              {banError.isPermanent ? "Account Permanently Banned" : "Account Banned"}
             </strong>
-            <div style={{ marginTop: "0.35rem" }}>
-              {banError.code === "USER_BANNED_TEMPORARY" && banError.banEndAt
-                ? `Your account is temporarily banned until ${formatBanEndDate(banError.banEndAt)}.`
-                : banError.message}
-            </div>
-            {banError.reason && (
-              <div style={{ marginTop: "0.25rem", fontSize: "0.9rem" }}>
-                Reason: {banError.reason}
-              </div>
+            <p style={{ marginTop: "0.35rem" }}>{banError.message}</p>
+            {!banError.isPermanent && banError.banEndAt && (
+              <p className="muted" style={{ marginTop: "0.25rem", fontSize: "0.85rem" }}>
+                Ban expires on: {new Date(banError.banEndAt).toLocaleString()}
+              </p>
             )}
           </div>
         )}
 
-        {error && <div className="alert alert-error">{error}</div>}
+        {serverError && (
+          <div className="alert alert-error" role="alert">
+            {serverError}
+          </div>
+        )}
 
-        <form onSubmit={handleSubmit} className="form">
-          <label>
-            Email or Username
+        <form onSubmit={handleSubmit(onSubmit)} data-testid="login-form" noValidate>
+          <div className="form-group">
+            <label htmlFor="login-identifier">Username or Email</label>
             <input
+              id="login-identifier"
               type="text"
-              required
               autoComplete="username"
-              value={identifier}
-              onChange={(e) => setIdentifier(e.target.value)}
-              placeholder="Enter your email or username"
+              placeholder="e.g. johndoe or user@gmail.com"
+              aria-invalid={Boolean(errors.identifier)}
+              {...register("identifier")}
             />
-          </label>
+            {errors.identifier && (
+              <p className="field-error" role="alert">
+                {errors.identifier.message}
+              </p>
+            )}
+          </div>
 
-          <label>
-            Password
+          <div className="form-group">
+            <label htmlFor="login-password">Password</label>
             <PasswordInput
-              required
+              id="login-password"
               autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
               placeholder="Enter your password"
+              aria-invalid={Boolean(errors.password)}
+              {...register("password")}
             />
-          </label>
+            {errors.password && (
+              <p className="field-error" role="alert">
+                {errors.password.message}
+              </p>
+            )}
+          </div>
 
-          <button type="submit" className="btn btn-primary full-width" disabled={loading}>
-            {loading ? "Signing in..." : "Login"}
+          <button
+            type="submit"
+            className="btn btn-primary btn-block"
+            disabled={isSubmitting}
+            data-testid="login-submit"
+          >
+            {isSubmitting ? (
+              <>
+                <InlineSpinner /> Signing in...
+              </>
+            ) : (
+              "Sign In"
+            )}
           </button>
         </form>
 
-        <p className="auth-footer">
-          Don't have an account? <Link to="/register">Sign Up</Link>
-        </p>
+        <div className="auth-footer">
+          <span className="muted">New to Sakan? </span>
+          <Link to={ROUTES.REGISTER}>Create an account</Link>
+        </div>
       </div>
     </div>
   );

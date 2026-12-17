@@ -21,9 +21,7 @@ export const TenantReviewAPIs = {
   },
 
   async deletePropertyReview(propertyId: number): Promise<{ message: string }> {
-    const { data } = await apiClient.delete<{ message: string }>(
-      `/reviews/property/${propertyId}`
-    );
+    const { data } = await apiClient.delete<{ message: string }>(`/reviews/property/${propertyId}`);
     return data;
   },
 
@@ -33,9 +31,7 @@ export const TenantReviewAPIs = {
   },
 
   async deleteLandlordReview(landlordId: number): Promise<{ message: string }> {
-    const { data } = await apiClient.delete<{ message: string }>(
-      `/reviews/landlord/${landlordId}`
-    );
+    const { data } = await apiClient.delete<{ message: string }>(`/reviews/landlord/${landlordId}`);
     return data;
   },
 };

@@ -1,10 +1,7 @@
-import { apiClient } from "../../api/axiosClient";
+import { DEFAULT_PAGE_SIZE, OPTIONS_FETCH_PAGE_SIZE } from "../../constants/pagination";
+import { apiClient } from "../../services/apis/client";
 import type { PagedResponse } from "../../types/responses/PagedResponse";
-import type {
-  CreateViewingPayload,
-  PropertyViewing,
-  UpdateViewingStatusPayload,
-} from "./types";
+import type { CreateViewingPayload, PropertyViewing, UpdateViewingStatusPayload } from "./types";
 
 export const viewingsApi = {
   async schedule(payload: CreateViewingPayload): Promise<PropertyViewing> {
@@ -12,11 +9,27 @@ export const viewingsApi = {
     return data;
   },
 
-  async getMyViewings(status?: string): Promise<PropertyViewing[]> {
+  async getMyViewingsPaged(
+    params?: { status?: string; pageNumber?: number; pageSize?: number },
+    signal?: AbortSignal
+  ): Promise<PagedResponse<PropertyViewing>> {
     const { data } = await apiClient.get<PagedResponse<PropertyViewing>>("/viewings/mine", {
-      params: { status: status || undefined, pageNumber: 1, pageSize: 100 },
+      signal,
+      params: {
+        status: params?.status || undefined,
+        pageNumber: params?.pageNumber ?? 1,
+        pageSize: params?.pageSize ?? DEFAULT_PAGE_SIZE,
+      },
     });
-    return data.items;
+    return data;
+  },
+
+  async getMyViewings(status?: string, signal?: AbortSignal): Promise<PropertyViewing[]> {
+    const res = await this.getMyViewingsPaged(
+      { status, pageNumber: 1, pageSize: OPTIONS_FETCH_PAGE_SIZE },
+      signal
+    );
+    return res.items;
   },
 
   async updateMyViewing(
@@ -32,16 +45,32 @@ export const viewingsApi = {
     return data;
   },
 
-  async getLandlordViewings(status?: string, propertyId?: number): Promise<PropertyViewing[]> {
+  async getLandlordViewingsPaged(
+    params?: { status?: string; propertyId?: number; pageNumber?: number; pageSize?: number },
+    signal?: AbortSignal
+  ): Promise<PagedResponse<PropertyViewing>> {
     const { data } = await apiClient.get<PagedResponse<PropertyViewing>>("/landlord/viewings", {
+      signal,
       params: {
-        status: status || undefined,
-        propertyId: propertyId ?? undefined,
-        pageNumber: 1,
-        pageSize: 100,
+        status: params?.status || undefined,
+        propertyId: params?.propertyId ?? undefined,
+        pageNumber: params?.pageNumber ?? 1,
+        pageSize: params?.pageSize ?? DEFAULT_PAGE_SIZE,
       },
     });
-    return data.items;
+    return data;
+  },
+
+  async getLandlordViewings(
+    status?: string,
+    propertyId?: number,
+    signal?: AbortSignal
+  ): Promise<PropertyViewing[]> {
+    const res = await this.getLandlordViewingsPaged(
+      { status, propertyId, pageNumber: 1, pageSize: OPTIONS_FETCH_PAGE_SIZE },
+      signal
+    );
+    return res.items;
   },
 
   async updateLandlordViewing(
@@ -57,11 +86,27 @@ export const viewingsApi = {
     return data;
   },
 
-  async getAdminViewings(status?: string): Promise<PropertyViewing[]> {
+  async getAdminViewingsPaged(
+    params?: { status?: string; pageNumber?: number; pageSize?: number },
+    signal?: AbortSignal
+  ): Promise<PagedResponse<PropertyViewing>> {
     const { data } = await apiClient.get<PagedResponse<PropertyViewing>>("/admin/viewings", {
-      params: { status: status || undefined, pageNumber: 1, pageSize: 100 },
+      signal,
+      params: {
+        status: params?.status || undefined,
+        pageNumber: params?.pageNumber ?? 1,
+        pageSize: params?.pageSize ?? DEFAULT_PAGE_SIZE,
+      },
     });
-    return data.items;
+    return data;
+  },
+
+  async getAdminViewings(status?: string, signal?: AbortSignal): Promise<PropertyViewing[]> {
+    const res = await this.getAdminViewingsPaged(
+      { status, pageNumber: 1, pageSize: OPTIONS_FETCH_PAGE_SIZE },
+      signal
+    );
+    return res.items;
   },
 
   async updateAdminViewing(

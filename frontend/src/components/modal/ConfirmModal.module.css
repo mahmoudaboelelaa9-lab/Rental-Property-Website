@@ -66,7 +66,7 @@
 
 .btnPrimary {
   background: var(--accent-primary);
-  color: #ffffff;
+  color: var(--text-on-accent);
 }
 
 .btnPrimary:hover:not(:disabled) {
@@ -74,21 +74,21 @@
 }
 
 .btnDanger {
-  background: #dc2626;
-  color: #ffffff;
+  background: var(--danger-solid);
+  color: var(--text-on-accent);
 }
 
 .btnDanger:hover:not(:disabled) {
-  background: #b91c1c;
+  background: var(--danger-solid-hover);
 }
 
 .btnSuccess {
-  background: #16a34a;
-  color: #ffffff;
+  background: var(--success-solid);
+  color: var(--text-on-accent);
 }
 
 .btnSuccess:hover:not(:disabled) {
-  background: #15803d;
+  background: var(--success-solid-hover);
 }
 
 .btnWarning {

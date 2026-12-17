@@ -2,32 +2,39 @@ import React, { useState } from "react";
 import { Link } from "react-router-dom";
 import { SubBanner } from "../../../components/banner/SubBanner";
 import { StatCard } from "../../../components/card/StatCard";
+import { EmptyState } from "../../../components/common/EmptyState";
+import { ErrorState } from "../../../components/common/ErrorState";
 import { PageSeo } from "../../../components/common/PageSeo";
 import { Pagination } from "../../../components/common/Pagination";
 import { Layout } from "../../../components/layout/Layout";
 import { ConfirmModal } from "../../../components/modal/ConfirmModal";
 import { LongSection } from "../../../components/section/LongSection";
 import { QuickInfoSection } from "../../../components/section/QuickInfoSection";
+import { CardGridSkeleton, StatCardSkeleton } from "../../../components/skeleton";
+import { DEFAULT_PAGE_SIZE } from "../../../constants/pagination";
 import { useAuthQuery } from "../../../hooks/useAuthQuery";
+import { useToast } from "../../../hooks/useToast";
+import { queryClient } from "../../../lib/queryClient";
+import { queryKeys } from "../../../lib/queryKeys";
 import { LandlordReviewAPIs } from "../../../services/apis/landlord/LandlordReviewAPIs";
 import type { TenantReviewItem } from "../../../types/dtos/ReviewDtos";
 import { getErrorMessage } from "../../../utils/ErrorHandling";
 import { formatDateTime } from "../../../utils/Formatter";
-import { RateTenantModal } from "./RateTenantModal";
 import styles from "./LandlordReviewsPage.module.css";
+import { RateTenantModal } from "./RateTenantModal";
 
 export const LandlordReviewsPage: React.FC = () => {
+  const toast = useToast();
   const [propertyIdFilter, setPropertyIdFilter] = useState<string>("");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
 
   const [editingTenantReview, setEditingTenantReview] = useState<TenantReviewItem | null>(null);
   const [deleteTenantReview, setDeleteTenantReview] = useState<TenantReviewItem | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [actionError, setActionError] = useState("");
-  const [success, setSuccess] = useState("");
 
-  const { data, loading, error, refetch } = useAuthQuery(
+  const { data, isPending, isFetching, isError, parsedError, refetch } = useAuthQuery(
     (signal) =>
       LandlordReviewAPIs.getDashboard(
         {
@@ -37,7 +44,7 @@ export const LandlordReviewsPage: React.FC = () => {
         },
         signal
       ),
-    [propertyIdFilter, page, pageSize]
+    queryKeys.reviews.landlordOverview({ propertyIdFilter, page, pageSize })
   );
 
   const propReviews = data?.propertyReviews?.items ?? [];
@@ -50,12 +57,11 @@ export const LandlordReviewsPage: React.FC = () => {
     if (!deleteTenantReview) return;
     setDeleting(true);
     setActionError("");
-    setSuccess("");
     try {
       await LandlordReviewAPIs.deleteTenantReview(deleteTenantReview.tenantId);
-      setSuccess(`Deleted rating for tenant ${deleteTenantReview.tenantName}.`);
+      toast.success(`Deleted rating for tenant ${deleteTenantReview.tenantName}.`);
       setDeleteTenantReview(null);
-      await refetch();
+      await queryClient.invalidateQueries({ queryKey: queryKeys.reviews.all });
     } catch (err) {
       setActionError(getErrorMessage(err, "Failed to delete tenant rating."));
       setDeleteTenantReview(null);
@@ -70,7 +76,10 @@ export const LandlordReviewsPage: React.FC = () => {
         <SubBanner
           title="Reviews & Tenant Ratings"
           subtitle="Monitor tenant feedback on your rental properties, your host rating, and ratings you left for tenants"
-          primaryAction={{ label: "Refresh", onClick: () => void refetch() }}
+          primaryAction={{
+            label: isFetching && !isPending ? "Refreshing..." : "Refresh",
+            onClick: () => void refetch(),
+          }}
         />
       }
     >
@@ -79,36 +88,39 @@ export const LandlordReviewsPage: React.FC = () => {
         description="View property reviews, direct landlord ratings, and tenant behavioral feedback."
       />
 
-      {error && <div className="alert alert-error">{error}</div>}
-      {actionError && <div className="alert alert-error">{actionError}</div>}
-      {success && <div className="alert alert-success">{success}</div>}
+      {actionError && (
+        <div className="alert alert-error" role="alert">
+          {actionError}
+        </div>
+      )}
 
-      <div className="statsRow">
-        <StatCard
-          label="My Landlord Rating"
-          value={
-            data && data.landlordReviewCount > 0
-              ? `★ ${data.landlordAvgRating.toFixed(2)}`
-              : "No ratings"
-          }
-          subtitle={`${data?.landlordReviewCount ?? 0} direct reviews`}
-          variant="primary"
-        />
-        <StatCard
-          label="Portfolio Property Rating"
-          value={
-            data && data.totalPropertyReviewsCount > 0
-              ? `★ ${data.overallPropertyAvgRating.toFixed(2)}`
-              : "No ratings"
-          }
-          subtitle={`${data?.totalPropertyReviewsCount ?? 0} total property reviews`}
-          variant="success"
-        />
-        <StatCard
-          label="Tenants Rated by Me"
-          value={myTenantReviews.length}
-        />
-      </div>
+      {isPending ? (
+        <StatCardSkeleton count={3} label="Loading review metrics..." />
+      ) : (
+        <div className="statsRow">
+          <StatCard
+            label="My Landlord Rating"
+            value={
+              data && data.landlordReviewCount > 0
+                ? `★ ${data.landlordAvgRating.toFixed(2)}`
+                : "No ratings"
+            }
+            subtitle={`${data?.landlordReviewCount ?? 0} direct reviews`}
+            variant="primary"
+          />
+          <StatCard
+            label="Portfolio Property Rating"
+            value={
+              data && data.totalPropertyReviewsCount > 0
+                ? `★ ${data.overallPropertyAvgRating.toFixed(2)}`
+                : "No ratings"
+            }
+            subtitle={`${data?.totalPropertyReviewsCount ?? 0} total property reviews`}
+            variant="success"
+          />
+          <StatCard label="Tenants Rated by Me" value={myTenantReviews.length} />
+        </div>
+      )}
 
       <div className="contentGrid">
         <div className={styles.stackGap}>
@@ -135,18 +147,20 @@ export const LandlordReviewsPage: React.FC = () => {
               </select>
             </div>
 
-            {loading ? (
-              <p className={styles.emptyText}>Loading property reviews...</p>
+            {isPending ? (
+              <CardGridSkeleton count={3} variant="review" label="Loading property reviews..." />
+            ) : isError ? (
+              <ErrorState error={parsedError} onRetry={() => void refetch()} />
             ) : propReviews.length === 0 ? (
-              <p className={styles.emptyText}>No property reviews recorded yet.</p>
+              <EmptyState
+                title="No Property Reviews"
+                description="No property reviews recorded yet."
+              />
             ) : (
               <>
                 <div className={styles.stackGap}>
                   {propReviews.map((r) => (
-                    <article
-                      key={`${r.propertyId}-${r.tenantId}`}
-                      className={styles.reviewCard}
-                    >
+                    <article key={`${r.propertyId}-${r.tenantId}`} className={styles.reviewCard}>
                       <div className={styles.reviewTop}>
                         <div>
                           <Link to={`/properties/${r.propertyId}`}>
@@ -186,10 +200,15 @@ export const LandlordReviewsPage: React.FC = () => {
             title="Direct Landlord Reviews"
             subtitle="Reviews tenants submitted directly about you as a landlord"
           >
-            {loading ? (
-              <p className={styles.emptyText}>Loading landlord reviews...</p>
+            {isPending ? (
+              <CardGridSkeleton count={2} variant="review" label="Loading landlord reviews..." />
+            ) : isError ? (
+              <ErrorState error={parsedError} onRetry={() => void refetch()} />
             ) : landlordReviews.length === 0 ? (
-              <p className={styles.emptyText}>No direct landlord reviews yet.</p>
+              <EmptyState
+                title="No Direct Landlord Reviews"
+                description="No direct landlord reviews yet."
+              />
             ) : (
               <div className={styles.stackGap}>
                 {landlordReviews.map((r) => (
@@ -214,12 +233,21 @@ export const LandlordReviewsPage: React.FC = () => {
             title="Tenant Ratings I Submitted"
             subtitle="Behavioral and payment feedback you left for your current and past tenants"
           >
-            {loading ? (
-              <p className={styles.emptyText}>Loading your submitted tenant ratings...</p>
+            {isPending ? (
+              <CardGridSkeleton
+                count={2}
+                variant="review"
+                label="Loading your submitted tenant ratings..."
+              />
+            ) : isError ? (
+              <ErrorState error={parsedError} onRetry={() => void refetch()} />
             ) : myTenantReviews.length === 0 ? (
-              <p className={styles.emptyText}>
-                You have not rated any tenants yet. Open your Tenants Directory to rate a tenant.
-              </p>
+              <EmptyState
+                title="No Submitted Tenant Ratings"
+                description="You have not rated any tenants yet. Open your Tenants Directory to rate a tenant."
+                actionLabel="Open Tenants Directory"
+                actionTo="/landlord/tenants"
+              />
             ) : (
               <div className={styles.stackGap}>
                 {myTenantReviews.map((r) => (
@@ -281,10 +309,7 @@ export const LandlordReviewsPage: React.FC = () => {
           tenantId={editingTenantReview.tenantId}
           tenantName={editingTenantReview.tenantName}
           existingReview={editingTenantReview}
-          onSuccess={(msg) => {
-            setSuccess(msg);
-            void refetch();
-          }}
+          onSuccess={() => void refetch()}
           onClose={() => setEditingTenantReview(null)}
         />
       )}

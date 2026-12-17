@@ -2,13 +2,18 @@ import React, { useState } from "react";
 import { Link } from "react-router-dom";
 import { SubBanner } from "../../../components/banner/SubBanner";
 import { StatCard } from "../../../components/card/StatCard";
+import { EmptyState } from "../../../components/common/EmptyState";
+import { ErrorState } from "../../../components/common/ErrorState";
 import { PageSeo } from "../../../components/common/PageSeo";
 import { Pagination } from "../../../components/common/Pagination";
 import { Layout } from "../../../components/layout/Layout";
 import { LongSection } from "../../../components/section/LongSection";
 import { QuickInfoSection } from "../../../components/section/QuickInfoSection";
+import { StatCardSkeleton, TableSkeleton } from "../../../components/skeleton";
 import { StatusBadge } from "../../../components/StatusBadge";
+import { DEFAULT_ADMIN_PAGE_SIZE } from "../../../constants/pagination";
 import { useAuthQuery } from "../../../hooks/useAuthQuery";
+import { queryKeys } from "../../../lib/queryKeys";
 import { LandlordReviewAPIs } from "../../../services/apis/landlord/LandlordReviewAPIs";
 import { LandlordTenantAPIs } from "../../../services/apis/landlord/LandlordTenantAPIs";
 import type { TenantReviewItem } from "../../../types/dtos/ReviewDtos";
@@ -26,15 +31,14 @@ export const LandlordTenantsDirectoryPage: React.FC = () => {
   const [searchInput, setSearchInput] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
+  const [pageSize, setPageSize] = useState(DEFAULT_ADMIN_PAGE_SIZE);
 
   const [ratingTarget, setRatingTarget] = useState<LandlordTenantDirectoryItem | null>(null);
   const [existingReview, setExistingReview] = useState<TenantReviewItem | null>(null);
   const [loadingModal, setLoadingModal] = useState(false);
   const [actionError, setActionError] = useState("");
-  const [success, setSuccess] = useState("");
 
-  const { data, loading, error, refetch } = useAuthQuery(
+  const { data, isPending, isFetching, isError, parsedError, refetch } = useAuthQuery(
     (signal) =>
       LandlordTenantAPIs.getTenants(
         {
@@ -45,7 +49,7 @@ export const LandlordTenantsDirectoryPage: React.FC = () => {
         },
         signal
       ),
-    [filter, appliedSearch, page, pageSize]
+    queryKeys.tenants.landlordDirectory({ filter, appliedSearch, page, pageSize })
   );
 
   const items = data?.items ?? [];
@@ -55,7 +59,6 @@ export const LandlordTenantsDirectoryPage: React.FC = () => {
 
   const handleOpenRateModal = async (tenant: LandlordTenantDirectoryItem) => {
     setActionError("");
-    setSuccess("");
     setLoadingModal(true);
     try {
       const summary = await LandlordReviewAPIs.getTenantReviews(tenant.tenantId, {
@@ -77,7 +80,10 @@ export const LandlordTenantsDirectoryPage: React.FC = () => {
         <SubBanner
           title="My Tenants Directory"
           subtitle="Browse current and past tenants across your rental portfolio, inspect lease history, and submit ratings"
-          primaryAction={{ label: "Refresh", onClick: () => void refetch() }}
+          primaryAction={{
+            label: isFetching && !isPending ? "Refreshing..." : "Refresh",
+            onClick: () => void refetch(),
+          }}
         />
       }
     >
@@ -86,15 +92,21 @@ export const LandlordTenantsDirectoryPage: React.FC = () => {
         description="View current and past tenants across your properties, lease statuses, and tenant ratings."
       />
 
-      {error && <div className="alert alert-error">{error}</div>}
-      {actionError && <div className="alert alert-error">{actionError}</div>}
-      {success && <div className="alert alert-success">{success}</div>}
+      {actionError && (
+        <div className="alert alert-error" role="alert">
+          {actionError}
+        </div>
+      )}
 
-      <div className="statsRow">
-        <StatCard label="Total Matching Tenants" value={totalCount} variant="primary" />
-        <StatCard label="Current Tenants (Page)" value={currentOnPage} variant="success" />
-        <StatCard label="Past Tenants (Page)" value={pastOnPage} />
-      </div>
+      {isPending ? (
+        <StatCardSkeleton count={3} label="Loading tenants summary..." />
+      ) : (
+        <div className="statsRow">
+          <StatCard label="Total Matching Tenants" value={totalCount} variant="primary" />
+          <StatCard label="Current Tenants (Page)" value={currentOnPage} variant="success" />
+          <StatCard label="Past Tenants (Page)" value={pastOnPage} />
+        </div>
+      )}
 
       <div className="contentGrid">
         <LongSection
@@ -107,9 +119,7 @@ export const LandlordTenantsDirectoryPage: React.FC = () => {
                 <button
                   key={opt}
                   type="button"
-                  className={`${styles.pillBtn} ${
-                    filter === opt ? styles.pillBtnActive : ""
-                  }`}
+                  className={`${styles.pillBtn} ${filter === opt ? styles.pillBtnActive : ""}`}
                   onClick={() => {
                     setPage(1);
                     setFilter(opt);
@@ -118,8 +128,8 @@ export const LandlordTenantsDirectoryPage: React.FC = () => {
                   {opt === "all"
                     ? "All Tenants"
                     : opt === "current"
-                    ? "Current Tenants"
-                    : "Past Tenants"}
+                      ? "Current Tenants"
+                      : "Past Tenants"}
                 </button>
               ))}
             </div>
@@ -134,6 +144,7 @@ export const LandlordTenantsDirectoryPage: React.FC = () => {
             >
               <input
                 type="text"
+                aria-label="Search tenants directory"
                 className={styles.searchInput}
                 placeholder="Search name, username, email, or property..."
                 value={searchInput}
@@ -145,10 +156,15 @@ export const LandlordTenantsDirectoryPage: React.FC = () => {
             </form>
           </div>
 
-          {loading ? (
-            <p className={styles.emptyText}>Loading tenants directory...</p>
+          {isPending ? (
+            <TableSkeleton rows={6} columns={8} label="Loading tenants directory..." />
+          ) : isError ? (
+            <ErrorState error={parsedError} onRetry={() => void refetch()} />
           ) : items.length === 0 ? (
-            <p className={styles.emptyText}>No tenants match your current filters.</p>
+            <EmptyState
+              title="No Tenants Found"
+              description="No tenants match your current filters."
+            />
           ) : (
             <>
               <div className={styles.tableWrap}>
@@ -194,9 +210,7 @@ export const LandlordTenantsDirectoryPage: React.FC = () => {
                             ★ {t.avgRating.toFixed(1)} ({t.reviewCount})
                           </span>
                         </td>
-                        <td>
-                          {t.myRating != null ? `★ ${t.myRating}/5` : "Not rated"}
-                        </td>
+                        <td>{t.myRating != null ? `★ ${t.myRating}/5` : "Not rated"}</td>
                         <td>
                           <StatusBadge status={t.isCurrentTenant ? "Active" : "Expired"} />
                         </td>
@@ -263,10 +277,7 @@ export const LandlordTenantsDirectoryPage: React.FC = () => {
           tenantId={ratingTarget.tenantId}
           tenantName={ratingTarget.fullName}
           existingReview={existingReview}
-          onSuccess={(msg) => {
-            setSuccess(msg);
-            void refetch();
-          }}
+          onSuccess={() => void refetch()}
           onClose={() => setRatingTarget(null)}
         />
       )}

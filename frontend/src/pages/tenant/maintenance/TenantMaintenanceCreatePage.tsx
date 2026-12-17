@@ -1,71 +1,179 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useForm, useWatch } from "react-hook-form";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { SubBanner } from "../../../components/banner/SubBanner";
+import { EmptyState } from "../../../components/common/EmptyState";
+import { ErrorState } from "../../../components/common/ErrorState";
 import { PageSeo } from "../../../components/common/PageSeo";
 import { Layout } from "../../../components/layout/Layout";
 import { LongSection } from "../../../components/section/LongSection";
 import { QuickInfoSection } from "../../../components/section/QuickInfoSection";
+import { FormSkeleton, InlineSpinner } from "../../../components/skeleton";
 import { useAuthQuery } from "../../../hooks/useAuthQuery";
+import { useToast } from "../../../hooks/useToast";
+import { queryClient } from "../../../lib/queryClient";
+import { queryKeys } from "../../../lib/queryKeys";
+import { createMaintenanceSchema } from "../../../schemas/maintenanceSchemas";
 import { TenantMaintenanceAPIs } from "../../../services/apis/tenant/TenantMaintenanceAPIs";
+import type { MaintenanceLeaseOption } from "../../../types/dtos/MaintenanceDtos";
 import { getErrorMessage } from "../../../utils/ErrorHandling";
 import { formatDate } from "../../../utils/Formatter";
 import styles from "./TenantMaintenanceCreatePage.module.css";
 
-export const TenantMaintenanceCreatePage: React.FC = () => {
+interface CreateMaintenanceValues {
+  leaseId: string;
+  description: string;
+}
+
+const MaintenanceCreateForm: React.FC<{
+  leases: readonly MaintenanceLeaseOption[];
+  initialLeaseId: string;
+}> = ({ leases, initialLeaseId }) => {
   const navigate = useNavigate();
+  const toast = useToast();
+  const [submitError, setSubmitError] = useState("");
+
+  const {
+    register,
+    control,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm<CreateMaintenanceValues>({
+    resolver: zodResolver(createMaintenanceSchema),
+    defaultValues: {
+      leaseId: initialLeaseId,
+      description: "",
+    },
+  });
+
+  const watchedLeaseId = useWatch({ control, name: "leaseId" });
+  const watchedDesc = useWatch({ control, name: "description" }) ?? "";
+  const selectedLease = leases.find((l) => String(l.leaseId) === watchedLeaseId) ?? null;
+
+  const onSubmit = async (values: CreateMaintenanceValues) => {
+    setSubmitError("");
+    try {
+      const created = await TenantMaintenanceAPIs.createRequest({
+        leaseId: Number(values.leaseId),
+        description: values.description.trim(),
+      });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.maintenance.all });
+      toast.success("Maintenance request submitted.");
+      navigate(`/tenant/maintenance/${created.reqId}`);
+    } catch (err) {
+      setSubmitError(getErrorMessage(err, "Failed to submit maintenance request."));
+    }
+  };
+
+  return (
+    <div className="contentGrid">
+      <LongSection title="Maintenance Issue Details">
+        {submitError && (
+          <div className="alert alert-error" role="alert">
+            {submitError}
+          </div>
+        )}
+
+        <form
+          onSubmit={handleSubmit(onSubmit)}
+          className={styles.formCard}
+          data-testid="maintenance-create-form"
+          noValidate
+        >
+          <label htmlFor="tenant-maint-lease">
+            Select Property / Active Lease *
+            <select
+              id="tenant-maint-lease"
+              aria-invalid={Boolean(errors.leaseId)}
+              {...register("leaseId")}
+            >
+              {leases.map((l) => (
+                <option key={l.leaseId} value={l.leaseId}>
+                  {l.propertyAddress} ({l.district}) — Landlord: {l.landlordName} [{l.status}]
+                </option>
+              ))}
+            </select>
+            {errors.leaseId && (
+              <span className="field-error" role="alert">
+                {errors.leaseId.message}
+              </span>
+            )}
+          </label>
+
+          <label htmlFor="tenant-maint-description">
+            Issue Description *
+            <textarea
+              id="tenant-maint-description"
+              rows={5}
+              maxLength={500}
+              placeholder="Describe the issue, room location, and urgency (e.g., Kitchen sink pipe is leaking under the cabinet)..."
+              aria-invalid={Boolean(errors.description)}
+              {...register("description")}
+            />
+            <span className="field-hint">{watchedDesc.trim().length} / 500 characters</span>
+            {errors.description && (
+              <span className="field-error" role="alert">
+                {errors.description.message}
+              </span>
+            )}
+          </label>
+
+          <div className={styles.actionsRow}>
+            <Link to="/tenant/maintenance" className="btn btn-outline">
+              Cancel
+            </Link>
+            <button type="submit" className="btn btn-primary" disabled={isSubmitting}>
+              {isSubmitting && <InlineSpinner />}
+              {isSubmitting ? "Submitting..." : "Submit Maintenance Request"}
+            </button>
+          </div>
+        </form>
+      </LongSection>
+
+      <QuickInfoSection
+        title="Selected Lease"
+        subtitle="Verified ownership before submission"
+        items={
+          selectedLease
+            ? [
+                { label: "Property", value: selectedLease.propertyAddress },
+                { label: "District", value: selectedLease.district },
+                { label: "Landlord", value: selectedLease.landlordName },
+                { label: "Status", value: selectedLease.status },
+                {
+                  label: "Lease Period",
+                  value: `${formatDate(selectedLease.startDate)} – ${formatDate(selectedLease.endDate)}`,
+                },
+              ]
+            : [{ label: "Lease", value: "None selected" }]
+        }
+      />
+    </div>
+  );
+};
+
+export const TenantMaintenanceCreatePage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const preselectedLeaseId = searchParams.get("leaseId") ?? "";
 
   const {
     data: leases,
-    loading: loadingLeases,
-    error: leasesError,
-  } = useAuthQuery((signal) => TenantMaintenanceAPIs.getMyActiveLeases(signal), []);
+    isPending,
+    isError,
+    parsedError,
+    refetch,
+  } = useAuthQuery(
+    (signal) => TenantMaintenanceAPIs.getMyActiveLeases(signal),
+    queryKeys.maintenance.myLeases()
+  );
 
-  const [leaseId, setLeaseId] = useState(preselectedLeaseId);
-  const [description, setDescription] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState("");
-
-  useEffect(() => {
-    if (!leases || leases.length === 0) return;
-    if (preselectedLeaseId && leases.some((l) => String(l.leaseId) === preselectedLeaseId)) {
-      setLeaseId(preselectedLeaseId);
-    } else if (!leaseId) {
-      setLeaseId(String(leases[0].leaseId));
-    }
-  }, [leases, preselectedLeaseId, leaseId]);
-
-  const selectedLease = (leases ?? []).find((l) => String(l.leaseId) === leaseId) ?? null;
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSubmitError("");
-
-    if (!leaseId) {
-      setSubmitError("Please select an active lease.");
-      return;
-    }
-
-    const trimmed = description.trim();
-    if (trimmed.length < 5 || trimmed.length > 500) {
-      setSubmitError("Issue description must be between 5 and 500 characters.");
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      const created = await TenantMaintenanceAPIs.createRequest({
-        leaseId: Number(leaseId),
-        description: trimmed,
-      });
-      navigate(`/tenant/maintenance/${created.reqId}`);
-    } catch (err) {
-      setSubmitError(getErrorMessage(err, "Failed to submit maintenance request."));
-    } finally {
-      setSubmitting(false);
-    }
-  };
+  const initialLeaseId =
+    leases && leases.length > 0
+      ? preselectedLeaseId && leases.some((l) => String(l.leaseId) === preselectedLeaseId)
+        ? preselectedLeaseId
+        : String(leases[0].leaseId)
+      : "";
 
   return (
     <Layout
@@ -83,85 +191,24 @@ export const TenantMaintenanceCreatePage: React.FC = () => {
         description="Submit a new maintenance request for your rented unit."
       />
 
-      {(leasesError || submitError) && (
-        <div className="alert alert-error">{submitError || leasesError}</div>
-      )}
-
-      <div className="contentGrid">
-        <LongSection title="Maintenance Issue Details">
-          {loadingLeases ? (
-            <p className="subtitle">Loading your active leases...</p>
-          ) : !leases || leases.length === 0 ? (
-            <div>
-              <p className="subtitle">
-                You currently have no active leases eligible for submitting maintenance requests.
-              </p>
-              <Link to="/leases" className="btn btn-outline">
-                View My Leases
-              </Link>
-            </div>
-          ) : (
-            <form onSubmit={handleSubmit} className={styles.formCard}>
-              <label>
-                Select Property / Active Lease *
-                <select
-                  required
-                  value={leaseId}
-                  onChange={(e) => setLeaseId(e.target.value)}
-                >
-                  {leases.map((l) => (
-                    <option key={l.leaseId} value={l.leaseId}>
-                      {l.propertyAddress} ({l.district}) — Landlord: {l.landlordName} [{l.status}]
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label>
-                Issue Description *
-                <textarea
-                  required
-                  rows={5}
-                  minLength={5}
-                  maxLength={500}
-                  placeholder="Describe the issue, room location, and urgency (e.g., Kitchen sink pipe is leaking under the cabinet)..."
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                />
-                <span className="field-hint">{description.trim().length} / 500 characters</span>
-              </label>
-
-              <div className={styles.actionsRow}>
-                <Link to="/tenant/maintenance" className="btn btn-outline">
-                  Cancel
-                </Link>
-                <button type="submit" className="btn btn-primary" disabled={submitting}>
-                  {submitting ? "Submitting..." : "Submit Maintenance Request"}
-                </button>
-              </div>
-            </form>
-          )}
-        </LongSection>
-
-        <QuickInfoSection
-          title="Selected Lease"
-          subtitle="Verified ownership before submission"
-          items={
-            selectedLease
-              ? [
-                  { label: "Property", value: selectedLease.propertyAddress },
-                  { label: "District", value: selectedLease.district },
-                  { label: "Landlord", value: selectedLease.landlordName },
-                  { label: "Status", value: selectedLease.status },
-                  {
-                    label: "Lease Period",
-                    value: `${formatDate(selectedLease.startDate)} – ${formatDate(selectedLease.endDate)}`,
-                  },
-                ]
-              : [{ label: "Lease", value: "None selected" }]
-          }
+      {isPending ? (
+        <FormSkeleton fields={3} twoColumn={false} label="Loading your active leases..." />
+      ) : isError ? (
+        <ErrorState error={parsedError} onRetry={() => void refetch()} />
+      ) : !leases || leases.length === 0 ? (
+        <EmptyState
+          title="No Active Leases Found"
+          description="You currently have no active leases eligible for submitting maintenance requests."
+          actionLabel="View My Leases"
+          actionTo="/leases"
         />
-      </div>
+      ) : (
+        <MaintenanceCreateForm
+          key={initialLeaseId}
+          leases={leases}
+          initialLeaseId={initialLeaseId}
+        />
+      )}
     </Layout>
   );
 };

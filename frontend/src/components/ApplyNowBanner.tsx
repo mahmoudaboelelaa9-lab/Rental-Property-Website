@@ -20,7 +20,7 @@ export const ApplyNowBanner: React.FC = () => {
         alignItems: "center",
         gap: "1rem",
         flexWrap: "wrap",
-        borderLeft: "4px solid #2563eb",
+        borderLeft: "4px solid var(--accent-primary)",
       }}
     >
       <div>

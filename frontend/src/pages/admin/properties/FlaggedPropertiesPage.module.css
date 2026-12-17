@@ -30,8 +30,8 @@
 }
 
 .countOpen {
-  background: #fee2e2;
-  color: #b91c1c;
+  background: var(--accent-danger-bg);
+  color: var(--accent-danger);
 }
 
 .countNormal {

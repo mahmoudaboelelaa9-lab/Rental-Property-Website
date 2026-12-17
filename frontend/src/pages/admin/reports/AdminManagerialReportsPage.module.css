@@ -50,7 +50,7 @@
 
 .tabBtnActive {
   background: var(--primary-color);
-  color: #ffffff;
+  color: var(--text-on-accent);
   border-color: var(--primary-color);
 }
 

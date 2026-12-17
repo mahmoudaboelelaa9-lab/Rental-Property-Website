@@ -1,15 +1,23 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { SubBanner } from "../../../components/banner/SubBanner";
 import { StatCard } from "../../../components/card/StatCard";
+import { EmptyState } from "../../../components/common/EmptyState";
+import { ErrorState } from "../../../components/common/ErrorState";
 import { PageSeo } from "../../../components/common/PageSeo";
 import { Pagination } from "../../../components/common/Pagination";
 import { Layout } from "../../../components/layout/Layout";
 import { ConfirmModal } from "../../../components/modal/ConfirmModal";
 import { LongSection } from "../../../components/section/LongSection";
 import { QuickInfoSection } from "../../../components/section/QuickInfoSection";
+import { StatCardSkeleton, TableSkeleton } from "../../../components/skeleton";
 import { StatusBadge } from "../../../components/StatusBadge";
+import { DEFAULT_ADMIN_PAGE_SIZE } from "../../../constants/pagination";
 import { useAuthQuery } from "../../../hooks/useAuthQuery";
+import { useToast } from "../../../hooks/useToast";
+import { queryClient } from "../../../lib/queryClient";
+import { queryKeys } from "../../../lib/queryKeys";
 import { AdminPropertyModerationAPIs } from "../../../services/apis/admin/AdminPropertyModerationAPIs";
 import { PropertyAPIs } from "../../../services/apis/shared/PropertyAPIs";
 import type { FlaggedPropertyItem } from "../../../types/dtos/PropertySearchDtos";
@@ -18,29 +26,26 @@ import { formatCurrency, formatDateTime } from "../../../utils/Formatter";
 import styles from "./FlaggedPropertiesPage.module.css";
 
 export const FlaggedPropertiesPage: React.FC = () => {
-  const [districts, setDistricts] = useState<string[]>([]);
+  const toast = useToast();
   const [minComplaints, setMinComplaints] = useState(1);
   const [statusFilter, setStatusFilter] = useState("");
   const [districtFilter, setDistrictFilter] = useState("");
   const [searchInput, setSearchInput] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
+  const [pageSize, setPageSize] = useState(DEFAULT_ADMIN_PAGE_SIZE);
 
   const [delistTarget, setDelistTarget] = useState<FlaggedPropertyItem | null>(null);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState("");
-  const [success, setSuccess] = useState("");
 
-  useEffect(() => {
-    const controller = new AbortController();
-    PropertyAPIs.getDistricts(controller.signal)
-      .then(setDistricts)
-      .catch(() => {});
-    return () => controller.abort();
-  }, []);
+  const districtsQuery = useQuery({
+    queryKey: queryKeys.properties.districts(),
+    queryFn: ({ signal }) => PropertyAPIs.getDistricts(signal),
+  });
+  const districts = districtsQuery.data ?? [];
 
-  const { data, loading, error, refetch } = useAuthQuery(
+  const { data, isPending, isFetching, isError, parsedError, refetch } = useAuthQuery(
     (signal) =>
       AdminPropertyModerationAPIs.getFlagged(
         {
@@ -53,7 +58,14 @@ export const FlaggedPropertiesPage: React.FC = () => {
         },
         signal
       ),
-    [minComplaints, statusFilter, districtFilter, appliedSearch, page, pageSize]
+    queryKeys.properties.flagged({
+      minComplaints,
+      statusFilter,
+      districtFilter,
+      appliedSearch,
+      page,
+      pageSize,
+    })
   );
 
   const items = data?.items ?? [];
@@ -64,15 +76,16 @@ export const FlaggedPropertiesPage: React.FC = () => {
   const handleConfirmDelist = async () => {
     if (!delistTarget) return;
     setActionError("");
-    setSuccess("");
     setBusy(true);
     try {
       const res = await AdminPropertyModerationAPIs.forceDelist(delistTarget.propertyId);
-      setSuccess(res.message);
+      toast.success(res.message);
       setDelistTarget(null);
-      await refetch();
+      await queryClient.invalidateQueries({ queryKey: queryKeys.properties.all });
     } catch (err) {
-      setActionError(getErrorMessage(err, "Failed to force-delist property."));
+      const msg = getErrorMessage(err, "Failed to force-delist property.");
+      setActionError(msg);
+      toast.error(msg);
       setDelistTarget(null);
     } finally {
       setBusy(false);
@@ -87,7 +100,10 @@ export const FlaggedPropertiesPage: React.FC = () => {
           subtitle="Review properties ranked by filed and open tenant/landlord complaints and force-delist repeat offenders"
           backTo="/admin/properties"
           backLabel="All Property Moderation"
-          primaryAction={{ label: "Refresh Queue", onClick: () => void refetch() }}
+          primaryAction={{
+            label: isFetching && !isPending ? "Refreshing..." : "Refresh Queue",
+            onClick: () => void refetch(),
+          }}
         />
       }
     >
@@ -96,15 +112,21 @@ export const FlaggedPropertiesPage: React.FC = () => {
         description="Inspect reported properties ranked by complaint count and force-delist non-compliant listings."
       />
 
-      {error && <div className="alert alert-error">{error}</div>}
-      {actionError && <div className="alert alert-error">{actionError}</div>}
-      {success && <div className="alert alert-success">{success}</div>}
+      {actionError && (
+        <div className="alert alert-error" role="alert">
+          {actionError}
+        </div>
+      )}
 
-      <div className="statsRow">
-        <StatCard label="Flagged Properties" value={totalCount} variant="danger" />
-        <StatCard label="Open Complaints (Page)" value={openTotalPage} variant="warning" />
-        <StatCard label="Already Delisted (Page)" value={inactiveOnPage} variant="success" />
-      </div>
+      {isPending ? (
+        <StatCardSkeleton count={3} label="Loading moderation metrics..." />
+      ) : (
+        <div className="statsRow">
+          <StatCard label="Flagged Properties" value={totalCount} variant="danger" />
+          <StatCard label="Open Complaints (Page)" value={openTotalPage} variant="warning" />
+          <StatCard label="Already Delisted (Page)" value={inactiveOnPage} variant="success" />
+        </div>
+      )}
 
       <div className="contentGrid">
         <LongSection
@@ -121,6 +143,7 @@ export const FlaggedPropertiesPage: React.FC = () => {
           >
             <input
               type="text"
+              aria-label="Search flagged properties"
               className={styles.searchInput}
               placeholder="Search address, district, or landlord..."
               value={searchInput}
@@ -181,12 +204,15 @@ export const FlaggedPropertiesPage: React.FC = () => {
             </button>
           </form>
 
-          {loading ? (
-            <p className={styles.emptyText}>Loading flagged properties...</p>
+          {isPending ? (
+            <TableSkeleton rows={6} columns={8} label="Loading flagged properties..." />
+          ) : isError ? (
+            <ErrorState error={parsedError} onRetry={() => void refetch()} />
           ) : items.length === 0 ? (
-            <p className={styles.emptyText}>
-              No properties meet the selected complaint threshold and filter criteria.
-            </p>
+            <EmptyState
+              title="No Flagged Properties"
+              description="No properties meet the selected complaint threshold and filter criteria."
+            />
           ) : (
             <>
               <div className={styles.tableWrap}>
@@ -237,19 +263,14 @@ export const FlaggedPropertiesPage: React.FC = () => {
                         </td>
                         <td>
                           <div className="action-row">
-                            <Link
-                              to="/admin/complaints"
-                              className="btn btn-outline btn-sm"
-                            >
+                            <Link to="/admin/complaints" className="btn btn-outline btn-sm">
                               Complaints Queue
                             </Link>
                             {item.status !== "Inactive" && item.status !== "Rented" && (
                               <button
                                 type="button"
                                 className="btn btn-danger btn-sm"
-                                onClick={() => {
-                                  setDelistTarget(item);
-                                }}
+                                onClick={() => setDelistTarget(item)}
                               >
                                 Force-Delist
                               </button>
@@ -281,11 +302,18 @@ export const FlaggedPropertiesPage: React.FC = () => {
           title="Moderation Rules"
           items={[
             { label: "Data Source", value: "vw_Property_Complaint_Count" },
-            { label: "Force-Delist Effect", value: "Sets status to Inactive & cancels Scheduled viewings" },
+            {
+              label: "Force-Delist Effect",
+              value: "Sets status to Inactive & cancels Scheduled viewings",
+            },
             { label: "Rented Units", value: "Must terminate active lease before delisting" },
           ]}
           footer={
-            <Link to="/admin/properties" className="btn btn-outline full-width" style={{ display: "block", textAlign: "center" }}>
+            <Link
+              to="/admin/properties"
+              className="btn btn-outline full-width"
+              style={{ display: "block", textAlign: "center" }}
+            >
               Open Full Listings Moderation
             </Link>
           }

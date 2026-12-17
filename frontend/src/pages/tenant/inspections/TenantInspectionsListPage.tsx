@@ -2,24 +2,29 @@ import React, { useState } from "react";
 import { Link } from "react-router-dom";
 import { SubBanner } from "../../../components/banner/SubBanner";
 import { StatCard } from "../../../components/card/StatCard";
+import { EmptyState } from "../../../components/common/EmptyState";
+import { ErrorState } from "../../../components/common/ErrorState";
 import { PageSeo } from "../../../components/common/PageSeo";
 import { Pagination } from "../../../components/common/Pagination";
 import { Layout } from "../../../components/layout/Layout";
 import { LongSection } from "../../../components/section/LongSection";
 import { QuickInfoSection } from "../../../components/section/QuickInfoSection";
+import { StatCardSkeleton, TableSkeleton } from "../../../components/skeleton";
 import { StatusBadge } from "../../../components/StatusBadge";
+import { DEFAULT_ADMIN_PAGE_SIZE } from "../../../constants/pagination";
 import { useAuthQuery } from "../../../hooks/useAuthQuery";
+import { queryKeys } from "../../../lib/queryKeys";
 import { TenantInspectionAPIs } from "../../../services/apis/tenant/TenantInspectionAPIs";
 import { formatCurrency, formatDate } from "../../../utils/Formatter";
 import styles from "./TenantInspectionsListPage.module.css";
 
 export const TenantInspectionsListPage: React.FC = () => {
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
+  const [pageSize, setPageSize] = useState(DEFAULT_ADMIN_PAGE_SIZE);
 
-  const { data, loading, error, refetch } = useAuthQuery(
+  const { data, isPending, isFetching, isError, parsedError, refetch } = useAuthQuery(
     (signal) => TenantInspectionAPIs.getMyInspections({ page, pageSize }, signal),
-    [page, pageSize]
+    queryKeys.inspections.tenantList({ page, pageSize })
   );
 
   const items = data?.items ?? [];
@@ -46,34 +51,45 @@ export const TenantInspectionsListPage: React.FC = () => {
         description="View move-out inspection reports and security deposit settlements for your leases."
       />
 
-      {error && <div className="alert alert-error">{error}</div>}
-
-      <div className="statsRow">
-        <StatCard label="Inspection Reports" value={totalCount} variant="primary" />
-        <StatCard label="Deposit Refund Due (Page)" value={formatCurrency(totalRefund)} variant="success" />
-        <StatCard
-          label="Shortfall Billed (Page)"
-          value={formatCurrency(totalBilled)}
-          variant={totalBilled > 0 ? "danger" : "default"}
-          footerLink={{ to: "/tenant/invoices", label: "Pay Invoices" }}
-        />
-      </div>
+      {isPending ? (
+        <StatCardSkeleton count={3} label="Loading move-out settlements..." />
+      ) : (
+        <div className="statsRow">
+          <StatCard label="Inspection Reports" value={totalCount} variant="primary" />
+          <StatCard
+            label="Deposit Refund Due (Page)"
+            value={formatCurrency(totalRefund)}
+            variant="success"
+          />
+          <StatCard
+            label="Shortfall Billed (Page)"
+            value={formatCurrency(totalBilled)}
+            variant={totalBilled > 0 ? "danger" : "default"}
+            footerLink={{ to: "/tenant/invoices", label: "Pay Invoices" }}
+          />
+        </div>
+      )}
 
       <div className="contentGrid">
         <LongSection
           title="My Inspection Reports"
           headerAction={
             <button type="button" className="btn btn-outline btn-sm" onClick={() => void refetch()}>
-              Refresh
+              {isFetching && !isPending ? "Refreshing..." : "Refresh"}
             </button>
           }
         >
-          {loading ? (
-            <p className={styles.emptyText}>Loading your move-out inspections...</p>
+          {isPending ? (
+            <TableSkeleton rows={5} columns={7} label="Loading your move-out inspections..." />
+          ) : isError ? (
+            <ErrorState error={parsedError} onRetry={() => void refetch()} />
           ) : items.length === 0 ? (
-            <p className={styles.emptyText}>
-              No move-out inspection reports have been recorded for your leases yet.
-            </p>
+            <EmptyState
+              title="No Move-Out Inspections"
+              description="No move-out inspection reports have been recorded for your leases yet."
+              actionLabel="View My Leases"
+              actionTo="/leases"
+            />
           ) : (
             <>
               <div className={styles.tableWrap}>
@@ -120,9 +136,7 @@ export const TenantInspectionsListPage: React.FC = () => {
                         <td>
                           <StatusBadge
                             status={
-                              rep.isFinalized
-                                ? rep.settlementInvoiceStatus || "Unpaid"
-                                : "Open"
+                              rep.isFinalized ? rep.settlementInvoiceStatus || "Unpaid" : "Open"
                             }
                           />
                         </td>
@@ -159,7 +173,10 @@ export const TenantInspectionsListPage: React.FC = () => {
           title="Understanding Your Deposit"
           items={[
             { label: "Damages ≤ Deposit", value: "Difference is refunded to you" },
-            { label: "Damages > Deposit", value: "Shortfall billed via Inspection Settlement invoice" },
+            {
+              label: "Damages > Deposit",
+              value: "Shortfall billed via Inspection Settlement invoice",
+            },
             { label: "Questions?", value: "Review itemized damages or pay via My Invoices" },
           ]}
         />

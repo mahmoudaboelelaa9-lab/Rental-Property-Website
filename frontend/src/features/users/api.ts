@@ -1,4 +1,4 @@
-import { apiClient } from "../../api/axiosClient";
+import { apiClient } from "../../services/apis/client";
 import type { PagedResult } from "../billing/types";
 import type {
   AdminManageableStatus,
@@ -11,13 +11,13 @@ import type {
 } from "./types";
 
 export const usersApi = {
-  async getMe(): Promise<UserProfile> {
-    const { data } = await apiClient.get<UserProfile>("/users/me");
+  async getMe(signal?: AbortSignal): Promise<UserProfile> {
+    const { data } = await apiClient.get<UserProfile>("/users/me", { signal });
     return data;
   },
 
-  async getById(id: number): Promise<UserProfile> {
-    const { data } = await apiClient.get<UserProfile>(`/users/${id}`);
+  async getById(id: number, signal?: AbortSignal): Promise<UserProfile> {
+    const { data } = await apiClient.get<UserProfile>(`/users/${id}`, { signal });
     return data;
   },
 
@@ -31,8 +31,12 @@ export const usersApi = {
     return data;
   },
 
-  async getAllUsers(filters: AdminUsersFilter = {}): Promise<PagedResult<UserListItem>> {
+  async getAllUsers(
+    filters: AdminUsersFilter = {},
+    signal?: AbortSignal
+  ): Promise<PagedResult<UserListItem>> {
     const { data } = await apiClient.get<PagedResult<UserListItem>>("/admin/users", {
+      signal,
       params: {
         role: filters.role || undefined,
         status: filters.status || undefined,

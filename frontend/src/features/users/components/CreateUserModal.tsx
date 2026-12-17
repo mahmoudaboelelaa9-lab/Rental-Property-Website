@@ -1,6 +1,14 @@
-import React, { useEffect, useState } from "react";
-import { extractErrorMessage } from "../../../api/axiosClient";
+import React, { useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useForm } from "react-hook-form";
+import { BaseModal } from "../../../components/modal/BaseModal";
 import { PasswordInput } from "../../../components/PasswordInput";
+import { InlineSpinner } from "../../../components/skeleton";
+import { useToast } from "../../../hooks/useToast";
+import { queryClient } from "../../../lib/queryClient";
+import { queryKeys } from "../../../lib/queryKeys";
+import { createUserSchema } from "../../../schemas/userSchemas";
+import { getErrorMessage } from "../../../utils/ErrorHandling";
 import { getLocalTodayStr } from "../../../utils/validation";
 import { usersApi } from "../api";
 
@@ -10,156 +18,219 @@ interface Props {
   onCreated: () => void;
 }
 
-export const CreateUserModal: React.FC<Props> = ({ open, onClose, onCreated }) => {
-  const [form, setForm] = useState({
-    fName: "",
-    lName: "",
-    userName: "",
-    email: "",
-    password: "",
-    phone: "",
-    dateOfBirth: "",
+interface CreateAdminFormValues {
+  fName: string;
+  lName: string;
+  userName: string;
+  email: string;
+  password: string;
+  phone?: string;
+  dateOfBirth?: string;
+}
+
+const adminOnlySchema = createUserSchema.omit({ role: true });
+
+interface BodyProps {
+  onClose: () => void;
+  onCreated: () => void;
+  busy: boolean;
+  setBusy: (busy: boolean) => void;
+}
+
+const CreateUserModalBody: React.FC<BodyProps> = ({ onClose, onCreated, busy, setBusy }) => {
+  const toast = useToast();
+  const [serverError, setServerError] = useState("");
+
+  const {
+    register,
+    handleSubmit,
+    formState: { errors },
+  } = useForm<CreateAdminFormValues>({
+    resolver: zodResolver(adminOnlySchema),
+    defaultValues: {
+      fName: "",
+      lName: "",
+      userName: "",
+      email: "",
+      password: "",
+      phone: "",
+      dateOfBirth: "",
+    },
   });
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
 
-  useEffect(() => {
-    if (open) {
-      setForm({
-        fName: "",
-        lName: "",
-        userName: "",
-        email: "",
-        password: "",
-        phone: "",
-        dateOfBirth: "",
-      });
-      setError("");
-    }
-  }, [open]);
-
-  if (!open) return null;
-
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError("");
-    setSaving(true);
+  const onSubmit = async (values: CreateAdminFormValues) => {
+    setServerError("");
+    setBusy(true);
     try {
       await usersApi.createAdmin({
-        fName: form.fName.trim(),
-        lName: form.lName.trim(),
-        userName: form.userName.trim(),
-        email: form.email.trim(),
-        password: form.password,
-        phone: form.phone.trim() || undefined,
-        dateOfBirth: form.dateOfBirth || undefined,
+        fName: values.fName.trim(),
+        lName: values.lName.trim(),
+        userName: values.userName.trim(),
+        email: values.email.trim(),
+        password: values.password,
+        phone: values.phone?.trim() || undefined,
+        dateOfBirth: values.dateOfBirth || undefined,
       });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.users.all });
+      toast.success("Admin account provisioned successfully.");
       onCreated();
       onClose();
     } catch (err) {
-      setError(extractErrorMessage(err, "Failed to create Admin account."));
+      setServerError(getErrorMessage(err, "Failed to create Admin account."));
     } finally {
-      setSaving(false);
+      setBusy(false);
     }
   };
 
   return (
-    <div
-      className="modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="create-user-modal-title"
-      onClick={() => !saving && onClose()}
-    >
-      <div className="modal-card modal-card-lg" onClick={(e) => e.stopPropagation()}>
-        <h3 id="create-user-modal-title">Add New Admin</h3>
-        <p className="subtitle" style={{ marginBottom: "1rem" }}>
-          Provision a new platform administrator with encrypted PBKDF2 password storage.
-        </p>
+    <>
+      {serverError && (
+        <div className="alert alert-error" role="alert">
+          {serverError}
+        </div>
+      )}
 
-        {error && <div className="alert alert-error">{error}</div>}
+      <form onSubmit={handleSubmit(onSubmit)} className="form" noValidate>
+        <div className="form-row">
+          <label htmlFor="create-admin-fname">
+            First Name *
+            <input
+              id="create-admin-fname"
+              maxLength={50}
+              aria-invalid={Boolean(errors.fName)}
+              {...register("fName")}
+            />
+            {errors.fName && (
+              <span className="field-error" role="alert">
+                {errors.fName.message}
+              </span>
+            )}
+          </label>
+          <label htmlFor="create-admin-lname">
+            Last Name *
+            <input
+              id="create-admin-lname"
+              maxLength={50}
+              aria-invalid={Boolean(errors.lName)}
+              {...register("lName")}
+            />
+            {errors.lName && (
+              <span className="field-error" role="alert">
+                {errors.lName.message}
+              </span>
+            )}
+          </label>
+        </div>
 
-        <form onSubmit={handleSubmit} className="form">
-          <div className="form-row">
-            <label>
-              First Name *
-              <input name="fName" required maxLength={50} value={form.fName} onChange={handleChange} />
-            </label>
-            <label>
-              Last Name *
-              <input name="lName" required maxLength={50} value={form.lName} onChange={handleChange} />
-            </label>
-          </div>
-
-          <div className="form-row">
-            <label>
-              Username *
-              <input
-                name="userName"
-                required
-                minLength={3}
-                maxLength={50}
-                value={form.userName}
-                onChange={handleChange}
-              />
-            </label>
-            <label>
-              Email *
-              <input
-                type="email"
-                name="email"
-                required
-                maxLength={100}
-                value={form.email}
-                onChange={handleChange}
-              />
-            </label>
-          </div>
-
-          <label>
-            Password * (min 6 characters)
-            <PasswordInput
-              name="password"
-              required
-              minLength={6}
+        <div className="form-row">
+          <label htmlFor="create-admin-username">
+            Username *
+            <input
+              id="create-admin-username"
+              maxLength={50}
+              aria-invalid={Boolean(errors.userName)}
+              {...register("userName")}
+            />
+            {errors.userName && (
+              <span className="field-error" role="alert">
+                {errors.userName.message}
+              </span>
+            )}
+          </label>
+          <label htmlFor="create-admin-email">
+            Email *
+            <input
+              id="create-admin-email"
+              type="email"
               maxLength={100}
-              value={form.password}
-              onChange={handleChange}
+              aria-invalid={Boolean(errors.email)}
+              {...register("email")}
+            />
+            {errors.email && (
+              <span className="field-error" role="alert">
+                {errors.email.message}
+              </span>
+            )}
+          </label>
+        </div>
+
+        <label htmlFor="create-admin-password">
+          Password * (min 6 characters)
+          <PasswordInput
+            id="create-admin-password"
+            maxLength={100}
+            aria-invalid={Boolean(errors.password)}
+            {...register("password")}
+          />
+          {errors.password && (
+            <span className="field-error" role="alert">
+              {errors.password.message}
+            </span>
+          )}
+        </label>
+
+        <div className="form-row">
+          <label htmlFor="create-admin-phone">
+            Phone (Optional)
+            <input
+              id="create-admin-phone"
+              maxLength={20}
+              aria-invalid={Boolean(errors.phone)}
+              {...register("phone")}
+            />
+            {errors.phone && (
+              <span className="field-error" role="alert">
+                {errors.phone.message}
+              </span>
+            )}
+          </label>
+          <label htmlFor="create-admin-dob">
+            Date of Birth (Optional)
+            <input
+              id="create-admin-dob"
+              type="date"
+              min="1900-01-01"
+              max={getLocalTodayStr()}
+              {...register("dateOfBirth")}
             />
           </label>
+        </div>
 
-          <div className="form-row">
-            <label>
-              Phone (Optional)
-              <input name="phone" maxLength={20} value={form.phone} onChange={handleChange} />
-            </label>
-            <label>
-              Date of Birth (Optional)
-              <input
-                type="date"
-                name="dateOfBirth"
-                min="1900-01-01"
-                max={getLocalTodayStr()}
-                value={form.dateOfBirth}
-                onChange={handleChange}
-              />
-            </label>
-          </div>
+        <div className="modal-actions">
+          <button type="button" className="btn btn-outline" disabled={busy} onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={busy}>
+            {busy && <InlineSpinner />}
+            {busy ? "Creating..." : "Create Admin"}
+          </button>
+        </div>
+      </form>
+    </>
+  );
+};
 
-          <div className="modal-actions">
-            <button type="button" className="btn btn-outline" disabled={saving} onClick={onClose}>
-              Cancel
-            </button>
-            <button type="submit" className="btn btn-primary" disabled={saving}>
-              {saving ? "Creating..." : "Create Admin"}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+export const CreateUserModal: React.FC<Props> = ({ open, onClose, onCreated }) => {
+  const [busy, setBusy] = useState(false);
+
+  return (
+    <BaseModal
+      open={open}
+      title="Add New Admin"
+      subtitle="Provision a new platform administrator with encrypted PBKDF2 password storage."
+      titleId="create-user-modal-title"
+      size="lg"
+      busy={busy}
+      onClose={onClose}
+    >
+      {open && (
+        <CreateUserModalBody
+          onClose={onClose}
+          onCreated={onCreated}
+          busy={busy}
+          setBusy={setBusy}
+        />
+      )}
+    </BaseModal>
   );
 };

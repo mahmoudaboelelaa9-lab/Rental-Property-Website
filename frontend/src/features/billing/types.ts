@@ -1,23 +1,10 @@
-export type InvoiceStatus =
-  | "Unpaid"
-  | "Paid"
-  | "Partially Paid"
-  | "Overdue"
-  | "Cancelled";
+export type InvoiceStatus = "Unpaid" | "Paid" | "Partially Paid" | "Overdue" | "Cancelled";
 
 export type InvoiceType =
-  | "Monthly Rent"
-  | "Security Deposit"
-  | "Penalty Adjustment"
-  | "Inspection Settlement"
-  | "Utility";
+  "Monthly Rent" | "Security Deposit" | "Penalty Adjustment" | "Inspection Settlement" | "Utility";
 
 export type PaymentMethod =
-  | "Bank Transfer"
-  | "Credit Card"
-  | "Debit Card"
-  | "Cash"
-  | "Digital Wallet";
+  "Bank Transfer" | "Credit Card" | "Debit Card" | "Cash" | "Digital Wallet";
 
 export const INVOICE_STATUS_OPTIONS: InvoiceStatus[] = [
   "Unpaid",

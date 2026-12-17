@@ -30,11 +30,7 @@ export interface UpdateServicePackagePayload {
 }
 
 export type ServiceOrderStatus =
-  | "Pending"
-  | "Confirmed"
-  | "In Progress"
-  | "Completed"
-  | "Cancelled";
+  "Pending" | "Confirmed" | "In Progress" | "Completed" | "Cancelled";
 
 export interface ServiceOrderItem {
   packageId: number;
