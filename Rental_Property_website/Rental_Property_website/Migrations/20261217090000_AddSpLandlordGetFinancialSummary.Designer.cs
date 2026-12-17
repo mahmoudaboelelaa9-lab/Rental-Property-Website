@@ -1157,7 +1157,12 @@ namespace Rental_Property_website.Migrations
                     b.HasIndex(new[] { "UserName" }, "UQ_Users_UserName")
                         .IsUnique();
 
-                    b.ToTable("Users", (string)null);
+                    b.ToTable("Users", (string)null, t =>
+                        {
+                            t.HasTrigger("TR_Users_Validate");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("Rental_Property_website.Models.VwLandlordRating", b =>

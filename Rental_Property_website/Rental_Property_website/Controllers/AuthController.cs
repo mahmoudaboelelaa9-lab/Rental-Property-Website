@@ -2,7 +2,9 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Rental_Property_website.DTOs.Auth;
+using Rental_Property_website.Security;
 using Rental_Property_website.Services.Interfaces;
 
 namespace Rental_Property_website.Controllers;
@@ -20,18 +22,22 @@ public class AuthController : ControllerBase
     }
 
     [HttpPost("register")]
+    [EnableRateLimiting(RateLimitPolicies.OtpEmail)]
     public async Task<ActionResult<RegisterPendingResponseDto>> Register([FromBody] RegisterDto dto)
         => Ok(await _authService.RegisterAsync(dto));
 
     [HttpPost("verify-otp")]
+    [EnableRateLimiting(RateLimitPolicies.AuthStrict)]
     public async Task<ActionResult<AuthResponseDto>> VerifyOtp([FromBody] VerifyOtpDto dto)
         => Ok(await _authService.VerifyOtpAsync(dto));
 
     [HttpPost("resend-otp")]
+    [EnableRateLimiting(RateLimitPolicies.OtpEmail)]
     public async Task<IActionResult> ResendOtp([FromBody] ResendOtpDto dto)
         => Ok(new { message = await _authService.ResendOtpAsync(dto) });
 
     [HttpPost("login")]
+    [EnableRateLimiting(RateLimitPolicies.AuthStrict)]
     public async Task<ActionResult<AuthResponseDto>> Login([FromBody] LoginDto dto)
         => Ok(await _authService.LoginAsync(dto));
 

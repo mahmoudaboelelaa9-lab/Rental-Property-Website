@@ -1,0 +1,98 @@
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgba(15, 23, 42, 0.58);
+}
+
+.dialog {
+  width: 100%;
+  max-width: 460px;
+  background: var(--surface-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  padding: 1.45rem;
+  box-shadow: var(--shadow-lg);
+}
+
+.title {
+  margin: 0 0 0.55rem;
+  font-size: 1.12rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.message {
+  margin: 0 0 1.25rem;
+  font-size: 0.93rem;
+  line-height: 1.5;
+  color: var(--text-secondary-color);
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.btn {
+  padding: 0.55rem 1.05rem;
+  border-radius: 8px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+
+.btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.btnCancel {
+  background: var(--surface-card);
+  color: var(--text-body-color);
+  border-color: var(--border-strong);
+}
+
+.btnCancel:hover:not(:disabled) {
+  background: var(--surface-subtle);
+}
+
+.btnPrimary {
+  background: var(--accent-primary);
+  color: #ffffff;
+}
+
+.btnPrimary:hover:not(:disabled) {
+  background: var(--accent-primary-hover);
+}
+
+.btnDanger {
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.btnDanger:hover:not(:disabled) {
+  background: #b91c1c;
+}
+
+.btnSuccess {
+  background: #16a34a;
+  color: #ffffff;
+}
+
+.btnSuccess:hover:not(:disabled) {
+  background: #15803d;
+}
+
+.btnWarning {
+  background: var(--accent-warning-bg);
+  color: var(--accent-warning);
+  border-color: var(--accent-warning);
+}

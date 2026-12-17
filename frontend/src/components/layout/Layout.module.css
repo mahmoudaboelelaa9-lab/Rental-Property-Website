@@ -1,0 +1,29 @@
+.layoutContainer {
+  width: 100%;
+  max-width: var(--max-content-width, 1400px);
+  margin: 0 auto;
+  padding: 1.5rem;
+}
+
+.bannerSlot {
+  margin-bottom: 1.25rem;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  min-width: 0;
+}
+
+@media (max-width: 1024px) {
+  .layoutContainer {
+    padding: 1.25rem;
+  }
+}
+
+@media (max-width: 768px) {
+  .layoutContainer {
+    padding: 1rem;
+  }
+}

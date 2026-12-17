@@ -97,58 +97,82 @@ To satisfy the `DB_Project.pdf` requirement of **at least 5 Stored Procedures (3
   - Every request DTO has a FluentValidation validator returning HTTP `400 Bad Request` with field-level errors.
   - `ExceptionHandlingMiddleware` catches `KeyNotFoundException` (`404`), `UnauthorizedAccessException` (`403`), `InvalidOperationException` / domain exceptions (`400` or `409`), and SQL Server `SqlException` business errors `50051–50066` from the retained SPs (`400`/`409` with clean ProblemDetails messages).
 - **Pagination & Human-Readable Lookup Contract:**
-  - List endpoints accept `?page=1&pageSize=20&sortBy=&sortDir=asc|desc` and return `PagedResult<T>`.
+  - List endpoints accept `?page=1&pageSize=20&sortBy=&sortDir=asc|desc` and return `PagedResult<T>` (strict `MaxPageSize = 100` enforced via `PaginationParams`).
   - Every response DTO includes human-readable display fields (`tenantName`, `landlordName`, `propertyAddress`, `district`, `packageTitle`, etc.) so the Frontend never displays raw IDs.
+
+### 2.4 Mandatory Senior ASP.NET Core Production-Grade Backend Standards
+Every backend controller, service, middleware, and configuration must strictly uphold these 5 production standards:
+1. **Security & Authorization:**
+   - **Prevent IDOR (Resource-Based Authorization):** Never rely solely on `[Authorize]` or role attributes; verify resource ownership against `ClaimTypes.NameIdentifier` before reading, updating, or deleting user-owned entities (`403 Forbidden` / `404 Not Found`).
+   - **Rate Limiting:** Enforce ASP.NET Core Rate Limiting (`AddRateLimiter` / `[EnableRateLimiting]` via `RateLimitPolicies`) on Login, Register, Verify-OTP, Resend-OTP, and Password Change endpoints (`429 Too Many Requests` RFC 7807 ProblemDetails).
+   - **Secrets & CORS:** Bind `JwtOptions`, `EmailSettingsOptions`, and `CorsOptions` via `IOptions<T>` from User Secrets / environment variables (never hardcode secrets in code or `appsettings.json`). Restrict CORS explicitly to configured frontend origins (`Cors:AllowedOrigins`).
+   - **Secure File Uploads:** Validate strict file sizes and magic-byte signatures, randomize stored filenames with `Guid`, and abstract storage behind `IFileStorageService`.
+2. **Database & EF Core Performance:**
+   - **Mandatory Pagination:** Never return unbounded table scans; enforce `PaginationParams` (`MaxPageSize = 100`) and `PagedResult<T>` metadata on collection endpoints.
+   - **Read Optimization:** Use `.AsNoTracking()` on read queries, project directly into DTOs with `.Select(...)`, and avoid N+1 query loops.
+   - **Indexing, Triggers & Delete Behavior:** Maintain explicit indexes on filtered/sorted columns, `OnDelete(...)` rules preventing SQL Server multiple cascade paths, `HasTrigger(...)` on all triggered tables (`Users`, `Penalty`, `Invoices`, `Maintenance_Request`, `Expenses`, etc.), and on-demand per-request connections (`Pooling = false`, `ConnectTimeout = 30`, `ConnectRetryCount = 3`, `ConnectRetryInterval = 5`, `CommandTimeout(60)`).
+   - **Transactions & Concurrency:** Wrap multi-step financial/state mutations in `IDbContextTransaction` or transactional Stored Procedures (`UPDLOCK, HOLDLOCK`) and guard concurrent updates.
+3. **Error Handling & Observability:**
+   - **Global Exception Handling:** Use centralized `IExceptionHandler` (`GlobalExceptionHandler`) returning RFC 7807 `ProblemDetails` (`application/problem+json`, mapping SQL `50xxx`/`51xxx` errors to `400`/`403`/`404`/`409`) without controller `try/catch` clutter or leaking raw exceptions/SQL internals.
+   - **Structured Logging:** Use `ILogger<T>` with structured message templates and `TraceId` (never `Console.WriteLine`).
+4. **Architecture, Validation & Time:**
+   - **Thin Controllers & Real Validation:** Delegate all business rules to `Services/` and validate DTOs + cross-field rules using `FluentValidation` (`FluentValidationActionFilter` returning RFC 7807 `ValidationProblemDetails`).
+   - **UTC Time Everywhere:** Use `DateTime.UtcNow` / `DateTimeOffset.UtcNow` for storage, comparisons, OTPs, token expiry, and timestamps (converting to Egypt local date/time only when displaying or matching SQL `DATE` columns via `AppClock`).
+   - **Consistent HTTP Contracts:** Return accurate status codes (`200`, `201`, `204`, `400`, `401`, `403`, `404`, `409`, `429`, `503`).
+5. **.NET Resilience & Resource Management:**
+   - **CancellationToken Propagation:** Accept `CancellationToken` in controller actions and propagate through service methods, EF Core calls, and async I/O.
+   - **Offload Slow Work & DI Hygiene:** Avoid blocking HTTP requests on slow non-critical work (`Channel<T>` + `BackgroundService`), never inject `Scoped` services (`AppDbContext`) into Singletons/Hosted Services directly (use `IServiceScopeFactory` / `CreateAsyncScope`), and use `IHttpClientFactory` instead of `new HttpClient()`.
 
 ---
 
 ## 3. Frontend Architecture (React + TypeScript)
 
-### 3.1 Project Structure (`frontend`)
+### 3.1 Target Modular Feature-Based Architecture + CSS Modules (`frontend`)
+All new and refactored frontend modules follow the modular feature-based structure with co-located `*.module.css` files and shared theme CSS variables (`src/index.css` & `src/App.css`):
 ```text
 frontend/
 ├── src/
-│   ├── api/
-│   │   ├── client.ts         # Base URL, Bearer token interceptor, 401/403 (USER_BANNED) handler
-│   │   └── queryClient.ts    # TanStack Query configuration
-│   ├── auth/
-│   │   ├── AuthContext.tsx   # User session, role, login/logout/refresh state
-│   │   ├── ProtectedRoute.tsx # Redirects unauthenticated or wrong-role users
-│   │   └── BanBannerContext.tsx # Captures USER_BANNED payload and routes to BannedAccountPage
-│   ├── layouts/
-│   │   ├── PublicLayout.tsx
-│   │   ├── TenantLayout.tsx
-│   │   ├── LandlordLayout.tsx
-│   │   └── AdminLayout.tsx
-│   ├── components/           # Shared UI primitives
-│   │   ├── DataTable.tsx     # Sorting, filtering, group-by, pagination, CSV export
-│   │   ├── EntitySelect.tsx  # Searchable dropdown displaying Names/Addresses (never raw IDs)
-│   │   ├── KpiCard.tsx       # Managerial metric card (value, min/max/avg subtitle, delta)
-│   │   ├── ChartCard.tsx     # Recharts wrapper (Bar, Line, Pie, Area)
-│   │   ├── StatusBadge.tsx   # Consistent color-coded status pills
-│   │   ├── ConfirmDialog.tsx
-│   │   ├── FormModal.tsx
-│   │   └── ToastProvider.tsx
-│   ├── features/             # Strictly isolated per-module folders
-│   │   ├── auth/
-│   │   ├── admin-users/
-│   │   ├── properties/
-│   │   ├── moderation/
-│   │   ├── amenities/
-│   │   ├── viewings/
-│   │   ├── reviews/
-│   │   ├── applications/
-│   │   ├── leases/
-│   │   ├── billing/
-│   │   ├── complaints/
-│   │   ├── governance/
-│   │   ├── maintenance/
-│   │   ├── inspections/
-│   │   ├── marketplace/
-│   │   ├── expenses/
-│   │   └── reports/
+│   ├── index.css             # Light & Dark CSS custom property design tokens
+│   ├── App.css               # Global .container (1400px), .statsRow, .contentGrid utilities
+│   ├── assets/
+│   ├── components/
+│   │   ├── layout/           # Layout.tsx + Layout.module.css (max-width 1400px shell)
+│   │   ├── banner/           # SubBanner.tsx + SubBanner.module.css (title, icon, actions, back link)
+│   │   ├── card/             # StatCard.tsx + StatCard.module.css (KPI / stat summary cards)
+│   │   ├── section/          # QuickInfoSection.tsx & LongSection.tsx (+ *.module.css)
+│   │   ├── modal/            # ConfirmModal.tsx + ConfirmModal.module.css (destructive/confirm dialogs)
+│   │   ├── preview/          # AttachmentsAndLinksSection.tsx
+│   │   └── common/           # PageSeo.tsx, Pagination.tsx, PasswordInput.tsx, StatusBadge.tsx
+│   ├── contexts/             # AuthContext.tsx, BanBannerContext.tsx, ThemeContext.tsx (bridged from auth/ & context/)
+│   ├── hooks/                # useAuthQuery.ts (abort-safe authenticated fetch hook)
+│   ├── pages/                # Modular role/feature pages (each with co-located *.module.css)
+│   │   ├── landing/          # Public landing / property browse pages
+│   │   ├── auth/             # LoginPage, RegisterPage / OTP
+│   │   ├── admin/            # users/, properties/, complaints/, invoices/, penalties/, services/, reports/, amenities/
+│   │   ├── landlord/         # properties/, applications/, leases/, maintenance/, inspections/, services/, expenses/, finances/
+│   │   ├── tenant/           # properties/, viewings/, applications/, leases/, invoices/, maintenance/, complaints/, reviews/
+│   │   └── user/             # Shared profile/account pages
+│   ├── services/
+│   │   └── apis/
+│   │       ├── client.ts     # Central Axios client with JWT & ProblemDetails error interceptors
+│   │       ├── admin/        # Admin-scoped API modules
+│   │       ├── landlord/     # Landlord-scoped API modules
+│   │       ├── tenant/       # Tenant-scoped API modules
+│   │       └── shared/       # AuthAPIs.ts, UserAPIs.ts, PropertyAPIs.ts
+│   ├── types/
+│   │   ├── dtos/             # Feature DTOs (MaintenanceDtos.ts, InspectionDtos.ts, ReportDtos.ts, etc.)
+│   │   └── responses/        # GenericAPIResponse.ts, PagedResponse.ts, ProblemDetails.ts
+│   ├── utils/
+│   │   ├── ErrorHandling.ts  # Centralized RFC 7807 ProblemDetails parser
+│   │   └── Formatter.ts      # formatDateTime, formatDate, formatCurrency, formatPercentage
+│   ├── features/             # Existing implemented feature modules (preserved alongside progressive pages/ modules)
+│   ├── layouts/              # Role Sidebar Shells (PublicLayout, TenantLayout, LandlordLayout, AdminLayout)
 │   └── routes/AppRoutes.tsx  # Central route registry grouped by layout & role
 ```
+**Component & Styling Conventions:**
+- Separate list, detail, create, and edit views inside `pages/<role>/<feature>/`, each paired with a co-located `*.module.css`.
+- Compose pages with `<Layout>`, `<PageSeo>`, `<SubBanner>`, `.container` (`max-width: 1400px`), `.statsRow` (`repeat(auto-fit, minmax(250px, 1fr))`) + `<StatCard>`, `.contentGrid` (`1fr 350px`) + `<LongSection>` + `<QuickInfoSection>`, `<Pagination>`, and `<ConfirmModal>`.
+- Responsive breakpoints `@media (max-width: 1024px)` and `@media (max-width: 768px)` in `*.module.css`.
 
 ### 3.2 Operation-Oriented Navigation Design (Per Role)
 Menus are organized strictly around **what users do**, never around database table names:
@@ -753,3 +777,17 @@ This checklist maps **100%** of the official `DB_Project.pdf` evaluation criteri
 - [ ] All **10 Managerial Reports** and **4 Detailed Reports** render cleanly in React with charts, group-by, sorting, and filtering.
 - [ ] Zero raw numeric IDs appear in user-facing dropdowns, tables, or cards; every menu is operation-oriented.
 - [ ] Final soft copy contains `ID.txt`, Workload Document, Schema Report (with official Cairo University Cover Page), and runnable Project Source Files.
+
+---
+
+## 7. Phased Remaining Execution Roadmap (Batches 4–6)
+
+1. **Batch 4 — Module 7 + SP Migration #4 (`sp_Maintenance_RecordCost`):**
+   - **Backend:** `AddSpMaintenanceRecordCost` EF Core migration; `MaintenanceService` + `MaintenanceController` (Tenant lease ownership validation, Landlord start work, `resolve-internal` & `resolve-external` calling `sp_Maintenance_RecordCost` -> `Expenses`, Tenant close); `InspectionService` + `DepositSettlementService` + `InspectionsController` (1:1 move-out report, damage CRUD, `to-maintenance`, transactional `finalize` creating `Inspection Settlement` Tenant invoice when shortfall > 0). Also wire `ServiceOrderService` completion of maintenance-linked orders to `sp_Maintenance_RecordCost`.
+   - **Frontend (Modular `pages/` + `services/apis/` + `types/dtos/` + `*.module.css`):** Tenant Maintenance list/create modal & Move-Out Settlement view; Landlord Maintenance Board, Resolve Maintenance modal (Internal Service Order vs. External Contractor), and Move-Out Inspection + Deposit Settlement workflow.
+2. **Batch 5 — Modules 2–4 Remaining Gaps + SP Migration #5 (`sp_Property_Search`):**
+   - **Backend:** `AddSpPropertySearch` migration wired into `PropertyService.GetAvailableAsync` (with multi-`amenityIds`, sorting); `GET /api/properties/districts`; `GET /api/admin/properties/flagged` + Force-Delist; Amenity `409 Conflict` delete guard; Viewing cross-tenant overlap guard & `?propertyId=` filter; `ReviewService` + `ReviewsController` (3-way Property/Landlord/Tenant reviews + eligibility checks); Co-Occupants Tenant CRUD + `1 + co-occupants <= Max_Occupants`; `LandlordTenantDirectoryService` + `LandlordTenantsController`; `LeaseLifecycleBackgroundService` (daily expiry, monthly rent invoice generation, overdue marking).
+   - **Frontend (Modular `pages/` + `*.module.css`):** District dropdown + multi-amenity filter + sort on Browse Properties; Property Reviews section & Tenant `SubmitReviewModal`; `Admin/FlaggedPropertiesPage`; `Landlord/ReviewsAndRatingsPage` & `RateTenantModal`; `Landlord/TenantsDirectoryPage` & `TenantHistoryPage`; Tenant Co-Occupants interactive editor on Lease Details.
+3. **Batch 6 — Module 9 (14 GUI Reports) + Senior Standards QA + Final Submission:**
+   - **Backend:** `ManagerialReportServiceA` (M1–M5), `ManagerialReportServiceB` (M6–M10), `DetailedReportServiceC` (D1–D4), `ReportsController`, plus full pass verifying `CancellationToken`, pagination caps, IDOR checks, and FluentValidation across all endpoints.
+   - **Frontend:** Shared `DataTable` (group-by, multi-sort, filter, CSV export), `ChartCard` (Recharts), `Admin/ManagerialDashboardPage` (M1–M10), `Admin/DetailedReportsPage` (D1, D3, D4), `Landlord/LandlordReportsPage` (D2, D3), plus `README.md`, `ID.txt`, Workload Doc, Schema Report, and Live Demo Script.

@@ -48,5 +48,11 @@ public sealed class ConflictException : ApiException
 public sealed class TooManyRequestsException : ApiException
 {
     public TooManyRequestsException(string message)
-        : base(StatusCodes.Status429TooManyRequests, message) { }
+        : base(StatusCodes.Status429TooManyRequests, message, "RATE_LIMIT_EXCEEDED") { }
+}
+
+public sealed class ServiceUnavailableException : ApiException
+{
+    public ServiceUnavailableException(string message, string? errorCode = "SERVICE_UNAVAILABLE")
+        : base(StatusCodes.Status503ServiceUnavailable, message, errorCode) { }
 }

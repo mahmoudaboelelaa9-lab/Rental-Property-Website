@@ -94,12 +94,13 @@ export function extractBanError(err: unknown): BanErrorPayload | null {
 export function extractErrorMessage(err: unknown, fallback = "Something went wrong."): string {
   if (axios.isAxiosError(err)) {
     const data = err.response?.data as
-      | { message?: string; title?: string; errors?: Record<string, string[]> }
+      | { message?: string; detail?: string; title?: string; errors?: Record<string, string[]> }
       | string
       | undefined;
     if (typeof data === "string" && data.trim()) return data;
     if (data && typeof data === "object") {
       if (data.message) return data.message;
+      if (data.detail) return data.detail;
       if (data.errors) {
         const firstValidationError = Object.values(data.errors).flat().find(Boolean);
         if (firstValidationError) return firstValidationError;

@@ -1,0 +1,72 @@
+:root {
+  /* Modular Architecture Design Tokens (Light Theme) */
+  --surface-page: var(--bg-page, #f4f6f9);
+  --surface-card: var(--bg-card, #ffffff);
+  --surface-subtle: var(--bg-subtle, #f8fafc);
+  --surface-hover: var(--bg-hover, #f1f5f9);
+  --surface-input: var(--bg-input, #ffffff);
+
+  --text-primary: var(--text-heading, #0f172a);
+  --text-body-color: var(--text-body, #1e293b);
+  --text-secondary-color: var(--text-secondary, #475569);
+  --text-muted-color: var(--text-muted, #64748b);
+
+  --border-color: var(--border-default, #e2e8f0);
+  --border-strong: var(--border-input, #cbd5e1);
+
+  --accent-primary: var(--primary, #2563eb);
+  --accent-primary-hover: var(--primary-hover, #1d4ed8);
+  --accent-soft-surface: var(--accent-soft-bg, #eff6ff);
+  --accent-soft-ink: var(--accent-soft-text, #1d4ed8);
+  --accent-soft-ring: var(--accent-soft-border, #bfdbfe);
+
+  --accent-success: var(--badge-green-text, #15803d);
+  --accent-success-bg: var(--badge-green-bg, #dcfce7);
+  --accent-warning: var(--badge-amber-text, #b45309);
+  --accent-warning-bg: var(--badge-amber-bg, #fef3c7);
+  --accent-danger: var(--badge-red-text, #b91c1c);
+  --accent-danger-bg: var(--badge-red-bg, #fee2e2);
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+
+  --shadow-sm: var(--shadow-card, 0 1px 3px rgba(0, 0, 0, 0.04));
+  --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.07);
+  --shadow-lg: var(--shadow-dropdown, 0 12px 28px rgba(15, 23, 42, 0.12));
+
+  --max-content-width: 1400px;
+}
+
+[data-theme="dark"] {
+  --surface-page: var(--bg-page, #0b1120);
+  --surface-card: var(--bg-card, #111827);
+  --surface-subtle: var(--bg-subtle, #1e293b);
+  --surface-hover: var(--bg-hover, #263348);
+  --surface-input: var(--bg-input, #0f172a);
+
+  --text-primary: var(--text-heading, #f8fafc);
+  --text-body-color: var(--text-body, #f1f5f9);
+  --text-secondary-color: var(--text-secondary, #e2e8f0);
+  --text-muted-color: var(--text-muted, #cbd5e1);
+
+  --border-color: var(--border-default, #334155);
+  --border-strong: var(--border-input, #475569);
+
+  --accent-primary: var(--primary, #3b82f6);
+  --accent-primary-hover: var(--primary-hover, #2563eb);
+  --accent-soft-surface: var(--accent-soft-bg, rgba(59, 130, 246, 0.2));
+  --accent-soft-ink: var(--accent-soft-text, #bfdbfe);
+  --accent-soft-ring: var(--accent-soft-border, rgba(96, 165, 250, 0.4));
+
+  --accent-success: var(--badge-green-text, #86efac);
+  --accent-success-bg: var(--badge-green-bg, rgba(34, 197, 94, 0.2));
+  --accent-warning: var(--badge-amber-text, #fde68a);
+  --accent-warning-bg: var(--badge-amber-bg, rgba(245, 158, 11, 0.2));
+  --accent-danger: var(--badge-red-text, #fecaca);
+  --accent-danger-bg: var(--badge-red-bg, rgba(239, 68, 68, 0.22));
+
+  --shadow-sm: var(--shadow-card, 0 2px 8px rgba(0, 0, 0, 0.35));
+  --shadow-md: 0 6px 18px rgba(0, 0, 0, 0.45);
+  --shadow-lg: var(--shadow-dropdown, 0 12px 28px rgba(0, 0, 0, 0.55));
+}

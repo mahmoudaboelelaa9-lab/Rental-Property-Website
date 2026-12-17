@@ -5,6 +5,7 @@ import { BanBannerProvider } from "./auth/BanBannerContext";
 import { ThemeProvider } from "./context/ThemeContext";
 import { AppRoutes } from "./routes/AppRoutes";
 import "./styles.css";
+import "./App.css";
 
 export const App: React.FC = () => {
   return (

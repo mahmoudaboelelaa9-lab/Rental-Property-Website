@@ -1,6 +1,11 @@
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
+using FluentValidation;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -8,14 +13,81 @@ using Microsoft.OpenApi.Models;
 using Rental_Property_website.Data;
 using Rental_Property_website.Extensions;
 using Rental_Property_website.Middleware;
+using Rental_Property_website.Options;
+using Rental_Property_website.Security;
+using Rental_Property_website.Validation;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddControllers()
+builder.Services.Configure<JwtOptions>(builder.Configuration.GetSection(JwtOptions.SectionName));
+builder.Services.Configure<EmailSettingsOptions>(builder.Configuration.GetSection(EmailSettingsOptions.SectionName));
+builder.Services.Configure<CorsOptions>(builder.Configuration.GetSection(CorsOptions.SectionName));
+
+var configuredJwtKey = builder.Configuration[$"{JwtOptions.SectionName}:Key"];
+string effectiveJwtKey;
+var usingEphemeralDevKey = false;
+
+if (!string.IsNullOrWhiteSpace(configuredJwtKey))
+{
+    if (configuredJwtKey.Length < 32 && !builder.Environment.IsDevelopment())
+    {
+        throw new InvalidOperationException("Jwt:Key must be at least 32 characters in non-development environments.");
+    }
+    effectiveJwtKey = configuredJwtKey;
+}
+else if (builder.Environment.IsDevelopment())
+{
+    // Ephemeral dev-only signing key so no secret is ever hardcoded in source or appsettings.json.
+    effectiveJwtKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(48));
+    usingEphemeralDevKey = true;
+}
+else
+{
+    throw new InvalidOperationException(
+        "Jwt:Key is not configured. Set it via User Secrets or environment variables (Jwt__Key).");
+}
+
+builder.Services.PostConfigure<JwtOptions>(opts =>
+{
+    if (string.IsNullOrWhiteSpace(opts.Key))
+        opts.Key = effectiveJwtKey;
+});
+
+var jwtIssuer = builder.Configuration[$"{JwtOptions.SectionName}:Issuer"] ?? "RentalPropertyAPI";
+var jwtAudience = builder.Configuration[$"{JwtOptions.SectionName}:Audience"] ?? "RentalPropertyClient";
+
+var corsOptions = builder.Configuration.GetSection(CorsOptions.SectionName).Get<CorsOptions>() ?? new CorsOptions();
+var allowedOrigins = corsOptions.AllowedOrigins
+    .Where(o => !string.IsNullOrWhiteSpace(o))
+    .Select(o => o.Trim().TrimEnd('/'))
+    .Distinct(StringComparer.OrdinalIgnoreCase)
+    .ToArray();
+
+if (allowedOrigins.Length == 0)
+{
+    allowedOrigins =
+    [
+        "http://localhost:5173",
+        "https://localhost:5173",
+        "http://localhost:3000",
+        "http://localhost:4173"
+    ];
+}
+
+builder.Services.AddControllers(options =>
+    {
+        options.Filters.Add<FluentValidationActionFilter>();
+    })
     .AddJsonOptions(options =>
     {
         options.JsonSerializerOptions.ReferenceHandler = ReferenceHandler.IgnoreCycles;
     });
+
+builder.Services.AddValidatorsFromAssemblyContaining<Program>();
+builder.Services.AddHttpClient();
+
+builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 
 var rawConnectionString = builder.Configuration.GetConnectionString("DefaultConnection");
 var effectiveConnectionString = rawConnectionString;
@@ -42,10 +114,82 @@ builder.Services.AddDbContext<AppDbContext>(
 builder.Services.AddMemoryCache();
 builder.Services.AddApplicationServices();
 
-var jwtKey = builder.Configuration["Jwt:Key"]
-    ?? "PropertyRental_SuperSecret_DevKey_2026_ChangeInProd!";
-var jwtIssuer = builder.Configuration["Jwt:Issuer"] ?? "RentalPropertyAPI";
-var jwtAudience = builder.Configuration["Jwt:Audience"] ?? "RentalPropertyClient";
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+
+    options.AddPolicy(RateLimitPolicies.AuthStrict, httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 10,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
+
+    options.AddPolicy(RateLimitPolicies.OtpEmail, httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 5,
+                Window = TimeSpan.FromMinutes(5),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
+
+    options.AddPolicy(RateLimitPolicies.GlobalApi, httpContext =>
+        RateLimitPartition.GetSlidingWindowLimiter(
+            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: _ => new SlidingWindowRateLimiterOptions
+            {
+                PermitLimit = 120,
+                Window = TimeSpan.FromMinutes(1),
+                SegmentsPerWindow = 4,
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
+
+    options.OnRejected = async (context, cancellationToken) =>
+    {
+        var logger = context.HttpContext.RequestServices
+            .GetRequiredService<ILoggerFactory>()
+            .CreateLogger("RateLimiter");
+
+        var clientIp = context.HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        logger.LogWarning(
+            "Rate limit exceeded for {Method} {Path} from IP {ClientIp} (TraceId: {TraceId})",
+            context.HttpContext.Request.Method,
+            context.HttpContext.Request.Path,
+            clientIp,
+            context.HttpContext.TraceIdentifier);
+
+        var retryAfterSeconds = context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter)
+            ? Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds))
+            : 60;
+
+        context.HttpContext.Response.Headers.RetryAfter = retryAfterSeconds.ToString();
+        context.HttpContext.Response.ContentType = "application/problem+json";
+
+        var problem = new ProblemDetails
+        {
+            Type = "https://httpstatuses.com/429",
+            Title = "Too Many Requests",
+            Status = StatusCodes.Status429TooManyRequests,
+            Detail = $"Too many requests. Please wait {retryAfterSeconds} seconds and try again.",
+            Instance = context.HttpContext.Request.Path
+        };
+        problem.Extensions["traceId"] = context.HttpContext.TraceIdentifier;
+        problem.Extensions["code"] = "RATE_LIMIT_EXCEEDED";
+        problem.Extensions["message"] = problem.Detail;
+
+        await context.HttpContext.Response.WriteAsync(
+            JsonSerializer.Serialize(problem, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }),
+            cancellationToken);
+    };
+});
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
@@ -58,7 +202,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ValidateIssuerSigningKey = true,
             ValidIssuer = jwtIssuer,
             ValidAudience = jwtAudience,
-            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey))
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(effectiveJwtKey))
         };
     });
 
@@ -66,11 +210,12 @@ builder.Services.AddAuthorization();
 
 builder.Services.AddCors(options =>
 {
-    options.AddPolicy("AllowAll", policy =>
+    options.AddPolicy("FrontendCors", policy =>
     {
-        policy.AllowAnyOrigin()
+        policy.WithOrigins(allowedOrigins)
               .AllowAnyMethod()
-              .AllowAnyHeader();
+              .AllowAnyHeader()
+              .AllowCredentials();
     });
 });
 
@@ -101,8 +246,15 @@ builder.Services.AddSwaggerGen(c =>
 
 var app = builder.Build();
 
-app.UseCors("AllowAll");
-app.UseMiddleware<ExceptionHandlingMiddleware>();
+if (usingEphemeralDevKey)
+{
+    app.Logger.LogWarning(
+        "Jwt:Key is not set in configuration; generated a temporary Development signing key. " +
+        "Set a persistent key via: dotnet user-secrets set \"Jwt:Key\" \"<32+-char-secret>\"");
+}
+
+app.UseCors("FrontendCors");
+app.UseExceptionHandler();
 
 if (app.Environment.IsDevelopment())
 {
@@ -111,6 +263,7 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+app.UseRateLimiter();
 
 app.UseAuthentication();
 app.UseMiddleware<BanCheckMiddleware>();

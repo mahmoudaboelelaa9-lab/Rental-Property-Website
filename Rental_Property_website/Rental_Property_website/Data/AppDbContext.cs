@@ -758,7 +758,7 @@ public partial class AppDbContext : DbContext
 
         modelBuilder.Entity<User>(entity =>
         {
-            entity.ToTable("Users");
+            entity.ToTable("Users", tb => tb.HasTrigger("TR_Users_Validate"));
 
             entity.HasIndex(e => e.Email, "UQ_Users_Email").IsUnique();
             entity.HasIndex(e => e.UserName, "UQ_Users_UserName").IsUnique();

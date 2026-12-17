@@ -1,35 +1,42 @@
 using System.Net;
 using System.Net.Mail;
+using Microsoft.Extensions.Options;
+using Rental_Property_website.Exceptions;
+using Rental_Property_website.Options;
 
 namespace Rental_Property_website.Services
 {
     public class EmailService
     {
-        private readonly IConfiguration _config;
+        private readonly EmailSettingsOptions _emailOptions;
         private readonly ILogger<EmailService> _logger;
 
-        public EmailService(IConfiguration config, ILogger<EmailService> logger)
+        public EmailService(IOptions<EmailSettingsOptions> emailOptions, ILogger<EmailService> logger)
         {
-            _config = config;
+            _emailOptions = emailOptions.Value;
             _logger = logger;
         }
 
         public async Task SendOtpEmailAsync(string toEmail, string fullName, string otpCode)
         {
-            var emailSection = _config.GetSection("EmailSettings");
-            var smtpHost = emailSection["SmtpHost"] ?? "smtp.gmail.com";
-            var smtpPort = int.TryParse(emailSection["SmtpPort"], out var port) ? port : 587;
-            var senderEmail = emailSection["SenderEmail"];
-            var senderName = emailSection["SenderName"] ?? "Sakan";
-            var appPassword = emailSection["AppPassword"];
+            var smtpHost = string.IsNullOrWhiteSpace(_emailOptions.SmtpHost)
+                ? "smtp.gmail.com"
+                : _emailOptions.SmtpHost;
+            var smtpPort = _emailOptions.SmtpPort > 0 ? _emailOptions.SmtpPort : 587;
+            var senderEmail = _emailOptions.SenderEmail;
+            var senderName = string.IsNullOrWhiteSpace(_emailOptions.SenderName)
+                ? "Sakan"
+                : _emailOptions.SenderName;
+            var appPassword = _emailOptions.AppPassword;
 
             if (string.IsNullOrWhiteSpace(senderEmail) ||
                 string.IsNullOrWhiteSpace(appPassword) ||
-                appPassword.Contains("YOUR_GMAIL_APP_PASSWORD"))
+                appPassword.Contains("YOUR_GMAIL_APP_PASSWORD", StringComparison.OrdinalIgnoreCase))
             {
-                throw new InvalidOperationException(
-                    "Gmail SMTP is not configured. Please set EmailSettings:SenderEmail and EmailSettings:AppPassword in User Secrets or appsettings.Development.json."
-                );
+                _logger.LogError("SMTP settings are not configured; cannot send OTP email to {Email}.", toEmail);
+                throw new ServiceUnavailableException(
+                    "Email verification service is not configured. Please configure EmailSettings in User Secrets or environment variables.",
+                    "SMTP_NOT_CONFIGURED");
             }
 
             var htmlBody = $@"
@@ -71,7 +78,9 @@ namespace Rental_Property_website.Services
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Failed to send OTP email to {Email}", toEmail);
-                throw new InvalidOperationException("Failed to send verification email. Check Gmail SMTP settings.", ex);
+                throw new ServiceUnavailableException(
+                    "Unable to send verification email at the moment. Please try again shortly.",
+                    "SMTP_DELIVERY_FAILED");
             }
         }
     }

@@ -1,8 +1,10 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Rental_Property_website.DTOs.Common;
 using Rental_Property_website.DTOs.Users;
 using Rental_Property_website.Extensions;
+using Rental_Property_website.Security;
 using Rental_Property_website.Services.Interfaces;
 
 namespace Rental_Property_website.Controllers;
@@ -52,6 +54,7 @@ public class UsersController : ControllerBase
         => Ok(await _userService.UpdateMyProfileAsync(User.GetRequiredUserId(), dto));
 
     [HttpPut("me/password")]
+    [EnableRateLimiting(RateLimitPolicies.AuthStrict)]
     public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordDto dto)
     {
         await _userService.ChangePasswordAsync(User.GetRequiredUserId(), dto);
