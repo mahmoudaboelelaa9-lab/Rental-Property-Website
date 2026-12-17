@@ -22,8 +22,10 @@ export const governanceApi = {
   },
 
   async getMyComplaints(): Promise<ComplaintItem[]> {
-    const { data } = await apiClient.get<ComplaintItem[]>("/complaints/mine");
-    return data;
+    const { data } = await apiClient.get<PagedResult<ComplaintItem>>("/complaints/mine", {
+      params: { pageNumber: 1, pageSize: 100 },
+    });
+    return data.items;
   },
 
   async getMyComplaintLeases(): Promise<ComplaintLeaseOption[]> {
@@ -77,8 +79,10 @@ export const governanceApi = {
   },
 
   async getMyPenalties(): Promise<PenaltyItem[]> {
-    const { data } = await apiClient.get<PenaltyItem[]>("/penalties/mine");
-    return data;
+    const { data } = await apiClient.get<PagedResult<PenaltyItem>>("/penalties/mine", {
+      params: { pageNumber: 1, pageSize: 100 },
+    });
+    return data.items;
   },
 
   async getTenantPenaltyTargets(tenantId: number): Promise<TenantPenaltyTargets> {

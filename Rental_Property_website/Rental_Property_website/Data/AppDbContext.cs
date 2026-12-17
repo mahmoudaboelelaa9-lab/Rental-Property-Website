@@ -117,6 +117,7 @@ public partial class AppDbContext : DbContext
 
             entity.HasOne(d => d.Admin).WithMany(p => p.Complaints)
                 .HasForeignKey(d => d.AdminId)
+                .OnDelete(DeleteBehavior.ClientSetNull)
                 .HasConstraintName("FK_Complaint_Admin");
 
             entity.HasOne(d => d.Lease).WithMany(p => p.Complaints)
@@ -137,6 +138,7 @@ public partial class AppDbContext : DbContext
 
             entity.HasOne(d => d.Report).WithMany(p => p.DamageRecords)
                 .HasForeignKey(d => d.ReportId)
+                .OnDelete(DeleteBehavior.Cascade)
                 .HasConstraintName("FK_Damage_Record_Report");
         });
 
@@ -179,14 +181,17 @@ public partial class AppDbContext : DbContext
 
             entity.HasOne(d => d.MaintenanceReq).WithOne(p => p.Expense)
                 .HasForeignKey<Expense>(d => d.MaintenanceReqId)
+                .OnDelete(DeleteBehavior.ClientSetNull)
                 .HasConstraintName("FK_Expenses_MaintReq");
 
             entity.HasOne(d => d.Order).WithOne(p => p.Expense)
                 .HasForeignKey<Expense>(d => d.OrderId)
+                .OnDelete(DeleteBehavior.ClientSetNull)
                 .HasConstraintName("FK_Expenses_Order");
 
             entity.HasOne(d => d.Penalty).WithOne(p => p.Expense)
                 .HasForeignKey<Expense>(d => d.PenaltyId)
+                .OnDelete(DeleteBehavior.ClientSetNull)
                 .HasConstraintName("FK_Expenses_Penalty");
         });
 
@@ -211,6 +216,7 @@ public partial class AppDbContext : DbContext
 
             entity.HasOne(d => d.Invoice).WithOne(p => p.InspectionReport)
                 .HasForeignKey<InspectionReport>(d => d.InvoiceId)
+                .OnDelete(DeleteBehavior.ClientSetNull)
                 .HasConstraintName("FK_Inspection_Report_Invoice");
 
             entity.HasOne(d => d.Lease).WithOne(p => p.InspectionReport)
@@ -253,6 +259,7 @@ public partial class AppDbContext : DbContext
 
             entity.HasOne(d => d.LastAdjustedByNavigation).WithMany(p => p.AdjustedInvoices)
                 .HasForeignKey(d => d.LastAdjustedBy)
+                .OnDelete(DeleteBehavior.ClientSetNull)
                 .HasConstraintName("FK_Invoices_LastAdjustedBy");
 
             entity.HasOne(d => d.Lease).WithMany(p => p.Invoices)
@@ -349,6 +356,7 @@ public partial class AppDbContext : DbContext
 
             entity.HasOne(d => d.Lease).WithMany(p => p.LeaseOccupants)
                 .HasForeignKey(d => d.LeaseId)
+                .OnDelete(DeleteBehavior.Cascade)
                 .HasConstraintName("FK_Lease_Occupant_Lease");
         });
 
@@ -388,10 +396,12 @@ public partial class AppDbContext : DbContext
 
             entity.HasOne(d => d.DamageRecord).WithOne(p => p.MaintenanceRequest)
                 .HasForeignKey<MaintenanceRequest>(d => new { d.ReportId, d.ItemNo })
+                .OnDelete(DeleteBehavior.ClientSetNull)
                 .HasConstraintName("FK_Maintenance_Request_Damage");
 
             entity.HasOne(d => d.Lease).WithMany(p => p.MaintenanceRequests)
                 .HasForeignKey(d => d.LeaseId)
+                .OnDelete(DeleteBehavior.ClientSetNull)
                 .HasConstraintName("FK_Maintenance_Request_Lease");
 
             entity.HasOne(d => d.Tenant).WithMany(p => p.MaintenanceRequests)
@@ -476,22 +486,27 @@ public partial class AppDbContext : DbContext
 
             entity.HasOne(d => d.BanLiftedByNavigation).WithMany(p => p.LiftedBanPenalties)
                 .HasForeignKey(d => d.BanLiftedBy)
+                .OnDelete(DeleteBehavior.ClientSetNull)
                 .HasConstraintName("FK_Penalty_BanLiftedBy");
 
             entity.HasOne(d => d.Complaint).WithMany(p => p.Penalties)
                 .HasForeignKey(d => d.ComplaintId)
+                .OnDelete(DeleteBehavior.ClientSetNull)
                 .HasConstraintName("FK_Penalty_Complaint");
 
             entity.HasOne(d => d.Invoice).WithMany(p => p.Penalties)
                 .HasForeignKey(d => d.InvoiceId)
+                .OnDelete(DeleteBehavior.ClientSetNull)
                 .HasConstraintName("FK_Penalty_Invoice");
 
             entity.HasOne(d => d.Landlord).WithMany(p => p.Penalties)
                 .HasForeignKey(d => d.LandlordId)
+                .OnDelete(DeleteBehavior.ClientSetNull)
                 .HasConstraintName("FK_Penalty_Landlord");
 
             entity.HasOne(d => d.Tenant).WithMany(p => p.Penalties)
                 .HasForeignKey(d => d.TenantId)
+                .OnDelete(DeleteBehavior.ClientSetNull)
                 .HasConstraintName("FK_Penalty_Tenant");
         });
 
@@ -632,6 +647,7 @@ public partial class AppDbContext : DbContext
 
             entity.HasOne(d => d.Admin).WithMany(p => p.RentalProperties)
                 .HasForeignKey(d => d.AdminId)
+                .OnDelete(DeleteBehavior.ClientSetNull)
                 .HasConstraintName("FK_Rental_Property_Admin");
 
             entity.HasOne(d => d.Landlord).WithMany(p => p.RentalProperties)
@@ -685,6 +701,7 @@ public partial class AppDbContext : DbContext
 
             entity.HasOne(d => d.MaintenanceReq).WithOne(p => p.ServiceOrder)
                 .HasForeignKey<ServiceOrder>(d => d.MaintenanceReqId)
+                .OnDelete(DeleteBehavior.ClientSetNull)
                 .HasConstraintName("FK_Service_Order_MaintReq");
         });
 

@@ -34,6 +34,9 @@ public static class LeaseLifecycleHelper
             .ToListAsync(ct))
             .ToHashSet();
 
+        var ownsTransaction = context.Database.CurrentTransaction == null;
+        await using var tx = ownsTransaction ? await context.Database.BeginTransactionAsync(ct) : null;
+
         foreach (var lease in expiredLeases)
         {
             lease.Status = "Expired";
@@ -46,6 +49,10 @@ public static class LeaseLifecycleHelper
         }
 
         await context.SaveChangesAsync(ct);
+
+        if (tx != null)
+            await tx.CommitAsync(ct);
+
         return expiredLeases.Count;
     }
 }

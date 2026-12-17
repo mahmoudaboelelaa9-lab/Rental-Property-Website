@@ -2,6 +2,7 @@ using System.Data;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Rental_Property_website.Data;
+using Rental_Property_website.DTOs.Common;
 using Rental_Property_website.DTOs.Expenses;
 using Rental_Property_website.Exceptions;
 using Rental_Property_website.Models;
@@ -12,6 +13,7 @@ namespace Rental_Property_website.Services.Implementations;
 public class LandlordExpenseService : ILandlordExpenseService
 {
     private readonly AppDbContext _context;
+    private readonly ILogger<LandlordExpenseService> _logger;
 
     private static readonly Dictionary<string, string> ValidCategories = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -21,18 +23,21 @@ public class LandlordExpenseService : ILandlordExpenseService
         ["Other"] = "Other"
     };
 
-    public LandlordExpenseService(AppDbContext context)
+    public LandlordExpenseService(AppDbContext context, ILogger<LandlordExpenseService> logger)
     {
         _context = context;
+        _logger = logger;
     }
 
-    public async Task<List<LandlordExpenseDto>> GetMyExpensesAsync(
+    public async Task<PagedResult<LandlordExpenseDto>> GetMyExpensesAsync(
         int landlordId,
-        string? category = null,
-        DateOnly? from = null,
-        DateOnly? to = null)
+        string? category,
+        DateOnly? from,
+        DateOnly? to,
+        PaginationParams paging,
+        CancellationToken ct = default)
     {
-        await EnsureLandlordAsync(landlordId);
+        await EnsureLandlordAsync(landlordId, ct);
         ValidateDateRange(from, to);
 
         var query = _context.Expenses
@@ -53,15 +58,23 @@ public class LandlordExpenseService : ILandlordExpenseService
         if (to.HasValue)
             query = query.Where(e => e.ExpenseDate <= to.Value);
 
-        return await ProjectExpenses(query)
+        var totalCount = await query.CountAsync(ct);
+        var items = await ProjectExpenses(query)
             .OrderByDescending(e => e.ExpenseDate)
             .ThenByDescending(e => e.ExpenseId)
-            .ToListAsync();
+            .Skip(paging.Skip)
+            .Take(paging.PageSize)
+            .ToListAsync(ct);
+
+        return PagedResult<LandlordExpenseDto>.Create(items, totalCount, paging.PageNumber, paging.PageSize);
     }
 
-    public async Task<LandlordExpenseDto> CreateManualExpenseAsync(int landlordId, CreateLandlordExpenseDto dto)
+    public async Task<LandlordExpenseDto> CreateManualExpenseAsync(
+        int landlordId,
+        CreateLandlordExpenseDto dto,
+        CancellationToken ct = default)
     {
-        await EnsureLandlordAsync(landlordId);
+        await EnsureLandlordAsync(landlordId, ct);
 
         var (amount, expenseDate, description) = ValidateManualExpenseInput(dto.Amount, dto.ExpenseDate, dto.Description);
 
@@ -78,16 +91,21 @@ public class LandlordExpenseService : ILandlordExpenseService
         };
 
         _context.Expenses.Add(expense);
-        await _context.SaveChangesAsync();
+        await _context.SaveChangesAsync(ct);
 
-        return await LoadExpenseByIdAsync(expense.ExpenseId);
+        _logger.LogInformation("Landlord {LandlordId} recorded manual Expense {ExpenseId} ({Amount} EGP).", landlordId, expense.ExpenseId, amount);
+        return await LoadExpenseByIdAsync(expense.ExpenseId, ct);
     }
 
-    public async Task<LandlordExpenseDto> UpdateManualExpenseAsync(int landlordId, int expenseId, UpdateLandlordExpenseDto dto)
+    public async Task<LandlordExpenseDto> UpdateManualExpenseAsync(
+        int landlordId,
+        int expenseId,
+        UpdateLandlordExpenseDto dto,
+        CancellationToken ct = default)
     {
-        await EnsureLandlordAsync(landlordId);
+        await EnsureLandlordAsync(landlordId, ct);
 
-        var expense = await _context.Expenses.FirstOrDefaultAsync(e => e.ExpenseId == expenseId);
+        var expense = await _context.Expenses.FirstOrDefaultAsync(e => e.ExpenseId == expenseId, ct);
         if (expense == null)
             throw new NotFoundException("Expense record not found.");
 
@@ -103,15 +121,16 @@ public class LandlordExpenseService : ILandlordExpenseService
         expense.ExpenseDate = expenseDate;
         expense.Description = description;
 
-        await _context.SaveChangesAsync();
-        return await LoadExpenseByIdAsync(expense.ExpenseId);
+        await _context.SaveChangesAsync(ct);
+        _logger.LogInformation("Landlord {LandlordId} updated manual Expense {ExpenseId}.", landlordId, expenseId);
+        return await LoadExpenseByIdAsync(expense.ExpenseId, ct);
     }
 
-    public async Task DeleteManualExpenseAsync(int landlordId, int expenseId)
+    public async Task DeleteManualExpenseAsync(int landlordId, int expenseId, CancellationToken ct = default)
     {
-        await EnsureLandlordAsync(landlordId);
+        await EnsureLandlordAsync(landlordId, ct);
 
-        var expense = await _context.Expenses.FirstOrDefaultAsync(e => e.ExpenseId == expenseId);
+        var expense = await _context.Expenses.FirstOrDefaultAsync(e => e.ExpenseId == expenseId, ct);
         if (expense == null)
             throw new NotFoundException("Expense record not found.");
 
@@ -122,16 +141,18 @@ public class LandlordExpenseService : ILandlordExpenseService
             throw new BadRequestException($"System-generated '{expense.Category}' expenses are read-only and cannot be deleted.");
 
         _context.Expenses.Remove(expense);
-        await _context.SaveChangesAsync();
+        await _context.SaveChangesAsync(ct);
+        _logger.LogInformation("Landlord {LandlordId} deleted manual Expense {ExpenseId}.", landlordId, expenseId);
     }
 
     public async Task ValidateExpenseOwnershipAsync(
         int landlordId,
         int? orderId,
         int? maintenanceReqId,
-        int? penaltyId)
+        int? penaltyId,
+        CancellationToken ct = default)
     {
-        await EnsureLandlordAsync(landlordId);
+        await EnsureLandlordAsync(landlordId, ct);
 
         if (orderId.HasValue)
         {
@@ -139,7 +160,7 @@ public class LandlordExpenseService : ILandlordExpenseService
                 .AsNoTracking()
                 .Where(o => o.OrderId == orderId.Value)
                 .Select(o => (int?)o.LandlordId)
-                .FirstOrDefaultAsync();
+                .FirstOrDefaultAsync(ct);
 
             if (!orderLandlordId.HasValue)
                 throw new NotFoundException("Referenced service order was not found.");
@@ -154,7 +175,7 @@ public class LandlordExpenseService : ILandlordExpenseService
                 .AsNoTracking()
                 .Where(m => m.ReqId == maintenanceReqId.Value)
                 .Select(m => m.Lease != null ? (int?)m.Lease.Application.Property.LandlordId : null)
-                .FirstOrDefaultAsync();
+                .FirstOrDefaultAsync(ct);
 
             if (!maintLandlordId.HasValue)
                 throw new NotFoundException("Referenced maintenance request or lease was not found.");
@@ -169,7 +190,7 @@ public class LandlordExpenseService : ILandlordExpenseService
                 .AsNoTracking()
                 .Where(p => p.PenaltyId == penaltyId.Value)
                 .Select(p => p.LandlordId)
-                .FirstOrDefaultAsync();
+                .FirstOrDefaultAsync(ct);
 
             if (!penaltyLandlordId.HasValue)
                 throw new ForbiddenException("Referenced penalty does not belong to a landlord.");
@@ -182,9 +203,10 @@ public class LandlordExpenseService : ILandlordExpenseService
     public async Task<LandlordFinancialSummaryDto> GetFinancialSummaryAsync(
         int landlordId,
         DateOnly? from = null,
-        DateOnly? to = null)
+        DateOnly? to = null,
+        CancellationToken ct = default)
     {
-        await EnsureLandlordAsync(landlordId);
+        await EnsureLandlordAsync(landlordId, ct);
         ValidateDateRange(from, to);
 
         var landlordParam = new SqlParameter("@Landlord_ID", SqlDbType.Int) { Value = landlordId };
@@ -203,7 +225,7 @@ public class LandlordExpenseService : ILandlordExpenseService
                 landlordParam,
                 fromParam,
                 toParam)
-            .ToListAsync();
+            .ToListAsync(ct);
 
         var spSummary = rows.FirstOrDefault() ?? new LandlordFinancialSummaryRowDto();
 
@@ -229,7 +251,7 @@ public class LandlordExpenseService : ILandlordExpenseService
                 MaxAmount = g.Max(x => x.Amount)
             })
             .OrderByDescending(x => x.TotalAmount)
-            .ToListAsync();
+            .ToListAsync(ct);
 
         var totalExpenseSum = rawBreakdown.Sum(x => x.TotalAmount);
         var breakdown = rawBreakdown.Select(x => new ExpenseCategoryBreakdownDto
@@ -258,9 +280,9 @@ public class LandlordExpenseService : ILandlordExpenseService
         };
     }
 
-    private async Task EnsureLandlordAsync(int landlordId)
+    private async Task EnsureLandlordAsync(int landlordId, CancellationToken ct)
     {
-        if (!await _context.Landlords.AnyAsync(l => l.UserId == landlordId))
+        if (!await _context.Landlords.AsNoTracking().AnyAsync(l => l.UserId == landlordId, ct))
             throw new ForbiddenException("Access denied. Expenses and financial summaries are strictly for Landlords only.");
     }
 
@@ -296,10 +318,10 @@ public class LandlordExpenseService : ILandlordExpenseService
         return (amount, expenseDate, description);
     }
 
-    private async Task<LandlordExpenseDto> LoadExpenseByIdAsync(int expenseId)
+    private async Task<LandlordExpenseDto> LoadExpenseByIdAsync(int expenseId, CancellationToken ct)
     {
         var dto = await ProjectExpenses(_context.Expenses.AsNoTracking().Where(e => e.ExpenseId == expenseId))
-            .FirstOrDefaultAsync();
+            .FirstOrDefaultAsync(ct);
         return dto ?? throw new NotFoundException("Expense record not found.");
     }
 

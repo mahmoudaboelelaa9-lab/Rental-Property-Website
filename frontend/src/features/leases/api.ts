@@ -1,4 +1,5 @@
 import { apiClient } from "../../api/axiosClient";
+import type { PagedResponse } from "../../types/responses/PagedResponse";
 import type {
   AddOccupantPayload,
   LeaseDetail,
@@ -9,10 +10,10 @@ import type {
 
 export const leasesApi = {
   async getMyLeases(status?: string): Promise<LeaseSummary[]> {
-    const { data } = await apiClient.get<LeaseSummary[]>("/leases/mine", {
-      params: { status: status || undefined },
+    const { data } = await apiClient.get<PagedResponse<LeaseSummary>>("/leases/mine", {
+      params: { status: status || undefined, pageNumber: 1, pageSize: 100 },
     });
-    return data;
+    return data.items;
   },
 
   async getAllAdminLeases(params?: {
@@ -20,14 +21,16 @@ export const leasesApi = {
     district?: string;
     q?: string;
   }): Promise<LeaseSummary[]> {
-    const { data } = await apiClient.get<LeaseSummary[]>("/admin/leases", {
+    const { data } = await apiClient.get<PagedResponse<LeaseSummary>>("/admin/leases", {
       params: {
         status: params?.status || undefined,
         district: params?.district || undefined,
         q: params?.q || undefined,
+        pageNumber: 1,
+        pageSize: 100,
       },
     });
-    return data;
+    return data.items;
   },
 
   async getById(leaseId: number): Promise<LeaseDetail> {

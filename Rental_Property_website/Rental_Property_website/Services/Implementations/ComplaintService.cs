@@ -11,6 +11,7 @@ namespace Rental_Property_website.Services.Implementations;
 public class ComplaintService : IComplaintService
 {
     private readonly AppDbContext _context;
+    private readonly ILogger<ComplaintService> _logger;
 
     private static readonly Dictionary<string, string> ValidStatuses = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -27,15 +28,17 @@ public class ComplaintService : IComplaintService
         ["Dismissed"] = "Dismissed"
     };
 
-    public ComplaintService(AppDbContext context)
+    public ComplaintService(AppDbContext context, ILogger<ComplaintService> logger)
     {
         _context = context;
+        _logger = logger;
     }
 
     public async Task<ComplaintItemDto> FileComplaintAsync(
         int callerUserId,
         string callerRole,
-        CreateComplaintDto dto)
+        CreateComplaintDto dto,
+        CancellationToken ct = default)
     {
         var filedBy = callerRole.Equals("Tenant", StringComparison.OrdinalIgnoreCase)
             ? "Tenant"
@@ -56,7 +59,7 @@ public class ComplaintService : IComplaintService
                 TenantId = l.Application.TenantId,
                 LandlordId = l.Application.Property.LandlordId
             })
-            .FirstOrDefaultAsync();
+            .FirstOrDefaultAsync(ct);
 
         if (lease == null)
             throw new NotFoundException("Lease contract not found.");
@@ -80,12 +83,23 @@ public class ComplaintService : IComplaintService
         };
 
         _context.Complaints.Add(complaint);
-        await _context.SaveChangesAsync();
+        await _context.SaveChangesAsync(ct);
 
-        return await LoadComplaintByIdAsync(complaint.ComplaintId);
+        _logger.LogInformation(
+            "User {UserId} ({Role}) filed Complaint {ComplaintId} on Lease {LeaseId}.",
+            callerUserId,
+            filedBy,
+            complaint.ComplaintId,
+            lease.LeaseId);
+
+        return await LoadComplaintByIdAsync(complaint.ComplaintId, ct);
     }
 
-    public async Task<List<ComplaintItemDto>> GetMyComplaintsAsync(int callerUserId, string callerRole)
+    public async Task<PagedResult<ComplaintItemDto>> GetMyComplaintsAsync(
+        int callerUserId,
+        string callerRole,
+        PaginationParams paging,
+        CancellationToken ct = default)
     {
         IQueryable<Complaint> query = _context.Complaints.AsNoTracking();
 
@@ -102,10 +116,13 @@ public class ComplaintService : IComplaintService
             throw new ForbiddenException("Only Tenants and Landlords can view personal complaints.");
         }
 
+        var totalCount = await query.CountAsync(ct);
         var items = await ProjectComplaints(query)
             .OrderByDescending(c => c.CreatedAt)
             .ThenByDescending(c => c.ComplaintId)
-            .ToListAsync();
+            .Skip(paging.Skip)
+            .Take(paging.PageSize)
+            .ToListAsync(ct);
 
         foreach (var item in items)
         {
@@ -114,10 +131,13 @@ public class ComplaintService : IComplaintService
                 : "FiledAgainstMe";
         }
 
-        return items;
+        return PagedResult<ComplaintItemDto>.Create(items, totalCount, paging.PageNumber, paging.PageSize);
     }
 
-    public async Task<List<ComplaintLeaseOptionDto>> GetMyComplaintLeaseOptionsAsync(int callerUserId, string callerRole)
+    public async Task<List<ComplaintLeaseOptionDto>> GetMyComplaintLeaseOptionsAsync(
+        int callerUserId,
+        string callerRole,
+        CancellationToken ct = default)
     {
         if (callerRole.Equals("Tenant", StringComparison.OrdinalIgnoreCase))
         {
@@ -126,6 +146,7 @@ public class ComplaintService : IComplaintService
                 .Where(l => l.Application.TenantId == callerUserId)
                 .OrderByDescending(l => l.Status == "Active" || l.Status == "Pending Termination")
                 .ThenByDescending(l => l.StartDate)
+                .Take(100)
                 .Select(l => new ComplaintLeaseOptionDto
                 {
                     LeaseId = l.LeaseId,
@@ -138,7 +159,7 @@ public class ComplaintService : IComplaintService
                     CounterpartyName = l.Application.Property.Landlord.User.Fname + " " + l.Application.Property.Landlord.User.Lname,
                     CounterpartyRole = "Landlord"
                 })
-                .ToListAsync();
+                .ToListAsync(ct);
         }
 
         if (callerRole.Equals("Landlord", StringComparison.OrdinalIgnoreCase))
@@ -148,6 +169,7 @@ public class ComplaintService : IComplaintService
                 .Where(l => l.Application.Property.LandlordId == callerUserId)
                 .OrderByDescending(l => l.Status == "Active" || l.Status == "Pending Termination")
                 .ThenByDescending(l => l.StartDate)
+                .Take(100)
                 .Select(l => new ComplaintLeaseOptionDto
                 {
                     LeaseId = l.LeaseId,
@@ -160,7 +182,7 @@ public class ComplaintService : IComplaintService
                     CounterpartyName = l.Application.Tenant.User.Fname + " " + l.Application.Tenant.User.Lname,
                     CounterpartyRole = "Tenant"
                 })
-                .ToListAsync();
+                .ToListAsync(ct);
         }
 
         throw new ForbiddenException("Only Tenants and Landlords can list leases for complaints.");
@@ -172,10 +194,11 @@ public class ComplaintService : IComplaintService
         string? district = null,
         string? search = null,
         int page = 1,
-        int pageSize = 20)
+        int pageSize = 20,
+        CancellationToken ct = default)
     {
         var safePage = Math.Max(1, page);
-        var safePageSize = Math.Clamp(pageSize, 1, 100);
+        var safePageSize = Math.Clamp(pageSize, 1, PaginationParams.MaxPageSize);
 
         var query = _context.Complaints.AsNoTracking().AsQueryable();
 
@@ -227,7 +250,7 @@ public class ComplaintService : IComplaintService
                     c.Admin.User.UserName.ToLower().Contains(token))));
         }
 
-        var totalCount = await query.CountAsync();
+        var totalCount = await query.CountAsync(ct);
         var items = await ProjectComplaints(query)
             .OrderByDescending(c => c.Status == "Open")
             .ThenByDescending(c => c.Status == "In Progress")
@@ -235,30 +258,25 @@ public class ComplaintService : IComplaintService
             .ThenByDescending(c => c.ComplaintId)
             .Skip((safePage - 1) * safePageSize)
             .Take(safePageSize)
-            .ToListAsync();
+            .ToListAsync(ct);
 
-        return new PagedResult<ComplaintItemDto>
-        {
-            Items = items,
-            TotalCount = totalCount,
-            Page = safePage,
-            PageSize = safePageSize
-        };
+        return PagedResult<ComplaintItemDto>.Create(items, totalCount, safePage, safePageSize);
     }
 
     public async Task<ComplaintItemDto> UpdateComplaintStatusAsync(
         int complaintId,
         int adminId,
-        UpdateComplaintStatusDto dto)
+        UpdateComplaintStatusDto dto,
+        CancellationToken ct = default)
     {
-        if (!await _context.Admins.AnyAsync(a => a.UserId == adminId))
+        if (!await _context.Admins.AsNoTracking().AnyAsync(a => a.UserId == adminId, ct))
             throw new ForbiddenException("Access denied. Only admins can update complaint status.");
 
         var rawStatus = dto.Status?.Trim() ?? string.Empty;
         if (!TransitionStatuses.TryGetValue(rawStatus, out var targetStatus))
             throw new BadRequestException("Complaint status must be 'In Progress', 'Resolved', or 'Dismissed'.");
 
-        var complaint = await _context.Complaints.FirstOrDefaultAsync(c => c.ComplaintId == complaintId);
+        var complaint = await _context.Complaints.FirstOrDefaultAsync(c => c.ComplaintId == complaintId, ct);
         if (complaint == null)
             throw new NotFoundException("Complaint not found.");
 
@@ -278,14 +296,16 @@ public class ComplaintService : IComplaintService
             complaint.ResolvedAt = null;
         }
 
-        await _context.SaveChangesAsync();
-        return await LoadComplaintByIdAsync(complaint.ComplaintId);
+        await _context.SaveChangesAsync(ct);
+        _logger.LogInformation("Admin {AdminId} updated Complaint {ComplaintId} status to {Status}.", adminId, complaintId, targetStatus);
+
+        return await LoadComplaintByIdAsync(complaint.ComplaintId, ct);
     }
 
-    private async Task<ComplaintItemDto> LoadComplaintByIdAsync(int complaintId)
+    private async Task<ComplaintItemDto> LoadComplaintByIdAsync(int complaintId, CancellationToken ct)
     {
         var item = await ProjectComplaints(_context.Complaints.AsNoTracking().Where(c => c.ComplaintId == complaintId))
-            .FirstOrDefaultAsync();
+            .FirstOrDefaultAsync(ct);
 
         return item ?? throw new NotFoundException("Complaint not found.");
     }

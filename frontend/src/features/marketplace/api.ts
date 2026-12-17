@@ -1,4 +1,5 @@
 import { apiClient } from "../../api/axiosClient";
+import type { PagedResponse } from "../../types/responses/PagedResponse";
 import type {
   CreateServiceOrderPayload,
   CreateServicePackagePayload,
@@ -10,13 +11,15 @@ import type {
 
 export const marketplaceApi = {
   async getActiveCatalog(category?: string, q?: string): Promise<ServicePackage[]> {
-    const { data } = await apiClient.get<ServicePackage[]>("/catalog", {
+    const { data } = await apiClient.get<PagedResponse<ServicePackage>>("/catalog", {
       params: {
         category: category || undefined,
         q: q || undefined,
+        pageNumber: 1,
+        pageSize: 100,
       },
     });
-    return data;
+    return data.items;
   },
 
   async getAdminCatalog(params?: {
@@ -24,14 +27,16 @@ export const marketplaceApi = {
     isActive?: boolean;
     q?: string;
   }): Promise<ServicePackage[]> {
-    const { data } = await apiClient.get<ServicePackage[]>("/admin/catalog", {
+    const { data } = await apiClient.get<PagedResponse<ServicePackage>>("/admin/catalog", {
       params: {
         category: params?.category || undefined,
         isActive: params?.isActive === undefined ? undefined : params.isActive,
         q: params?.q || undefined,
+        pageNumber: 1,
+        pageSize: 100,
       },
     });
-    return data;
+    return data.items;
   },
 
   async createPackage(payload: CreateServicePackagePayload): Promise<ServicePackage> {
@@ -68,10 +73,10 @@ export const marketplaceApi = {
   },
 
   async getMyOrders(status?: string): Promise<ServiceOrder[]> {
-    const { data } = await apiClient.get<ServiceOrder[]>("/landlord/orders", {
-      params: { status: status || undefined },
+    const { data } = await apiClient.get<PagedResponse<ServiceOrder>>("/landlord/orders", {
+      params: { status: status || undefined, pageNumber: 1, pageSize: 100 },
     });
-    return data;
+    return data.items;
   },
 
   async getOrderById(orderId: number): Promise<ServiceOrder> {

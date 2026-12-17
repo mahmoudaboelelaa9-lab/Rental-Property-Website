@@ -1,5 +1,6 @@
 ﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Rental_Property_website.DTOs.Common;
 using Rental_Property_website.DTOs.Leases;
 using Rental_Property_website.Extensions;
 using Rental_Property_website.Services.Interfaces;
@@ -20,10 +21,15 @@ public class LeasesController : ControllerBase
 
     [HttpGet("mine")]
     [Authorize(Roles = "Tenant,Landlord")]
-    public async Task<ActionResult<List<LeaseSummaryDto>>> GetMyLeases(
+    public async Task<ActionResult<PagedResult<LeaseSummaryDto>>> GetMyLeases(
         [FromQuery] string? status = null,
+        [FromQuery] PaginationParams? pagination = null,
         CancellationToken ct = default)
-        => Ok(await _leaseService.GetMyLeasesAsync(User.GetRequiredUserId(), status, ct));
+        => Ok(await _leaseService.GetMyLeasesAsync(
+            User.GetRequiredUserId(),
+            status,
+            pagination ?? new PaginationParams(),
+            ct));
 
     [HttpGet("{leaseId:int}")]
     public async Task<ActionResult<LeaseDetailDto>> GetById(int leaseId, CancellationToken ct)
@@ -39,7 +45,10 @@ public class LeasesController : ControllerBase
         int leaseId,
         [FromBody] AddOccupantDto dto,
         CancellationToken ct)
-        => Ok(await _leaseService.AddOccupantAsync(User.GetRequiredUserId(), User.GetRole(), leaseId, dto, ct));
+    {
+        var created = await _leaseService.AddOccupantAsync(User.GetRequiredUserId(), User.GetRole(), leaseId, dto, ct);
+        return Created($"/api/leases/{leaseId}/occupants", created);
+    }
 
     [HttpPut("{leaseId:int}/occupants/{occupantNo:int}")]
     [Authorize(Roles = "Tenant,Landlord,Admin")]

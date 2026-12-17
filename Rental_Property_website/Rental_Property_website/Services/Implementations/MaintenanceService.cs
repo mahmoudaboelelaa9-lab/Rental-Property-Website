@@ -41,6 +41,7 @@ public class MaintenanceService : IMaintenanceService
                 (l.Status == "Active" || l.Status == "Pending Termination"))
             .OrderByDescending(l => l.StartDate)
             .ThenByDescending(l => l.LeaseId)
+            .Take(100)
             .Select(l => new MaintenanceLeaseOptionDto
             {
                 LeaseId = l.LeaseId,
@@ -146,6 +147,21 @@ public class MaintenanceService : IMaintenanceService
         if (!await _context.Landlords.AsNoTracking().AnyAsync(l => l.UserId == landlordId, ct))
             throw new ForbiddenException("Access denied. Only landlords can view property maintenance requests.");
 
+        if (propertyId.HasValue)
+        {
+            var ownerId = await _context.RentalProperties
+                .AsNoTracking()
+                .Where(p => p.PropertyId == propertyId.Value)
+                .Select(p => (int?)p.LandlordId)
+                .FirstOrDefaultAsync(ct);
+
+            if (!ownerId.HasValue)
+                throw new NotFoundException("Property not found.");
+
+            if (ownerId.Value != landlordId)
+                throw new ForbiddenException("Access denied. You can only filter maintenance requests for your own properties.");
+        }
+
         var query = _context.MaintenanceRequests
             .AsNoTracking()
             .Where(m => m.Lease != null && m.Lease.Application.Property.LandlordId == landlordId);
@@ -221,6 +237,25 @@ public class MaintenanceService : IMaintenanceService
         if (!await _context.Landlords.AsNoTracking().AnyAsync(l => l.UserId == landlordId, ct))
             throw new ForbiddenException("Access denied. Only landlords can view landlord service orders.");
 
+        if (reqId.HasValue)
+        {
+            var reqMeta = await _context.MaintenanceRequests
+                .AsNoTracking()
+                .Where(m => m.ReqId == reqId.Value)
+                .Select(m => new
+                {
+                    m.ReqId,
+                    OwnerLandlordId = m.Lease != null ? (int?)m.Lease.Application.Property.LandlordId : null
+                })
+                .FirstOrDefaultAsync(ct);
+
+            if (reqMeta == null)
+                throw new NotFoundException("Maintenance request not found.");
+
+            if (reqMeta.OwnerLandlordId != landlordId)
+                throw new ForbiddenException("Access denied. You can only inspect linkable orders for your own maintenance requests.");
+        }
+
         var rawOrders = await _context.ServiceOrders
             .AsNoTracking()
             .Where(o =>
@@ -229,6 +264,7 @@ public class MaintenanceService : IMaintenanceService
                 (o.MaintenanceReqId == null || (reqId.HasValue && o.MaintenanceReqId == reqId.Value)))
             .OrderByDescending(o => o.OrderDate)
             .ThenByDescending(o => o.OrderId)
+            .Take(100)
             .Select(o => new
             {
                 o.OrderId,

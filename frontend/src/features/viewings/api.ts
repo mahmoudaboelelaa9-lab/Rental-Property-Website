@@ -1,4 +1,5 @@
 import { apiClient } from "../../api/axiosClient";
+import type { PagedResponse } from "../../types/responses/PagedResponse";
 import type {
   CreateViewingPayload,
   PropertyViewing,
@@ -12,10 +13,10 @@ export const viewingsApi = {
   },
 
   async getMyViewings(status?: string): Promise<PropertyViewing[]> {
-    const { data } = await apiClient.get<PropertyViewing[]>("/viewings/mine", {
-      params: { status: status || undefined },
+    const { data } = await apiClient.get<PagedResponse<PropertyViewing>>("/viewings/mine", {
+      params: { status: status || undefined, pageNumber: 1, pageSize: 100 },
     });
-    return data;
+    return data.items;
   },
 
   async updateMyViewing(
@@ -32,10 +33,15 @@ export const viewingsApi = {
   },
 
   async getLandlordViewings(status?: string, propertyId?: number): Promise<PropertyViewing[]> {
-    const { data } = await apiClient.get<PropertyViewing[]>("/landlord/viewings", {
-      params: { status: status || undefined, propertyId: propertyId ?? undefined },
+    const { data } = await apiClient.get<PagedResponse<PropertyViewing>>("/landlord/viewings", {
+      params: {
+        status: status || undefined,
+        propertyId: propertyId ?? undefined,
+        pageNumber: 1,
+        pageSize: 100,
+      },
     });
-    return data;
+    return data.items;
   },
 
   async updateLandlordViewing(
@@ -52,10 +58,10 @@ export const viewingsApi = {
   },
 
   async getAdminViewings(status?: string): Promise<PropertyViewing[]> {
-    const { data } = await apiClient.get<PropertyViewing[]>("/admin/viewings", {
-      params: { status: status || undefined },
+    const { data } = await apiClient.get<PagedResponse<PropertyViewing>>("/admin/viewings", {
+      params: { status: status || undefined, pageNumber: 1, pageSize: 100 },
     });
-    return data;
+    return data.items;
   },
 
   async updateAdminViewing(

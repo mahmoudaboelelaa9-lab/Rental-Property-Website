@@ -23,23 +23,23 @@ public class AuthController : ControllerBase
 
     [HttpPost("register")]
     [EnableRateLimiting(RateLimitPolicies.OtpEmail)]
-    public async Task<ActionResult<RegisterPendingResponseDto>> Register([FromBody] RegisterDto dto)
-        => Ok(await _authService.RegisterAsync(dto));
+    public async Task<ActionResult<RegisterPendingResponseDto>> Register([FromBody] RegisterDto dto, CancellationToken ct)
+        => Ok(await _authService.RegisterAsync(dto, ct));
 
     [HttpPost("verify-otp")]
     [EnableRateLimiting(RateLimitPolicies.AuthStrict)]
-    public async Task<ActionResult<AuthResponseDto>> VerifyOtp([FromBody] VerifyOtpDto dto)
-        => Ok(await _authService.VerifyOtpAsync(dto));
+    public async Task<ActionResult<AuthResponseDto>> VerifyOtp([FromBody] VerifyOtpDto dto, CancellationToken ct)
+        => Ok(await _authService.VerifyOtpAsync(dto, ct));
 
     [HttpPost("resend-otp")]
     [EnableRateLimiting(RateLimitPolicies.OtpEmail)]
-    public async Task<IActionResult> ResendOtp([FromBody] ResendOtpDto dto)
-        => Ok(new { message = await _authService.ResendOtpAsync(dto) });
+    public async Task<IActionResult> ResendOtp([FromBody] ResendOtpDto dto, CancellationToken ct)
+        => Ok(new { message = await _authService.ResendOtpAsync(dto, ct) });
 
     [HttpPost("login")]
     [EnableRateLimiting(RateLimitPolicies.AuthStrict)]
-    public async Task<ActionResult<AuthResponseDto>> Login([FromBody] LoginDto dto)
-        => Ok(await _authService.LoginAsync(dto));
+    public async Task<ActionResult<AuthResponseDto>> Login([FromBody] LoginDto dto, CancellationToken ct)
+        => Ok(await _authService.LoginAsync(dto, ct));
 
     [HttpPost("logout")]
     [Authorize]

@@ -53,21 +53,15 @@ public class PropertyService : IPropertyService
         public int ReviewCount { get; set; }
     }
 
-    private static PropertyResponseDto MapToDto(
-        RentalProperty p,
-        Dictionary<int, (decimal? Avg, int? Count)> ratings)
+    private static IQueryable<PropertyResponseDto> ProjectPropertyDtos(IQueryable<RentalProperty> query)
     {
-        ratings.TryGetValue(p.PropertyId, out var rating);
-
-        return new PropertyResponseDto
+        return query.Select(p => new PropertyResponseDto
         {
             PropertyId = p.PropertyId,
             LandlordId = p.LandlordId,
-            LandlordName = p.Landlord?.User != null
-                ? $"{p.Landlord.User.Fname} {p.Landlord.User.Lname}"
-                : string.Empty,
-            LandlordUserName = p.Landlord?.User?.UserName ?? string.Empty,
-            LandlordPhone = p.Landlord?.User?.Phone,
+            LandlordName = p.Landlord.User.Fname + " " + p.Landlord.User.Lname,
+            LandlordUserName = p.Landlord.User.UserName,
+            LandlordPhone = p.Landlord.User.Phone,
             AdminId = p.AdminId,
             Address = p.Address,
             District = p.District,
@@ -78,8 +72,8 @@ public class PropertyService : IPropertyService
             MaxOccupants = p.MaxOccupants,
             Status = p.Status,
             Description = p.Description,
-            AvgRating = rating.Avg ?? 0m,
-            ReviewCount = rating.Count ?? 0,
+            AvgRating = 0m,
+            ReviewCount = 0,
             Amenities = p.Amenities
                 .OrderBy(a => a.Name)
                 .Select(a => new AmenityDto
@@ -89,7 +83,43 @@ public class PropertyService : IPropertyService
                     Description = a.Description
                 })
                 .ToList()
-        };
+        });
+    }
+
+    private async Task PopulateRatingsAsync(List<PropertyResponseDto> items, CancellationToken ct)
+    {
+        if (items.Count == 0)
+            return;
+
+        var ids = items.Select(i => i.PropertyId).Distinct().ToList();
+        var ratings = await _context.VwRentalPropertyRatings
+            .AsNoTracking()
+            .Where(r => ids.Contains(r.PropertyId))
+            .ToDictionaryAsync(
+                r => r.PropertyId,
+                r => (Avg: r.AvgRating ?? 0m, Count: r.ReviewCount ?? 0),
+                ct);
+
+        foreach (var item in items)
+        {
+            if (ratings.TryGetValue(item.PropertyId, out var rating))
+            {
+                item.AvgRating = rating.Avg;
+                item.ReviewCount = rating.Count;
+            }
+        }
+    }
+
+    private async Task<PropertyResponseDto> LoadProjectedPropertyByIdAsync(int propertyId, CancellationToken ct)
+    {
+        var dto = await ProjectPropertyDtos(_context.RentalProperties.AsNoTracking().Where(p => p.PropertyId == propertyId))
+            .FirstOrDefaultAsync(ct);
+
+        if (dto == null)
+            throw new NotFoundException("Property not found.");
+
+        await PopulateRatingsAsync([dto], ct);
+        return dto;
     }
 
     private static List<int> ParseAmenityIds(PropertyFilterDto filter)
@@ -292,6 +322,7 @@ public class PropertyService : IPropertyService
             .AsNoTracking()
             .Select(p => p.District)
             .Distinct()
+            .Take(200)
             .ToListAsync(ct);
 
         return raw
@@ -302,15 +333,15 @@ public class PropertyService : IPropertyService
             .ToList();
     }
 
-    public async Task<List<PropertyResponseDto>> GetAllForAdminAsync(string? status, string? search, CancellationToken ct = default)
+    public async Task<PagedResult<PropertyResponseDto>> GetAllForAdminAsync(
+        string? status,
+        string? search,
+        PaginationParams paging,
+        CancellationToken ct = default)
     {
         await LeaseLifecycleHelper.SyncExpiredLeasesAsync(_context, ct);
 
-        var query = _context.RentalProperties
-            .AsNoTracking()
-            .Include(p => p.Landlord).ThenInclude(l => l.User)
-            .Include(p => p.Amenities)
-            .AsQueryable();
+        var query = _context.RentalProperties.AsNoTracking().AsQueryable();
 
         if (!string.IsNullOrWhiteSpace(status))
         {
@@ -332,12 +363,15 @@ public class PropertyService : IPropertyService
                 p.Landlord.User.Email.ToLower().Contains(token));
         }
 
-        var properties = await query.OrderByDescending(p => p.PropertyId).ToListAsync(ct);
-        var ratings = await _context.VwRentalPropertyRatings
-            .AsNoTracking()
-            .ToDictionaryAsync(r => r.PropertyId, r => (Avg: (decimal?)r.AvgRating, Count: (int?)r.ReviewCount), ct);
+        var totalCount = await query.CountAsync(ct);
+        var items = await ProjectPropertyDtos(query)
+            .OrderByDescending(p => p.PropertyId)
+            .Skip(paging.Skip)
+            .Take(paging.PageSize)
+            .ToListAsync(ct);
 
-        return properties.Select(p => MapToDto(p, ratings)).ToList();
+        await PopulateRatingsAsync(items, ct);
+        return PagedResult<PropertyResponseDto>.Create(items, totalCount, paging.PageNumber, paging.PageSize);
     }
 
     public async Task<PagedResult<FlaggedPropertyDto>> GetFlaggedForAdminAsync(
@@ -448,49 +482,71 @@ public class PropertyService : IPropertyService
         return PagedResult<FlaggedPropertyDto>.Create(paged, totalCount, pagination.PageNumber, pagination.PageSize);
     }
 
-    public async Task<List<PropertyResponseDto>> GetLandlordPropertiesAsync(int landlordId, CancellationToken ct = default)
+    public async Task<PagedResult<PropertyResponseDto>> GetLandlordPropertiesAsync(
+        int landlordId,
+        PaginationParams paging,
+        CancellationToken ct = default)
     {
         await LeaseLifecycleHelper.SyncExpiredLeasesAsync(_context, ct);
 
-        var properties = await _context.RentalProperties
+        var query = _context.RentalProperties
             .AsNoTracking()
-            .Include(p => p.Landlord).ThenInclude(l => l.User)
-            .Include(p => p.Amenities)
-            .Where(p => p.LandlordId == landlordId)
+            .Where(p => p.LandlordId == landlordId);
+
+        var totalCount = await query.CountAsync(ct);
+        var items = await ProjectPropertyDtos(query)
             .OrderByDescending(p => p.PropertyId)
+            .Skip(paging.Skip)
+            .Take(paging.PageSize)
             .ToListAsync(ct);
 
-        var ratings = await _context.VwRentalPropertyRatings
-            .AsNoTracking()
-            .ToDictionaryAsync(r => r.PropertyId, r => (Avg: (decimal?)r.AvgRating, Count: (int?)r.ReviewCount), ct);
-
-        return properties.Select(p => MapToDto(p, ratings)).ToList();
+        await PopulateRatingsAsync(items, ct);
+        return PagedResult<PropertyResponseDto>.Create(items, totalCount, paging.PageNumber, paging.PageSize);
     }
 
-    public async Task<PropertyResponseDto> GetByIdAsync(int id, CancellationToken ct = default)
+    public async Task<PropertyResponseDto> GetByIdAsync(
+        int id,
+        int? callerUserId = null,
+        string? callerRole = null,
+        CancellationToken ct = default)
     {
         await LeaseLifecycleHelper.SyncExpiredLeasesAsync(_context, ct);
 
-        var property = await _context.RentalProperties
-            .AsNoTracking()
-            .Include(p => p.Landlord).ThenInclude(l => l.User)
-            .Include(p => p.Amenities)
-            .FirstOrDefaultAsync(p => p.PropertyId == id, ct);
+        var dto = await ProjectPropertyDtos(_context.RentalProperties.AsNoTracking().Where(p => p.PropertyId == id))
+            .FirstOrDefaultAsync(ct);
 
-        if (property == null)
+        if (dto == null)
             throw new NotFoundException("Property not found.");
 
-        var ratings = await _context.VwRentalPropertyRatings
-            .AsNoTracking()
-            .Where(r => r.PropertyId == id)
-            .ToDictionaryAsync(r => r.PropertyId, r => (Avg: (decimal?)r.AvgRating, Count: (int?)r.ReviewCount), ct);
+        var isRestrictedStatus = dto.Status == "Pending Approval" || dto.Status == "Inactive";
+        if (isRestrictedStatus)
+        {
+            var isAdmin = string.Equals(callerRole, "Admin", StringComparison.OrdinalIgnoreCase);
+            var isOwner = callerUserId.HasValue && dto.LandlordId == callerUserId.Value;
 
-        return MapToDto(property, ratings);
+            var hasTenantHistory = false;
+            if (!isAdmin && !isOwner && callerUserId.HasValue)
+            {
+                var uid = callerUserId.Value;
+                hasTenantHistory = await _context.RentalApplications
+                    .AsNoTracking()
+                    .AnyAsync(a => a.PropertyId == id && a.TenantId == uid, ct)
+                    || await _context.PropertyViewings
+                    .AsNoTracking()
+                    .AnyAsync(v => v.PropertyId == id && v.TenantId == uid, ct);
+            }
+
+            if (!isAdmin && !isOwner && !hasTenantHistory)
+                throw new NotFoundException("Property not found.");
+        }
+
+        await PopulateRatingsAsync([dto], ct);
+        return dto;
     }
 
     public async Task<PropertyResponseDto> CreateAsync(int landlordId, CreatePropertyDto dto, CancellationToken ct = default)
     {
-        if (!await _context.Landlords.AnyAsync(l => l.UserId == landlordId, ct))
+        if (!await _context.Landlords.AsNoTracking().AnyAsync(l => l.UserId == landlordId, ct))
             throw new ForbiddenException("Only landlords can create properties.");
 
         var property = new RentalProperty
@@ -520,13 +576,8 @@ public class PropertyService : IPropertyService
         _context.RentalProperties.Add(property);
         await _context.SaveChangesAsync(ct);
 
-        var created = await _context.RentalProperties
-            .AsNoTracking()
-            .Include(p => p.Landlord).ThenInclude(l => l.User)
-            .Include(p => p.Amenities)
-            .FirstAsync(p => p.PropertyId == property.PropertyId, ct);
-
-        return MapToDto(created, new Dictionary<int, (decimal? Avg, int? Count)>());
+        _logger.LogInformation("Landlord {LandlordId} created property {PropertyId} in {District}.", landlordId, property.PropertyId, property.District);
+        return await LoadProjectedPropertyByIdAsync(property.PropertyId, ct);
     }
 
     public async Task<PropertyResponseDto> UpdateAsync(int landlordId, int propertyId, UpdatePropertyDto dto, CancellationToken ct = default)
@@ -534,7 +585,6 @@ public class PropertyService : IPropertyService
         await LeaseLifecycleHelper.SyncExpiredLeasesAsync(_context, ct);
 
         var property = await _context.RentalProperties
-            .Include(p => p.Landlord).ThenInclude(l => l.User)
             .Include(p => p.Amenities)
             .FirstOrDefaultAsync(p => p.PropertyId == propertyId, ct);
 
@@ -545,10 +595,16 @@ public class PropertyService : IPropertyService
             throw new ForbiddenException("You can only edit your own properties.");
 
         var activeLease = await _context.LeaseContracts
-            .Include(l => l.LeaseOccupants)
-            .FirstOrDefaultAsync(l =>
+            .AsNoTracking()
+            .Where(l =>
                 l.Application.PropertyId == propertyId &&
-                (l.Status == "Active" || l.Status == "Pending Termination"), ct);
+                (l.Status == "Active" || l.Status == "Pending Termination"))
+            .Select(l => new
+            {
+                l.LeaseId,
+                OccupantsCount = l.LeaseOccupants.Count
+            })
+            .FirstOrDefaultAsync(ct);
 
         var hasActiveLease = activeLease != null;
         var isRentedOrLeased = property.Status == "Rented" || hasActiveLease;
@@ -581,7 +637,7 @@ public class PropertyService : IPropertyService
 
             if (hasActiveLease)
             {
-                var currentCoOccupants = activeLease!.LeaseOccupants.Count;
+                var currentCoOccupants = activeLease!.OccupantsCount;
                 var totalOccupants = 1 + currentCoOccupants;
                 if (dto.MaxOccupants.HasValue && dto.MaxOccupants.Value < totalOccupants)
                 {
@@ -631,12 +687,8 @@ public class PropertyService : IPropertyService
         await _context.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
 
-        var ratings = await _context.VwRentalPropertyRatings
-            .AsNoTracking()
-            .Where(r => r.PropertyId == propertyId)
-            .ToDictionaryAsync(r => r.PropertyId, r => (Avg: (decimal?)r.AvgRating, Count: (int?)r.ReviewCount), ct);
-
-        return MapToDto(property, ratings);
+        _logger.LogInformation("Landlord {LandlordId} updated property {PropertyId} (Status: {Status}).", landlordId, propertyId, property.Status);
+        return await LoadProjectedPropertyByIdAsync(propertyId, ct);
     }
 
     public async Task<PropertyResponseDto> UpdateStatusByLandlordAsync(
@@ -648,8 +700,6 @@ public class PropertyService : IPropertyService
         await LeaseLifecycleHelper.SyncExpiredLeasesAsync(_context, ct);
 
         var property = await _context.RentalProperties
-            .Include(p => p.Landlord).ThenInclude(l => l.User)
-            .Include(p => p.Amenities)
             .FirstOrDefaultAsync(p => p.PropertyId == propertyId, ct);
 
         if (property == null)
@@ -659,6 +709,7 @@ public class PropertyService : IPropertyService
             throw new ForbiddenException("You can only update status for your own properties.");
 
         var hasActiveLease = await _context.LeaseContracts
+            .AsNoTracking()
             .AnyAsync(l =>
                 l.Application.PropertyId == propertyId &&
                 (l.Status == "Active" || l.Status == "Pending Termination"), ct);
@@ -676,12 +727,8 @@ public class PropertyService : IPropertyService
         await _context.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
 
-        var ratings = await _context.VwRentalPropertyRatings
-            .AsNoTracking()
-            .Where(r => r.PropertyId == propertyId)
-            .ToDictionaryAsync(r => r.PropertyId, r => (Avg: (decimal?)r.AvgRating, Count: (int?)r.ReviewCount), ct);
-
-        return MapToDto(property, ratings);
+        _logger.LogInformation("Landlord {LandlordId} updated property {PropertyId} status to {Status}.", landlordId, propertyId, property.Status);
+        return await LoadProjectedPropertyByIdAsync(propertyId, ct);
     }
 
     public async Task<PropertyResponseDto> UpdateAmenitiesByLandlordAsync(
@@ -691,7 +738,6 @@ public class PropertyService : IPropertyService
         CancellationToken ct = default)
     {
         var property = await _context.RentalProperties
-            .Include(p => p.Landlord).ThenInclude(l => l.User)
             .Include(p => p.Amenities)
             .FirstOrDefaultAsync(p => p.PropertyId == propertyId, ct);
 
@@ -718,12 +764,7 @@ public class PropertyService : IPropertyService
         await _context.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
 
-        var ratings = await _context.VwRentalPropertyRatings
-            .AsNoTracking()
-            .Where(r => r.PropertyId == propertyId)
-            .ToDictionaryAsync(r => r.PropertyId, r => (Avg: (decimal?)r.AvgRating, Count: (int?)r.ReviewCount), ct);
-
-        return MapToDto(property, ratings);
+        return await LoadProjectedPropertyByIdAsync(propertyId, ct);
     }
 
     private static void ApplyLandlordStatusTransition(RentalProperty property, string requested, bool hasActiveLease)
@@ -775,14 +816,13 @@ public class PropertyService : IPropertyService
         await using var tx = await _context.Database.BeginTransactionAsync(ct);
 
         var property = await _context.RentalProperties
-            .Include(p => p.Landlord).ThenInclude(l => l.User)
-            .Include(p => p.Amenities)
             .FirstOrDefaultAsync(p => p.PropertyId == propertyId, ct);
 
         if (property == null)
             throw new NotFoundException("Property not found.");
 
         var hasActiveLease = await _context.LeaseContracts
+            .AsNoTracking()
             .AnyAsync(l =>
                 l.Application.PropertyId == propertyId &&
                 (l.Status == "Active" || l.Status == "Pending Termination"), ct);
@@ -809,13 +849,7 @@ public class PropertyService : IPropertyService
         await tx.CommitAsync(ct);
 
         _logger.LogInformation("Admin {AdminId} updated Property {PropertyId} status to {Status}.", adminId, propertyId, normalizedStatus);
-
-        var ratings = await _context.VwRentalPropertyRatings
-            .AsNoTracking()
-            .Where(r => r.PropertyId == propertyId)
-            .ToDictionaryAsync(r => r.PropertyId, r => (Avg: (decimal?)r.AvgRating, Count: (int?)r.ReviewCount), ct);
-
-        return MapToDto(property, ratings);
+        return await LoadProjectedPropertyByIdAsync(propertyId, ct);
     }
 
     public async Task<PropertyResponseDto> ApproveByAdminAsync(int adminId, int propertyId, CancellationToken ct = default)
@@ -825,8 +859,6 @@ public class PropertyService : IPropertyService
         await using var tx = await _context.Database.BeginTransactionAsync(ct);
 
         var property = await _context.RentalProperties
-            .Include(p => p.Landlord).ThenInclude(l => l.User)
-            .Include(p => p.Amenities)
             .FirstOrDefaultAsync(p => p.PropertyId == propertyId, ct);
 
         if (property == null)
@@ -842,13 +874,7 @@ public class PropertyService : IPropertyService
         await tx.CommitAsync(ct);
 
         _logger.LogInformation("Admin {AdminId} approved Property {PropertyId}.", adminId, propertyId);
-
-        var ratings = await _context.VwRentalPropertyRatings
-            .AsNoTracking()
-            .Where(r => r.PropertyId == propertyId)
-            .ToDictionaryAsync(r => r.PropertyId, r => (Avg: (decimal?)r.AvgRating, Count: (int?)r.ReviewCount), ct);
-
-        return MapToDto(property, ratings);
+        return await LoadProjectedPropertyByIdAsync(propertyId, ct);
     }
 
     public async Task<PropertyResponseDto> RejectByAdminAsync(int adminId, int propertyId, CancellationToken ct = default)
@@ -858,8 +884,6 @@ public class PropertyService : IPropertyService
         await using var tx = await _context.Database.BeginTransactionAsync(ct);
 
         var property = await _context.RentalProperties
-            .Include(p => p.Landlord).ThenInclude(l => l.User)
-            .Include(p => p.Amenities)
             .FirstOrDefaultAsync(p => p.PropertyId == propertyId, ct);
 
         if (property == null)
@@ -878,13 +902,7 @@ public class PropertyService : IPropertyService
         await tx.CommitAsync(ct);
 
         _logger.LogInformation("Admin {AdminId} rejected Property {PropertyId}.", adminId, propertyId);
-
-        var ratings = await _context.VwRentalPropertyRatings
-            .AsNoTracking()
-            .Where(r => r.PropertyId == propertyId)
-            .ToDictionaryAsync(r => r.PropertyId, r => (Avg: (decimal?)r.AvgRating, Count: (int?)r.ReviewCount), ct);
-
-        return MapToDto(property, ratings);
+        return await LoadProjectedPropertyByIdAsync(propertyId, ct);
     }
 
     public async Task<ForceDelistResponseDto> ForceDelistByAdminAsync(
@@ -898,8 +916,6 @@ public class PropertyService : IPropertyService
         await using var tx = await _context.Database.BeginTransactionAsync(ct);
 
         var property = await _context.RentalProperties
-            .Include(p => p.Landlord).ThenInclude(l => l.User)
-            .Include(p => p.Amenities)
             .FirstOrDefaultAsync(p => p.PropertyId == propertyId, ct);
 
         if (property == null)
@@ -909,6 +925,7 @@ public class PropertyService : IPropertyService
             throw new BadRequestException("This property is already inactive/delisted.");
 
         var hasActiveLease = await _context.LeaseContracts
+            .AsNoTracking()
             .AnyAsync(l =>
                 l.Application.PropertyId == propertyId &&
                 (l.Status == "Active" || l.Status == "Pending Termination"), ct);
@@ -937,12 +954,7 @@ public class PropertyService : IPropertyService
             cleanReason ?? "(none)",
             cancelledCount);
 
-        var ratings = await _context.VwRentalPropertyRatings
-            .AsNoTracking()
-            .Where(r => r.PropertyId == propertyId)
-            .ToDictionaryAsync(r => r.PropertyId, r => (Avg: (decimal?)r.AvgRating, Count: (int?)r.ReviewCount), ct);
-
-        var dto = MapToDto(property, ratings);
+        var dto = await LoadProjectedPropertyByIdAsync(propertyId, ct);
         return new ForceDelistResponseDto
         {
             Message = cancelledCount > 0
@@ -985,24 +997,33 @@ public class PropertyService : IPropertyService
 
     public async Task DeleteAsync(int currentUserId, string currentRole, int propertyId, CancellationToken ct = default)
     {
+        var isAdmin = string.Equals(currentRole, "Admin", StringComparison.OrdinalIgnoreCase);
+        var isLandlord = string.Equals(currentRole, "Landlord", StringComparison.OrdinalIgnoreCase);
+        if (!isAdmin && !isLandlord)
+            throw new ForbiddenException("Access denied.");
+
         var property = await _context.RentalProperties
             .Include(p => p.Amenities)
-            .Include(p => p.PropertyViewings)
-            .Include(p => p.RentalApplications)
-            .Include(p => p.PropertyReviews)
             .FirstOrDefaultAsync(p => p.PropertyId == propertyId, ct);
 
         if (property == null)
             throw new NotFoundException("Property not found.");
 
-        if (currentRole == "Landlord" && property.LandlordId != currentUserId)
+        if (isLandlord && property.LandlordId != currentUserId)
             throw new ForbiddenException("You can only delete your own properties.");
 
-        if (property.RentalApplications.Any() || property.PropertyViewings.Any() || property.PropertyReviews.Any())
+        var hasDependencies =
+            await _context.RentalApplications.AsNoTracking().AnyAsync(a => a.PropertyId == propertyId, ct) ||
+            await _context.PropertyViewings.AsNoTracking().AnyAsync(v => v.PropertyId == propertyId, ct) ||
+            await _context.PropertyReviews.AsNoTracking().AnyAsync(r => r.PropertyId == propertyId, ct);
+
+        if (hasDependencies)
             throw new BadRequestException("Cannot delete this property because it has existing applications, viewings, or reviews. Set its status to 'Inactive' instead.");
 
         property.Amenities.Clear();
         _context.RentalProperties.Remove(property);
         await _context.SaveChangesAsync(ct);
+
+        _logger.LogInformation("User {UserId} ({Role}) deleted Property {PropertyId}.", currentUserId, currentRole, propertyId);
     }
 }

@@ -20,6 +20,9 @@ public static class ViewingLifecycleHelper
         if (elapsedViewings.Count == 0)
             return 0;
 
+        var ownsTransaction = context.Database.CurrentTransaction == null;
+        await using var tx = ownsTransaction ? await context.Database.BeginTransactionAsync(ct) : null;
+
         foreach (var viewing in elapsedViewings)
         {
             if (viewing.Status == "Scheduled")
@@ -33,6 +36,10 @@ public static class ViewingLifecycleHelper
         }
 
         await context.SaveChangesAsync(ct);
+
+        if (tx != null)
+            await tx.CommitAsync(ct);
+
         return elapsedViewings.Count;
     }
 }

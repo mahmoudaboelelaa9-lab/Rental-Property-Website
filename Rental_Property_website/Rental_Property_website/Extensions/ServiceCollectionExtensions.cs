@@ -13,13 +13,14 @@ public static class ServiceCollectionExtensions
         // Security Singletons (JWT Revocation & Auth Cache)
         services.AddSingleton<ITokenRevocationStore, TokenRevocationStore>();
         services.AddSingleton<IUserAuthCache, UserAuthCache>();
+        services.AddSingleton<IBackgroundNotificationQueue, BackgroundNotificationQueue>();
 
         // File Storage & Core Infrastructure
         services.AddScoped<IFileStorageService, LocalFileStorageService>();
 
         // Auth, Security & User Management
         services.AddScoped<ITokenService, TokenService>();
-        services.AddScoped<EmailService>();
+        services.AddScoped<IEmailService, EmailService>();
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IUserService, UserService>();
 
@@ -62,6 +63,7 @@ public static class ServiceCollectionExtensions
         services.AddHostedService<ViewingLifecycleBackgroundService>();
         services.AddHostedService<BanExpiryBackgroundService>();
         services.AddHostedService<LeaseLifecycleBackgroundService>();
+        services.AddHostedService<BackgroundNotificationWorker>();
 
         return services;
     }

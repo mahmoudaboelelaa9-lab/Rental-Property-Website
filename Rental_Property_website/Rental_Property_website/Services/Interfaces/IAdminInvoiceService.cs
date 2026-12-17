@@ -13,9 +13,14 @@ public interface IAdminInvoiceService
         int? leaseId = null,
         string? search = null,
         int page = 1,
-        int pageSize = 20);
+        int pageSize = 20,
+        CancellationToken ct = default);
 
-    Task<InvoiceDetailDto> AdjustInvoiceAsync(int invoiceId, int adminId, AdjustInvoiceDto dto);
+    Task<InvoiceDetailDto> AdjustInvoiceAsync(
+        int invoiceId,
+        int adminId,
+        AdjustInvoiceDto dto,
+        CancellationToken ct = default);
 
     Task<InvoiceDetailDto> AdjustInvoiceInternalAsync(
         int invoiceId,
@@ -23,9 +28,17 @@ public interface IAdminInvoiceService
         decimal adjustmentAmount,
         string reason,
         int? complaintId,
-        bool recordPenalty = true);
+        bool recordPenalty = true,
+        CancellationToken ct = default);
 
-    Task<InvoiceDetailDto> UpdateInvoiceStatusAsync(int invoiceId, int adminId, UpdateInvoiceStatusDto dto);
+    Task<InvoiceDetailDto> UpdateInvoiceStatusAsync(
+        int invoiceId,
+        int adminId,
+        UpdateInvoiceStatusDto dto,
+        CancellationToken ct = default);
 
-    Task<InvoiceDetailDto> MarkPaymentRefundedAsync(int paymentId, int adminId);
+    Task<InvoiceDetailDto> MarkPaymentRefundedAsync(
+        int paymentId,
+        int adminId,
+        CancellationToken ct = default);
 }

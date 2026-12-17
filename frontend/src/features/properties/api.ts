@@ -20,8 +20,10 @@ export const propertiesApi = {
   },
 
   async getLandlordProperties(): Promise<PropertyItem[]> {
-    const { data } = await apiClient.get<PropertyItem[]>("/landlord/properties");
-    return data;
+    const { data } = await apiClient.get<PagedResponse<PropertyItem>>("/landlord/properties", {
+      params: { pageNumber: 1, pageSize: 100 },
+    });
+    return data.items;
   },
 
   async createLandlordProperty(payload: CreatePropertyPayload): Promise<PropertyItem> {
@@ -40,10 +42,15 @@ export const propertiesApi = {
   },
 
   async getAdminProperties(status?: string, search?: string): Promise<PropertyItem[]> {
-    const { data } = await apiClient.get<PropertyItem[]>("/admin/properties", {
-      params: { status: status || undefined, search: search || undefined },
+    const { data } = await apiClient.get<PagedResponse<PropertyItem>>("/admin/properties", {
+      params: {
+        status: status || undefined,
+        search: search || undefined,
+        pageNumber: 1,
+        pageSize: 100,
+      },
     });
-    return data;
+    return data.items;
   },
 
   async updateAdminStatus(id: number, status: PropertyStatus): Promise<PropertyItem> {

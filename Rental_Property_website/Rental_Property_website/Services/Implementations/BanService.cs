@@ -1,3 +1,6 @@
+using System.Data;
+using System.Net;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Rental_Property_website.Data;
 using Rental_Property_website.DTOs.Common;
@@ -13,16 +16,24 @@ public class BanService : IBanService
 {
     private readonly AppDbContext _context;
     private readonly IUserAuthCache _userAuthCache;
+    private readonly IBackgroundNotificationQueue _notificationQueue;
+    private readonly ILogger<BanService> _logger;
 
-    public BanService(AppDbContext context, IUserAuthCache userAuthCache)
+    public BanService(
+        AppDbContext context,
+        IUserAuthCache userAuthCache,
+        IBackgroundNotificationQueue notificationQueue,
+        ILogger<BanService> logger)
     {
         _context = context;
         _userAuthCache = userAuthCache;
+        _notificationQueue = notificationQueue;
+        _logger = logger;
     }
 
-    public async Task<BanRecordDto> IssueBanAsync(int adminId, IssueBanDto dto)
+    public async Task<BanRecordDto> IssueBanAsync(int adminId, IssueBanDto dto, CancellationToken ct = default)
     {
-        if (!await _context.Admins.AnyAsync(a => a.UserId == adminId))
+        if (!await _context.Admins.AsNoTracking().AnyAsync(a => a.UserId == adminId, ct))
             throw new ForbiddenException("Access denied. Only admins can issue user bans.");
 
         var cleanedReason = dto.Reason?.Trim() ?? string.Empty;
@@ -40,7 +51,7 @@ public class BanService : IBanService
                     TenantId = c.Lease.Application.TenantId,
                     LandlordId = c.Lease.Application.Property.LandlordId
                 })
-                .FirstOrDefaultAsync();
+                .FirstOrDefaultAsync(ct);
 
             if (complaintInfo == null)
                 throw new NotFoundException("Referenced complaint was not found.");
@@ -67,13 +78,18 @@ public class BanService : IBanService
             banEndAt = normalizedEnd;
         }
 
-        await using var tx = await _context.Database.BeginTransactionAsync();
+        await using var tx = await _context.Database.BeginTransactionAsync(ct);
+
+        await _context.Database.ExecuteSqlRawAsync(
+            "SELECT [User_ID] FROM [dbo].[Users] WITH (UPDLOCK, HOLDLOCK) WHERE [User_ID] = @UserId",
+            [new SqlParameter("@UserId", SqlDbType.Int) { Value = dto.UserId }],
+            ct);
 
         var user = await _context.Users
             .Include(u => u.Admin)
             .Include(u => u.Tenant)
             .Include(u => u.Landlord)
-            .FirstOrDefaultAsync(u => u.UserId == dto.UserId);
+            .FirstOrDefaultAsync(u => u.UserId == dto.UserId, ct);
 
         if (user == null)
             throw new NotFoundException("User not found.");
@@ -88,7 +104,7 @@ public class BanService : IBanService
 
         // MANDATORY BAN-REQUIRES-PENALTY PREREQUISITE
         var hasPriorPenalty = await _context.Penalties.AnyAsync(p =>
-            (p.TenantId == user.UserId || p.LandlordId == user.UserId) && p.Type != "Ban");
+            (p.TenantId == user.UserId || p.LandlordId == user.UserId) && p.Type != "Ban", ct);
 
         if (!hasPriorPenalty)
             throw new BadRequestException("Cannot ban user: at least one prior non-ban penalty is required.");
@@ -104,16 +120,16 @@ public class BanService : IBanService
 
             var staleBans = await _context.Penalties
                 .Where(p => p.Type == "Ban" && p.BanStatus == "Active" && (p.TenantId == user.UserId || p.LandlordId == user.UserId))
-                .ToListAsync();
+                .ToListAsync(ct);
 
             foreach (var stale in staleBans)
                 stale.BanStatus = "Expired";
 
-            await _context.SaveChangesAsync();
+            await _context.SaveChangesAsync(ct);
         }
 
         var hasActiveBanRecord = await _context.Penalties.AnyAsync(p =>
-            p.Type == "Ban" && p.BanStatus == "Active" && (p.TenantId == user.UserId || p.LandlordId == user.UserId));
+            p.Type == "Ban" && p.BanStatus == "Active" && (p.TenantId == user.UserId || p.LandlordId == user.UserId), ct);
 
         if (user.IsBanned || hasActiveBanRecord)
             throw new ConflictException("This user already has an active ban.");
@@ -144,24 +160,40 @@ public class BanService : IBanService
         user.IsPermanentBan = dto.IsPermanentBan;
         user.BanEndAt = dto.IsPermanentBan ? null : banEndAt;
 
-        await _context.SaveChangesAsync();
-        await tx.CommitAsync();
+        await _context.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
 
         _userAuthCache.Evict(user.UserId);
-        return await LoadBanByPenaltyIdAsync(banPenalty.PenaltyId);
+        _logger.LogWarning(
+            "Admin {AdminId} issued {BanType} ban (Penalty {PenaltyId}) for User {UserId}. Reason: {Reason}.",
+            adminId,
+            dto.IsPermanentBan ? "Permanent" : "Temporary",
+            banPenalty.PenaltyId,
+            user.UserId,
+            cleanedReason);
+
+        await TryQueueNotificationAsync(
+            user.Email,
+            "Sakan Account Suspension Notice",
+            dto.IsPermanentBan
+                ? $"<p>Hi {WebUtility.HtmlEncode(user.Fname)},</p><p>Your Sakan account has been permanently banned.</p><p><strong>Reason:</strong> {WebUtility.HtmlEncode(cleanedReason)}</p>"
+                : $"<p>Hi {WebUtility.HtmlEncode(user.Fname)},</p><p>Your Sakan account has been temporarily banned until <strong>{banEndAt:yyyy-MM-dd HH:mm}</strong>.</p><p><strong>Reason:</strong> {WebUtility.HtmlEncode(cleanedReason)}</p>");
+
+        return await LoadBanByPenaltyIdAsync(banPenalty.PenaltyId, ct);
     }
 
     public async Task<PagedResult<BanRecordDto>> GetBansAsync(
         bool? activeOnly = null,
         string? search = null,
         int page = 1,
-        int pageSize = 20)
+        int pageSize = 20,
+        CancellationToken ct = default)
     {
         // Keep active/expired statuses accurate in real time before reading
-        await SyncExpiredBansAsync();
+        await SyncExpiredBansAsync(ct);
 
         var safePage = Math.Max(1, page);
-        var safePageSize = Math.Clamp(pageSize, 1, 100);
+        var safePageSize = Math.Clamp(pageSize, 1, PaginationParams.MaxPageSize);
 
         var query = _context.Penalties
             .AsNoTracking()
@@ -194,14 +226,14 @@ public class BanService : IBanService
                 p.Admin.User.UserName.ToLower().Contains(token));
         }
 
-        var totalCount = await query.CountAsync();
+        var totalCount = await query.CountAsync(ct);
         var rawItems = await QueryBanRows(query)
             .OrderByDescending(b => b.BanStatus == "Active")
             .ThenByDescending(b => b.IssuedAt)
             .ThenByDescending(b => b.PenaltyId)
             .Skip((safePage - 1) * safePageSize)
             .Take(safePageSize)
-            .ToListAsync();
+            .ToListAsync(ct);
 
         var userIds = rawItems
             .Select(r => r.TenantId ?? r.LandlordId ?? 0)
@@ -209,32 +241,35 @@ public class BanService : IBanService
             .Distinct()
             .ToList();
 
-        var priorCounts = await GetPriorPenaltyCountsAsync(userIds);
+        var priorCounts = await GetPriorPenaltyCountsAsync(userIds, ct);
 
-        return new PagedResult<BanRecordDto>
-        {
-            Items = rawItems.Select(r => MapBanDto(r, priorCounts)).ToList(),
-            TotalCount = totalCount,
-            Page = safePage,
-            PageSize = safePageSize
-        };
+        return PagedResult<BanRecordDto>.Create(
+            rawItems.Select(r => MapBanDto(r, priorCounts)).ToList(),
+            totalCount,
+            safePage,
+            safePageSize);
     }
 
-    public async Task<BanRecordDto> LiftBanAsync(int userId, int adminId)
+    public async Task<BanRecordDto> LiftBanAsync(int userId, int adminId, CancellationToken ct = default)
     {
-        if (!await _context.Admins.AnyAsync(a => a.UserId == adminId))
+        if (!await _context.Admins.AsNoTracking().AnyAsync(a => a.UserId == adminId, ct))
             throw new ForbiddenException("Access denied. Only admins can lift user bans.");
 
-        await using var tx = await _context.Database.BeginTransactionAsync();
+        await using var tx = await _context.Database.BeginTransactionAsync(ct);
 
-        var user = await _context.Users.FirstOrDefaultAsync(u => u.UserId == userId);
+        await _context.Database.ExecuteSqlRawAsync(
+            "SELECT [User_ID] FROM [dbo].[Users] WITH (UPDLOCK, HOLDLOCK) WHERE [User_ID] = @UserId",
+            [new SqlParameter("@UserId", SqlDbType.Int) { Value = userId }],
+            ct);
+
+        var user = await _context.Users.FirstOrDefaultAsync(u => u.UserId == userId, ct);
         if (user == null)
             throw new NotFoundException("User not found.");
 
         var activeBans = await _context.Penalties
             .Where(p => p.Type == "Ban" && p.BanStatus == "Active" && (p.TenantId == userId || p.LandlordId == userId))
             .OrderByDescending(p => p.IssuedAt)
-            .ToListAsync();
+            .ToListAsync(ct);
 
         if (!user.IsBanned && activeBans.Count == 0)
             throw new BadRequestException("This user does not have an active ban.");
@@ -253,23 +288,29 @@ public class BanService : IBanService
         user.IsPermanentBan = false;
         user.BanEndAt = null;
 
-        await _context.SaveChangesAsync();
-        await tx.CommitAsync();
+        await _context.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
 
         _userAuthCache.Evict(userId);
+        _logger.LogInformation("Admin {AdminId} lifted active ban for User {UserId}.", adminId, userId);
+
+        await TryQueueNotificationAsync(
+            user.Email,
+            "Sakan Account Ban Lifted",
+            $"<p>Hi {WebUtility.HtmlEncode(user.Fname)},</p><p>Your Sakan account suspension has been lifted by an administrator and your account is now active.</p>");
 
         if (activeBans.Count > 0)
-            return await LoadBanByPenaltyIdAsync(activeBans[0].PenaltyId);
+            return await LoadBanByPenaltyIdAsync(activeBans[0].PenaltyId, ct);
 
         var latestBanId = await _context.Penalties
             .AsNoTracking()
             .Where(p => p.Type == "Ban" && (p.TenantId == userId || p.LandlordId == userId))
             .OrderByDescending(p => p.IssuedAt)
             .Select(p => (int?)p.PenaltyId)
-            .FirstOrDefaultAsync();
+            .FirstOrDefaultAsync(ct);
 
         if (latestBanId.HasValue)
-            return await LoadBanByPenaltyIdAsync(latestBanId.Value);
+            return await LoadBanByPenaltyIdAsync(latestBanId.Value, ct);
 
         return new BanRecordDto
         {
@@ -345,20 +386,35 @@ public class BanService : IBanService
         return expiredUsers.Count > 0 ? expiredUsers.Count : orphanedExpiredBans.Count;
     }
 
-    private async Task<BanRecordDto> LoadBanByPenaltyIdAsync(int penaltyId)
+    private async Task TryQueueNotificationAsync(string? email, string subject, string htmlBody)
+    {
+        if (string.IsNullOrWhiteSpace(email))
+            return;
+
+        try
+        {
+            await _notificationQueue.EnqueueAsync(new BackgroundNotificationItem(email, subject, htmlBody));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not enqueue notification email ({Subject}).", subject);
+        }
+    }
+
+    private async Task<BanRecordDto> LoadBanByPenaltyIdAsync(int penaltyId, CancellationToken ct)
     {
         var row = await QueryBanRows(_context.Penalties.AsNoTracking().Where(p => p.PenaltyId == penaltyId))
-            .FirstOrDefaultAsync();
+            .FirstOrDefaultAsync(ct);
 
         if (row == null)
             throw new NotFoundException("Ban record not found.");
 
         var userId = row.TenantId ?? row.LandlordId ?? 0;
-        var priorCounts = await GetPriorPenaltyCountsAsync(userId > 0 ? new List<int> { userId } : new List<int>());
+        var priorCounts = await GetPriorPenaltyCountsAsync(userId > 0 ? new List<int> { userId } : new List<int>(), ct);
         return MapBanDto(row, priorCounts);
     }
 
-    private async Task<Dictionary<int, int>> GetPriorPenaltyCountsAsync(List<int> userIds)
+    private async Task<Dictionary<int, int>> GetPriorPenaltyCountsAsync(List<int> userIds, CancellationToken ct)
     {
         if (userIds.Count == 0)
             return new Dictionary<int, int>();
@@ -368,14 +424,14 @@ public class BanService : IBanService
             .Where(p => p.TenantId != null && userIds.Contains(p.TenantId.Value) && p.Type != "Ban")
             .GroupBy(p => p.TenantId!.Value)
             .Select(g => new { UserId = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.UserId, x => x.Count);
+            .ToDictionaryAsync(x => x.UserId, x => x.Count, ct);
 
         var landlordCounts = await _context.Penalties
             .AsNoTracking()
             .Where(p => p.LandlordId != null && userIds.Contains(p.LandlordId.Value) && p.Type != "Ban")
             .GroupBy(p => p.LandlordId!.Value)
             .Select(g => new { UserId = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.UserId, x => x.Count);
+            .ToDictionaryAsync(x => x.UserId, x => x.Count, ct);
 
         var merged = new Dictionary<int, int>(tenantCounts);
         foreach (var kv in landlordCounts)

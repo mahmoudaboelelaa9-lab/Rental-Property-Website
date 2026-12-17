@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Rental_Property_website.Data;
+using Rental_Property_website.DTOs.Common;
 using Rental_Property_website.DTOs.Marketplace;
 using Rental_Property_website.Exceptions;
 using Rental_Property_website.Models;
@@ -10,13 +11,19 @@ namespace Rental_Property_website.Services.Implementations;
 public class ServiceCatalogService : IServiceCatalogService
 {
     private readonly AppDbContext _context;
+    private readonly ILogger<ServiceCatalogService> _logger;
 
-    public ServiceCatalogService(AppDbContext context)
+    public ServiceCatalogService(AppDbContext context, ILogger<ServiceCatalogService> logger)
     {
         _context = context;
+        _logger = logger;
     }
 
-    public async Task<List<ServicePackageDto>> GetActiveCatalogAsync(string? category = null, string? q = null)
+    public async Task<PagedResult<ServicePackageDto>> GetActiveCatalogAsync(
+        string? category,
+        string? q,
+        PaginationParams paging,
+        CancellationToken ct = default)
     {
         var query = _context.ServicePackages
             .AsNoTracking()
@@ -39,16 +46,23 @@ public class ServiceCatalogService : IServiceCatalogService
                 (p.EstimatedTime != null && p.EstimatedTime.ToLower().Contains(token)));
         }
 
-        return await ProjectPackages(query)
+        var totalCount = await query.CountAsync(ct);
+        var items = await ProjectPackages(query)
             .OrderBy(p => p.ServiceCategory)
             .ThenBy(p => p.Title)
-            .ToListAsync();
+            .Skip(paging.Skip)
+            .Take(paging.PageSize)
+            .ToListAsync(ct);
+
+        return PagedResult<ServicePackageDto>.Create(items, totalCount, paging.PageNumber, paging.PageSize);
     }
 
-    public async Task<List<ServicePackageDto>> GetAllAdminCatalogAsync(
-        string? category = null,
-        bool? isActive = null,
-        string? q = null)
+    public async Task<PagedResult<ServicePackageDto>> GetAllAdminCatalogAsync(
+        string? category,
+        bool? isActive,
+        string? q,
+        PaginationParams paging,
+        CancellationToken ct = default)
     {
         var query = _context.ServicePackages.AsNoTracking().AsQueryable();
 
@@ -73,16 +87,24 @@ public class ServiceCatalogService : IServiceCatalogService
                 (p.Admin.User.Fname + " " + p.Admin.User.Lname).ToLower().Contains(token));
         }
 
-        return await ProjectPackages(query)
+        var totalCount = await query.CountAsync(ct);
+        var items = await ProjectPackages(query)
             .OrderByDescending(p => p.IsActive)
             .ThenBy(p => p.ServiceCategory)
             .ThenBy(p => p.Title)
-            .ToListAsync();
+            .Skip(paging.Skip)
+            .Take(paging.PageSize)
+            .ToListAsync(ct);
+
+        return PagedResult<ServicePackageDto>.Create(items, totalCount, paging.PageNumber, paging.PageSize);
     }
 
-    public async Task<ServicePackageDto> CreatePackageAsync(int adminId, CreateServicePackageDto dto)
+    public async Task<ServicePackageDto> CreatePackageAsync(
+        int adminId,
+        CreateServicePackageDto dto,
+        CancellationToken ct = default)
     {
-        if (!await _context.Admins.AnyAsync(a => a.UserId == adminId))
+        if (!await _context.Admins.AsNoTracking().AnyAsync(a => a.UserId == adminId, ct))
             throw new ForbiddenException("Access denied. Only admins can manage the service catalog.");
 
         var title = dto.Title.Trim();
@@ -114,14 +136,18 @@ public class ServiceCatalogService : IServiceCatalogService
         };
 
         _context.ServicePackages.Add(package);
-        await _context.SaveChangesAsync();
+        await _context.SaveChangesAsync(ct);
 
-        return await LoadPackageByIdAsync(package.PackageId);
+        _logger.LogInformation("Admin {AdminId} created ServicePackage {PackageId} ({Title}).", adminId, package.PackageId, package.Title);
+        return await LoadPackageByIdAsync(package.PackageId, ct);
     }
 
-    public async Task<ServicePackageDto> UpdatePackageAsync(int packageId, UpdateServicePackageDto dto)
+    public async Task<ServicePackageDto> UpdatePackageAsync(
+        int packageId,
+        UpdateServicePackageDto dto,
+        CancellationToken ct = default)
     {
-        var package = await _context.ServicePackages.FindAsync(packageId);
+        var package = await _context.ServicePackages.FirstOrDefaultAsync(p => p.PackageId == packageId, ct);
         if (package == null)
             throw new NotFoundException("Service package not found.");
 
@@ -147,26 +173,31 @@ public class ServiceCatalogService : IServiceCatalogService
         package.EstimatedTime = estimatedTime;
         package.Price = dto.Price;
 
-        await _context.SaveChangesAsync();
-        return await LoadPackageByIdAsync(package.PackageId);
+        await _context.SaveChangesAsync(ct);
+        _logger.LogInformation("Updated ServicePackage {PackageId}.", packageId);
+        return await LoadPackageByIdAsync(package.PackageId, ct);
     }
 
-    public async Task<ServicePackageDto> TogglePackageAsync(int packageId, bool? isActive = null)
+    public async Task<ServicePackageDto> TogglePackageAsync(
+        int packageId,
+        bool? isActive = null,
+        CancellationToken ct = default)
     {
-        var package = await _context.ServicePackages.FindAsync(packageId);
+        var package = await _context.ServicePackages.FirstOrDefaultAsync(p => p.PackageId == packageId, ct);
         if (package == null)
             throw new NotFoundException("Service package not found.");
 
         package.IsActive = isActive ?? !package.IsActive;
-        await _context.SaveChangesAsync();
+        await _context.SaveChangesAsync(ct);
+        _logger.LogInformation("Toggled ServicePackage {PackageId} IsActive={IsActive}.", packageId, package.IsActive);
 
-        return await LoadPackageByIdAsync(package.PackageId);
+        return await LoadPackageByIdAsync(package.PackageId, ct);
     }
 
-    private async Task<ServicePackageDto> LoadPackageByIdAsync(int packageId)
+    private async Task<ServicePackageDto> LoadPackageByIdAsync(int packageId, CancellationToken ct)
     {
         var dto = await ProjectPackages(_context.ServicePackages.AsNoTracking().Where(p => p.PackageId == packageId))
-            .FirstOrDefaultAsync();
+            .FirstOrDefaultAsync(ct);
         return dto ?? throw new NotFoundException("Service package not found.");
     }
 

@@ -13,6 +13,15 @@ public static class ClaimsPrincipalExtensions
         return userId;
     }
 
+    public static int? TryGetUserId(this ClaimsPrincipal user)
+    {
+        if (user.Identity?.IsAuthenticated != true)
+            return null;
+
+        var claim = user.FindFirstValue(ClaimTypes.NameIdentifier);
+        return int.TryParse(claim, out var userId) ? userId : null;
+    }
+
     public static string GetRole(this ClaimsPrincipal user)
     {
         return user.FindFirstValue(ClaimTypes.Role) ?? string.Empty;

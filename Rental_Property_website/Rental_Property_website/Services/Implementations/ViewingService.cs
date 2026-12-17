@@ -1,5 +1,8 @@
+using System.Data;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Rental_Property_website.Data;
+using Rental_Property_website.DTOs.Common;
 using Rental_Property_website.DTOs.Viewings;
 using Rental_Property_website.Exceptions;
 using Rental_Property_website.Models;
@@ -10,43 +13,41 @@ namespace Rental_Property_website.Services.Implementations;
 public class ViewingService : IViewingService
 {
     private readonly AppDbContext _context;
+    private readonly ILogger<ViewingService> _logger;
 
     private static readonly HashSet<string> ValidStatuses = new(StringComparer.OrdinalIgnoreCase)
     {
         "Scheduled", "Completed", "Cancelled", "No-Show"
     };
 
-    public ViewingService(AppDbContext context)
+    public ViewingService(AppDbContext context, ILogger<ViewingService> logger)
     {
         _context = context;
+        _logger = logger;
     }
 
     public Task<int> SyncElapsedViewingsAsync(CancellationToken ct = default)
         => ViewingLifecycleHelper.SyncElapsedViewingsAsync(_context, ct);
 
-    private static ViewingResponseDto MapToDto(PropertyViewing v)
+    private static IQueryable<ViewingResponseDto> ProjectViewings(IQueryable<PropertyViewing> query)
     {
-        return new ViewingResponseDto
+        return query.Select(v => new ViewingResponseDto
         {
             TenantId = v.TenantId,
-            TenantName = v.Tenant?.User != null
-                ? $"{v.Tenant.User.Fname} {v.Tenant.User.Lname}"
-                : string.Empty,
-            TenantPhone = v.Tenant?.User?.Phone,
+            TenantName = v.Tenant.User.Fname + " " + v.Tenant.User.Lname,
+            TenantPhone = v.Tenant.User.Phone,
             PropertyId = v.PropertyId,
-            PropertyAddress = v.Property?.Address ?? string.Empty,
-            PropertyDistrict = v.Property?.District ?? string.Empty,
-            PropertyPrice = v.Property?.Price ?? 0m,
-            LandlordId = v.Property?.LandlordId ?? 0,
-            LandlordName = v.Property?.Landlord?.User != null
-                ? $"{v.Property.Landlord.User.Fname} {v.Property.Landlord.User.Lname}"
-                : string.Empty,
-            LandlordPhone = v.Property?.Landlord?.User?.Phone,
+            PropertyAddress = v.Property.Address,
+            PropertyDistrict = v.Property.District,
+            PropertyPrice = v.Property.Price,
+            LandlordId = v.Property.LandlordId,
+            LandlordName = v.Property.Landlord.User.Fname + " " + v.Property.Landlord.User.Lname,
+            LandlordPhone = v.Property.Landlord.User.Phone,
             ViewingDate = v.ViewingDate,
             ViewingTime = v.ViewingTime.ToString("HH:mm"),
             Status = v.Status,
             FeedbackNotes = v.FeedbackNotes
-        };
+        });
     }
 
     public async Task<ViewingResponseDto> ScheduleAsync(
@@ -54,7 +55,7 @@ public class ViewingService : IViewingService
         CreateViewingDto dto,
         CancellationToken ct = default)
     {
-        if (!await _context.Tenants.AnyAsync(t => t.UserId == tenantId, ct))
+        if (!await _context.Tenants.AsNoTracking().AnyAsync(t => t.UserId == tenantId, ct))
             throw new ForbiddenException("Only tenants can schedule property viewings.");
 
         if (!TimeOnly.TryParse(dto.ViewingTime.Trim(), out var parsedTime))
@@ -68,9 +69,21 @@ public class ViewingService : IViewingService
         await LeaseLifecycleHelper.SyncExpiredLeasesAsync(_context, ct);
         await SyncElapsedViewingsAsync(ct);
 
+        var cleanedNotes = string.IsNullOrWhiteSpace(dto.FeedbackNotes) ? null : dto.FeedbackNotes.Trim();
+
+        await using var tx = await _context.Database.BeginTransactionAsync(ct);
+
+        // Lock target property row inside transaction to prevent concurrent cross-tenant slot collisions.
+        await _context.Database.ExecuteSqlRawAsync(
+            "SELECT [Property_ID] FROM [dbo].[Rental_Property] WITH (UPDLOCK, HOLDLOCK) WHERE [Property_ID] = @PropertyId",
+            [new SqlParameter("@PropertyId", SqlDbType.Int) { Value = dto.PropertyId }],
+            ct);
+
         var property = await _context.RentalProperties
             .AsNoTracking()
-            .FirstOrDefaultAsync(p => p.PropertyId == dto.PropertyId, ct);
+            .Where(p => p.PropertyId == dto.PropertyId)
+            .Select(p => new { p.PropertyId, p.LandlordId, p.Status })
+            .FirstOrDefaultAsync(ct);
 
         if (property == null)
             throw new NotFoundException("Property not found.");
@@ -80,10 +93,6 @@ public class ViewingService : IViewingService
 
         if (property.Status != "Available")
             throw new BadRequestException("You can only schedule viewings for available properties.");
-
-        var cleanedNotes = string.IsNullOrWhiteSpace(dto.FeedbackNotes) ? null : dto.FeedbackNotes.Trim();
-
-        await using var tx = await _context.Database.BeginTransactionAsync(ct);
 
         var overlappingSlot = await _context.PropertyViewings.AnyAsync(v =>
             v.PropertyId == dto.PropertyId &&
@@ -141,29 +150,29 @@ public class ViewingService : IViewingService
             throw new ConflictException("A viewing for this property on this date already exists.");
         }
 
-        var saved = await _context.PropertyViewings
-            .AsNoTracking()
-            .Include(v => v.Tenant).ThenInclude(t => t.User)
-            .Include(v => v.Property).ThenInclude(p => p.Landlord).ThenInclude(l => l.User)
-            .FirstAsync(v =>
-                v.TenantId == tenantId &&
-                v.PropertyId == dto.PropertyId &&
-                v.ViewingDate == dto.ViewingDate, ct);
+        _logger.LogInformation(
+            "Tenant {TenantId} scheduled viewing for Property {PropertyId} on {Date} at {Time}.",
+            tenantId,
+            dto.PropertyId,
+            dto.ViewingDate,
+            normalizedTime);
 
-        return MapToDto(saved);
+        return await ProjectViewings(_context.PropertyViewings
+            .AsNoTracking()
+            .Where(v => v.TenantId == tenantId && v.PropertyId == dto.PropertyId && v.ViewingDate == dto.ViewingDate))
+            .FirstAsync(ct);
     }
 
-    public async Task<List<ViewingResponseDto>> GetTenantViewingsAsync(
+    public async Task<PagedResult<ViewingResponseDto>> GetTenantViewingsAsync(
         int tenantId,
         string? status,
+        PaginationParams paging,
         CancellationToken ct = default)
     {
         await SyncElapsedViewingsAsync(ct);
 
         var query = _context.PropertyViewings
             .AsNoTracking()
-            .Include(v => v.Tenant).ThenInclude(t => t.User)
-            .Include(v => v.Property).ThenInclude(p => p.Landlord).ThenInclude(l => l.User)
             .Where(v => v.TenantId == tenantId);
 
         if (!string.IsNullOrWhiteSpace(status))
@@ -172,18 +181,22 @@ public class ViewingService : IViewingService
             query = query.Where(v => v.Status == st);
         }
 
-        var viewings = await query
+        var totalCount = await query.CountAsync(ct);
+        var items = await ProjectViewings(query
             .OrderByDescending(v => v.ViewingDate)
             .ThenByDescending(v => v.ViewingTime)
+            .Skip(paging.Skip)
+            .Take(paging.PageSize))
             .ToListAsync(ct);
 
-        return viewings.Select(MapToDto).ToList();
+        return PagedResult<ViewingResponseDto>.Create(items, totalCount, paging.PageNumber, paging.PageSize);
     }
 
-    public async Task<List<ViewingResponseDto>> GetLandlordViewingsAsync(
+    public async Task<PagedResult<ViewingResponseDto>> GetLandlordViewingsAsync(
         int landlordId,
         string? status,
-        int? propertyId = null,
+        int? propertyId,
+        PaginationParams paging,
         CancellationToken ct = default)
     {
         await SyncElapsedViewingsAsync(ct);
@@ -205,8 +218,6 @@ public class ViewingService : IViewingService
 
         var query = _context.PropertyViewings
             .AsNoTracking()
-            .Include(v => v.Tenant).ThenInclude(t => t.User)
-            .Include(v => v.Property).ThenInclude(p => p.Landlord).ThenInclude(l => l.User)
             .Where(v => v.Property.LandlordId == landlordId);
 
         if (propertyId.HasValue)
@@ -218,23 +229,25 @@ public class ViewingService : IViewingService
             query = query.Where(v => v.Status == st);
         }
 
-        var viewings = await query
+        var totalCount = await query.CountAsync(ct);
+        var items = await ProjectViewings(query
             .OrderByDescending(v => v.ViewingDate)
             .ThenByDescending(v => v.ViewingTime)
+            .Skip(paging.Skip)
+            .Take(paging.PageSize))
             .ToListAsync(ct);
 
-        return viewings.Select(MapToDto).ToList();
+        return PagedResult<ViewingResponseDto>.Create(items, totalCount, paging.PageNumber, paging.PageSize);
     }
 
-    public async Task<List<ViewingResponseDto>> GetAllForAdminAsync(string? status, CancellationToken ct = default)
+    public async Task<PagedResult<ViewingResponseDto>> GetAllForAdminAsync(
+        string? status,
+        PaginationParams paging,
+        CancellationToken ct = default)
     {
         await SyncElapsedViewingsAsync(ct);
 
-        var query = _context.PropertyViewings
-            .AsNoTracking()
-            .Include(v => v.Tenant).ThenInclude(t => t.User)
-            .Include(v => v.Property).ThenInclude(p => p.Landlord).ThenInclude(l => l.User)
-            .AsQueryable();
+        var query = _context.PropertyViewings.AsNoTracking().AsQueryable();
 
         if (!string.IsNullOrWhiteSpace(status))
         {
@@ -242,12 +255,15 @@ public class ViewingService : IViewingService
             query = query.Where(v => v.Status == st);
         }
 
-        var viewings = await query
+        var totalCount = await query.CountAsync(ct);
+        var items = await ProjectViewings(query
             .OrderByDescending(v => v.ViewingDate)
             .ThenByDescending(v => v.ViewingTime)
+            .Skip(paging.Skip)
+            .Take(paging.PageSize))
             .ToListAsync(ct);
 
-        return viewings.Select(MapToDto).ToList();
+        return PagedResult<ViewingResponseDto>.Create(items, totalCount, paging.PageNumber, paging.PageSize);
     }
 
     public async Task<ViewingResponseDto> UpdateStatusAsync(
@@ -269,8 +285,7 @@ public class ViewingService : IViewingService
         await SyncElapsedViewingsAsync(ct);
 
         var viewing = await _context.PropertyViewings
-            .Include(v => v.Tenant).ThenInclude(t => t.User)
-            .Include(v => v.Property).ThenInclude(p => p.Landlord).ThenInclude(l => l.User)
+            .Include(v => v.Property)
             .FirstOrDefaultAsync(v =>
                 v.PropertyId == propertyId &&
                 v.TenantId == tenantId &&
@@ -328,6 +343,19 @@ public class ViewingService : IViewingService
             viewing.FeedbackNotes = string.IsNullOrWhiteSpace(dto.FeedbackNotes) ? null : dto.FeedbackNotes.Trim();
 
         await _context.SaveChangesAsync(ct);
-        return MapToDto(viewing);
+
+        _logger.LogInformation(
+            "User {UserId} ({Role}) updated viewing (Property={PropertyId}, Tenant={TenantId}, Date={Date}) to {Status}.",
+            currentUserId,
+            currentRole,
+            propertyId,
+            tenantId,
+            viewingDate,
+            normalizedStatus);
+
+        return await ProjectViewings(_context.PropertyViewings
+            .AsNoTracking()
+            .Where(v => v.PropertyId == propertyId && v.TenantId == tenantId && v.ViewingDate == viewingDate))
+            .FirstAsync(ct);
     }
 }

@@ -28,18 +28,19 @@ public class AdminInvoicesController : ControllerBase
         [FromQuery] int? leaseId = null,
         [FromQuery] string? search = null,
         [FromQuery] int page = 1,
-        [FromQuery] int pageSize = 20)
-        => Ok(await _adminInvoiceService.GetAllInvoicesAsync(status, type, district, tenantId, leaseId, search, page, pageSize));
+        [FromQuery] int pageSize = 20,
+        CancellationToken ct = default)
+        => Ok(await _adminInvoiceService.GetAllInvoicesAsync(status, type, district, tenantId, leaseId, search, page, pageSize, ct));
 
     [HttpPost("invoices/{id:int}/adjust")]
-    public async Task<ActionResult<InvoiceDetailDto>> AdjustInvoice(int id, [FromBody] AdjustInvoiceDto dto)
-        => Ok(await _adminInvoiceService.AdjustInvoiceAsync(id, User.GetRequiredUserId(), dto));
+    public async Task<ActionResult<InvoiceDetailDto>> AdjustInvoice(int id, [FromBody] AdjustInvoiceDto dto, CancellationToken ct)
+        => Ok(await _adminInvoiceService.AdjustInvoiceAsync(id, User.GetRequiredUserId(), dto, ct));
 
     [HttpPatch("invoices/{id:int}/status")]
-    public async Task<ActionResult<InvoiceDetailDto>> UpdateInvoiceStatus(int id, [FromBody] UpdateInvoiceStatusDto dto)
-        => Ok(await _adminInvoiceService.UpdateInvoiceStatusAsync(id, User.GetRequiredUserId(), dto));
+    public async Task<ActionResult<InvoiceDetailDto>> UpdateInvoiceStatus(int id, [FromBody] UpdateInvoiceStatusDto dto, CancellationToken ct)
+        => Ok(await _adminInvoiceService.UpdateInvoiceStatusAsync(id, User.GetRequiredUserId(), dto, ct));
 
     [HttpPatch("payments/{paymentId:int}/refund")]
-    public async Task<ActionResult<InvoiceDetailDto>> MarkPaymentRefunded(int paymentId)
-        => Ok(await _adminInvoiceService.MarkPaymentRefundedAsync(paymentId, User.GetRequiredUserId()));
+    public async Task<ActionResult<InvoiceDetailDto>> MarkPaymentRefunded(int paymentId, CancellationToken ct)
+        => Ok(await _adminInvoiceService.MarkPaymentRefundedAsync(paymentId, User.GetRequiredUserId(), ct));
 }

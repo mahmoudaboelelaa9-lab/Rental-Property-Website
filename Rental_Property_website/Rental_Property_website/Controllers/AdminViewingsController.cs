@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Rental_Property_website.DTOs.Common;
 using Rental_Property_website.DTOs.Viewings;
 using Rental_Property_website.Extensions;
 using Rental_Property_website.Services.Interfaces;
@@ -19,8 +20,11 @@ public class AdminViewingsController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<ActionResult<List<ViewingResponseDto>>> GetAll([FromQuery] string? status, CancellationToken ct)
-        => Ok(await _viewingService.GetAllForAdminAsync(status, ct));
+    public async Task<ActionResult<PagedResult<ViewingResponseDto>>> GetAll(
+        [FromQuery] string? status = null,
+        [FromQuery] PaginationParams? pagination = null,
+        CancellationToken ct = default)
+        => Ok(await _viewingService.GetAllForAdminAsync(status, pagination ?? new PaginationParams(), ct));
 
     [HttpPut("{propertyId:int}/{tenantId:int}/{viewingDate}")]
     public async Task<ActionResult<ViewingResponseDto>> UpdateStatus(

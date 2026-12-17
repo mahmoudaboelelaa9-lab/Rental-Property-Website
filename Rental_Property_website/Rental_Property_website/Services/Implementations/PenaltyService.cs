@@ -12,16 +12,21 @@ public class PenaltyService : IPenaltyService
 {
     private readonly AppDbContext _context;
     private readonly IAdminInvoiceService _adminInvoiceService;
+    private readonly ILogger<PenaltyService> _logger;
 
-    public PenaltyService(AppDbContext context, IAdminInvoiceService adminInvoiceService)
+    public PenaltyService(
+        AppDbContext context,
+        IAdminInvoiceService adminInvoiceService,
+        ILogger<PenaltyService> logger)
     {
         _context = context;
         _adminInvoiceService = adminInvoiceService;
+        _logger = logger;
     }
 
-    public async Task<PenaltyItemDto> CreatePenaltyAsync(int adminId, CreatePenaltyDto dto)
+    public async Task<PenaltyItemDto> CreatePenaltyAsync(int adminId, CreatePenaltyDto dto, CancellationToken ct = default)
     {
-        if (!await _context.Admins.AnyAsync(a => a.UserId == adminId))
+        if (!await _context.Admins.AsNoTracking().AnyAsync(a => a.UserId == adminId, ct))
             throw new ForbiddenException("Access denied. Only admins can issue penalties.");
 
         var rawType = dto.Type?.Trim() ?? string.Empty;
@@ -55,27 +60,30 @@ public class PenaltyService : IPenaltyService
             throw new BadRequestException("RecipientUserId does not match LandlordId.");
 
         var targetUser = await _context.Users
-            .Include(u => u.Admin)
-            .Include(u => u.Tenant)
-            .Include(u => u.Landlord)
-            .FirstOrDefaultAsync(u => u.UserId == targetUserId.Value);
+            .AsNoTracking()
+            .Where(u => u.UserId == targetUserId.Value)
+            .Select(u => new
+            {
+                u.UserId,
+                IsAdmin = u.Admin != null,
+                IsTenant = u.Tenant != null,
+                IsLandlord = u.Landlord != null
+            })
+            .FirstOrDefaultAsync(ct);
 
         if (targetUser == null)
             throw new NotFoundException("Target user was not found.");
 
-        if (targetUser.Admin != null)
+        if (targetUser.IsAdmin)
             throw new BadRequestException("Administrator accounts cannot receive penalties.");
 
-        var isTenant = targetUser.Tenant != null;
-        var isLandlord = targetUser.Landlord != null;
-
-        if (!isTenant && !isLandlord)
+        if (!targetUser.IsTenant && !targetUser.IsLandlord)
             throw new BadRequestException("Target user must be a Tenant or a Landlord.");
 
-        if (dto.TenantId.HasValue && !isTenant)
+        if (dto.TenantId.HasValue && !targetUser.IsTenant)
             throw new BadRequestException("Specified TenantId does not belong to a Tenant account.");
 
-        if (dto.LandlordId.HasValue && !isLandlord)
+        if (dto.LandlordId.HasValue && !targetUser.IsLandlord)
             throw new BadRequestException("Specified LandlordId does not belong to a Landlord account.");
 
         if (dto.ComplaintId.HasValue)
@@ -89,7 +97,7 @@ public class PenaltyService : IPenaltyService
                     TenantId = c.Lease.Application.TenantId,
                     LandlordId = c.Lease.Application.Property.LandlordId
                 })
-                .FirstOrDefaultAsync();
+                .FirstOrDefaultAsync(ct);
 
             if (complaintInfo == null)
                 throw new NotFoundException("Referenced complaint was not found.");
@@ -101,13 +109,13 @@ public class PenaltyService : IPenaltyService
                 throw new BadRequestException("Complaint-linked penalties can only target the Tenant or Landlord of that complaint's lease.");
         }
 
-        await using var tx = await _context.Database.BeginTransactionAsync();
+        await using var tx = await _context.Database.BeginTransactionAsync(ct);
 
         var now = AppClock.LocalNowSeconds;
         var today = AppClock.LocalToday;
         Penalty penalty;
 
-        if (isTenant)
+        if (targetUser.IsTenant)
         {
             int? linkedInvoiceId = null;
 
@@ -119,7 +127,7 @@ public class PenaltyService : IPenaltyService
                         .AsNoTracking()
                         .Where(i => i.InvoiceId == dto.InvoiceId.Value)
                         .Select(i => (int?)i.Lease.Application.TenantId)
-                        .FirstOrDefaultAsync();
+                        .FirstOrDefaultAsync(ct);
 
                     if (!invoiceOwnerTenantId.HasValue)
                         throw new NotFoundException("Selected invoice was not found.");
@@ -136,7 +144,8 @@ public class PenaltyService : IPenaltyService
                         signedAdjustment,
                         cleanedReason,
                         dto.ComplaintId,
-                        recordPenalty: false);
+                        recordPenalty: false,
+                        ct);
 
                     linkedInvoiceId = dto.InvoiceId.Value;
                 }
@@ -147,7 +156,7 @@ public class PenaltyService : IPenaltyService
                     {
                         var leaseBelongsToTenant = await _context.LeaseContracts
                             .AsNoTracking()
-                            .AnyAsync(l => l.LeaseId == dto.LeaseId.Value && l.Application.TenantId == targetUser.UserId);
+                            .AnyAsync(l => l.LeaseId == dto.LeaseId.Value && l.Application.TenantId == targetUser.UserId, ct);
 
                         if (!leaseBelongsToTenant)
                             throw new BadRequestException("The selected lease does not belong to this tenant.");
@@ -163,7 +172,7 @@ public class PenaltyService : IPenaltyService
                             .ThenByDescending(l => l.StartDate)
                             .ThenByDescending(l => l.LeaseId)
                             .Select(l => (int?)l.LeaseId)
-                            .FirstOrDefaultAsync();
+                            .FirstOrDefaultAsync(ct);
 
                         if (!latestLeaseId.HasValue)
                             throw new BadRequestException("Cannot generate a Penalty Adjustment invoice because this tenant has no lease contracts.");
@@ -187,7 +196,7 @@ public class PenaltyService : IPenaltyService
                     };
 
                     _context.Invoices.Add(penaltyInvoice);
-                    await _context.SaveChangesAsync();
+                    await _context.SaveChangesAsync(ct);
                     linkedInvoiceId = penaltyInvoice.InvoiceId;
                 }
                 else
@@ -216,7 +225,7 @@ public class PenaltyService : IPenaltyService
             };
 
             _context.Penalties.Add(penalty);
-            await _context.SaveChangesAsync();
+            await _context.SaveChangesAsync(ct);
         }
         else
         {
@@ -244,7 +253,7 @@ public class PenaltyService : IPenaltyService
             };
 
             _context.Penalties.Add(penalty);
-            await _context.SaveChangesAsync();
+            await _context.SaveChangesAsync(ct);
 
             if (penaltyType == "Addition")
             {
@@ -264,12 +273,21 @@ public class PenaltyService : IPenaltyService
                     Description = expenseDescription
                 });
 
-                await _context.SaveChangesAsync();
+                await _context.SaveChangesAsync(ct);
             }
         }
 
-        await tx.CommitAsync();
-        return await LoadPenaltyByIdAsync(penalty.PenaltyId);
+        await tx.CommitAsync(ct);
+
+        _logger.LogInformation(
+            "Admin {AdminId} issued {PenaltyType} penalty {PenaltyId} ({Amount} EGP) to User {TargetUserId}.",
+            adminId,
+            penaltyType,
+            penalty.PenaltyId,
+            dto.Amount,
+            targetUser.UserId);
+
+        return await LoadPenaltyByIdAsync(penalty.PenaltyId, ct);
     }
 
     public async Task<PagedResult<PenaltyItemDto>> GetAdminPenaltiesAsync(
@@ -278,10 +296,11 @@ public class PenaltyService : IPenaltyService
         string? source = null,
         string? search = null,
         int page = 1,
-        int pageSize = 20)
+        int pageSize = 20,
+        CancellationToken ct = default)
     {
         var safePage = Math.Max(1, page);
-        var safePageSize = Math.Clamp(pageSize, 1, 100);
+        var safePageSize = Math.Clamp(pageSize, 1, PaginationParams.MaxPageSize);
 
         var query = _context.Penalties.AsNoTracking().AsQueryable();
 
@@ -344,24 +363,22 @@ public class PenaltyService : IPenaltyService
                 p.Admin.User.UserName.ToLower().Contains(token));
         }
 
-        var totalCount = await query.CountAsync();
+        var totalCount = await query.CountAsync(ct);
         var rawItems = await QueryPenaltyRows(query)
             .OrderByDescending(p => p.IssuedAt)
             .ThenByDescending(p => p.PenaltyId)
             .Skip((safePage - 1) * safePageSize)
             .Take(safePageSize)
-            .ToListAsync();
+            .ToListAsync(ct);
 
-        return new PagedResult<PenaltyItemDto>
-        {
-            Items = rawItems.Select(MapPenaltyDto).ToList(),
-            TotalCount = totalCount,
-            Page = safePage,
-            PageSize = safePageSize
-        };
+        return PagedResult<PenaltyItemDto>.Create(rawItems.Select(MapPenaltyDto).ToList(), totalCount, safePage, safePageSize);
     }
 
-    public async Task<List<PenaltyItemDto>> GetMyPenaltiesAsync(int callerUserId, string callerRole)
+    public async Task<PagedResult<PenaltyItemDto>> GetMyPenaltiesAsync(
+        int callerUserId,
+        string callerRole,
+        PaginationParams paging,
+        CancellationToken ct = default)
     {
         IQueryable<Penalty> query = _context.Penalties.AsNoTracking();
 
@@ -372,15 +389,22 @@ public class PenaltyService : IPenaltyService
         else
             throw new ForbiddenException("Only Tenants and Landlords can view personal penalties.");
 
+        var totalCount = await query.CountAsync(ct);
         var rawItems = await QueryPenaltyRows(query)
             .OrderByDescending(p => p.IssuedAt)
             .ThenByDescending(p => p.PenaltyId)
-            .ToListAsync();
+            .Skip(paging.Skip)
+            .Take(paging.PageSize)
+            .ToListAsync(ct);
 
-        return rawItems.Select(MapPenaltyDto).ToList();
+        return PagedResult<PenaltyItemDto>.Create(
+            rawItems.Select(MapPenaltyDto).ToList(),
+            totalCount,
+            paging.PageNumber,
+            paging.PageSize);
     }
 
-    public async Task<TenantPenaltyTargetsDto> GetTenantPenaltyTargetsAsync(int tenantId)
+    public async Task<TenantPenaltyTargetsDto> GetTenantPenaltyTargetsAsync(int tenantId, CancellationToken ct = default)
     {
         var tenant = await _context.Tenants
             .AsNoTracking()
@@ -390,7 +414,7 @@ public class PenaltyService : IPenaltyService
                 t.UserId,
                 FullName = t.User.Fname + " " + t.User.Lname
             })
-            .FirstOrDefaultAsync();
+            .FirstOrDefaultAsync(ct);
 
         if (tenant == null)
             throw new NotFoundException("Tenant not found.");
@@ -400,6 +424,7 @@ public class PenaltyService : IPenaltyService
             .Where(i => i.Lease.Application.TenantId == tenantId && i.Status != "Cancelled")
             .OrderByDescending(i => i.DueDate)
             .ThenByDescending(i => i.InvoiceId)
+            .Take(100)
             .Select(i => new TenantPenaltyInvoiceOptionDto
             {
                 InvoiceId = i.InvoiceId,
@@ -414,13 +439,14 @@ public class PenaltyService : IPenaltyService
                     .Where(p => p.Status == "Completed")
                     .Sum(p => (decimal?)p.AmountPaid) ?? 0m)
             })
-            .ToListAsync();
+            .ToListAsync(ct);
 
         var leases = await _context.LeaseContracts
             .AsNoTracking()
             .Where(l => l.Application.TenantId == tenantId)
             .OrderByDescending(l => l.Status == "Active" || l.Status == "Pending Termination")
             .ThenByDescending(l => l.StartDate)
+            .Take(100)
             .Select(l => new TenantPenaltyLeaseOptionDto
             {
                 LeaseId = l.LeaseId,
@@ -430,7 +456,7 @@ public class PenaltyService : IPenaltyService
                 StartDate = l.StartDate,
                 EndDate = l.EndDate
             })
-            .ToListAsync();
+            .ToListAsync(ct);
 
         return new TenantPenaltyTargetsDto
         {
@@ -441,10 +467,10 @@ public class PenaltyService : IPenaltyService
         };
     }
 
-    private async Task<PenaltyItemDto> LoadPenaltyByIdAsync(int penaltyId)
+    private async Task<PenaltyItemDto> LoadPenaltyByIdAsync(int penaltyId, CancellationToken ct)
     {
         var row = await QueryPenaltyRows(_context.Penalties.AsNoTracking().Where(p => p.PenaltyId == penaltyId))
-            .FirstOrDefaultAsync();
+            .FirstOrDefaultAsync(ct);
 
         return row == null
             ? throw new NotFoundException("Penalty not found.")

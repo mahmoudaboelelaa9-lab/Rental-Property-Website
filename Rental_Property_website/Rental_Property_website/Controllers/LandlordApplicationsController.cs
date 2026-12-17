@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Rental_Property_website.DTOs.Applications;
+using Rental_Property_website.DTOs.Common;
 using Rental_Property_website.Extensions;
 using Rental_Property_website.Services.Interfaces;
 
@@ -19,11 +20,17 @@ public class LandlordApplicationsController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<ActionResult<List<ApplicationResponseDto>>> GetIncomingApplications(
+    public async Task<ActionResult<PagedResult<ApplicationResponseDto>>> GetIncomingApplications(
         [FromQuery] string? status = null,
         [FromQuery] int? propertyId = null,
+        [FromQuery] PaginationParams? pagination = null,
         CancellationToken ct = default)
-        => Ok(await _applicationService.GetMyLandlordApplicationsAsync(User.GetRequiredUserId(), status, propertyId, ct));
+        => Ok(await _applicationService.GetMyLandlordApplicationsAsync(
+            User.GetRequiredUserId(),
+            status,
+            propertyId,
+            pagination ?? new PaginationParams(),
+            ct));
 
     [HttpPut("{id:int}/decide")]
     public async Task<ActionResult<DecideApplicationResponseDto>> Decide(

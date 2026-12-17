@@ -1,4 +1,5 @@
 import { apiClient } from "../../api/axiosClient";
+import type { PagedResponse } from "../../types/responses/PagedResponse";
 import type {
   CancelApplicationResponse,
   CreateApplicationPayload,
@@ -14,8 +15,10 @@ export const applicationsApi = {
   },
 
   async getMine(): Promise<RentalApplicationItem[]> {
-    const { data } = await apiClient.get<RentalApplicationItem[]>("/applications/mine");
-    return data;
+    const { data } = await apiClient.get<PagedResponse<RentalApplicationItem>>("/applications/mine", {
+      params: { pageNumber: 1, pageSize: 100 },
+    });
+    return data.items;
   },
 
   async cancel(applicationId: number): Promise<CancelApplicationResponse> {
@@ -29,13 +32,15 @@ export const applicationsApi = {
     status?: string;
     propertyId?: number;
   }): Promise<RentalApplicationItem[]> {
-    const { data } = await apiClient.get<RentalApplicationItem[]>("/landlord/applications", {
+    const { data } = await apiClient.get<PagedResponse<RentalApplicationItem>>("/landlord/applications", {
       params: {
         status: params?.status || undefined,
         propertyId: params?.propertyId ?? undefined,
+        pageNumber: 1,
+        pageSize: 100,
       },
     });
-    return data;
+    return data.items;
   },
 
   async decide(

@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Rental_Property_website.DTOs.Common;
 using Rental_Property_website.DTOs.Properties;
 using Rental_Property_website.Extensions;
 using Rental_Property_website.Services.Interfaces;
@@ -19,8 +20,13 @@ public class LandlordPropertiesController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<ActionResult<List<PropertyResponseDto>>> GetMyProperties(CancellationToken ct)
-        => Ok(await _propertyService.GetLandlordPropertiesAsync(User.GetRequiredUserId(), ct));
+    public async Task<ActionResult<PagedResult<PropertyResponseDto>>> GetMyProperties(
+        [FromQuery] PaginationParams? pagination = null,
+        CancellationToken ct = default)
+        => Ok(await _propertyService.GetLandlordPropertiesAsync(
+            User.GetRequiredUserId(),
+            pagination ?? new PaginationParams(),
+            ct));
 
     [HttpPost]
     public async Task<ActionResult<PropertyResponseDto>> Create([FromBody] CreatePropertyDto dto, CancellationToken ct)

@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Rental_Property_website.DTOs.Common;
 using Rental_Property_website.DTOs.Leases;
 using Rental_Property_website.Extensions;
 using Rental_Property_website.Services.Interfaces;
@@ -19,12 +20,18 @@ public class AdminLeasesController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<ActionResult<List<LeaseSummaryDto>>> GetAll(
+    public async Task<ActionResult<PagedResult<LeaseSummaryDto>>> GetAll(
         [FromQuery] string? status = null,
         [FromQuery] string? district = null,
         [FromQuery] string? q = null,
+        [FromQuery] PaginationParams? pagination = null,
         CancellationToken ct = default)
-        => Ok(await _leaseService.GetAllForAdminAsync(status, district, q, ct));
+        => Ok(await _leaseService.GetAllForAdminAsync(
+            status,
+            district,
+            q,
+            pagination ?? new PaginationParams(),
+            ct));
 
     [HttpPut("{leaseId:int}")]
     public async Task<ActionResult<UpdateLeaseResponseDto>> Update(

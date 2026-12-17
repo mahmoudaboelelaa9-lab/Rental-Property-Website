@@ -204,10 +204,16 @@ public sealed class GlobalExceptionHandler : IExceptionHandler
             httpContext.Request.Path,
             httpContext.TraceIdentifier);
 
+        var cleanDetail = ex.Message
+            .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+            .FirstOrDefault()?.Trim();
+        if (string.IsNullOrWhiteSpace(cleanDetail))
+            cleanDetail = "A database business rule rejected the request.";
+
         return (
             statusCode,
             ResolveTitle(statusCode),
-            ex.Message,
+            cleanDetail,
             $"SQL_{ex.Number}",
             null);
     }

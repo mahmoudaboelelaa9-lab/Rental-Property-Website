@@ -29,35 +29,39 @@ public class UsersController : ControllerBase
         [FromQuery] bool? isBanned = null,
         [FromQuery] string? search = null,
         [FromQuery] int page = 1,
-        [FromQuery] int pageSize = 25)
-        => Ok(await _userService.GetAllUsersAsync(role, status, isBanned, search, page, pageSize));
+        [FromQuery] int pageSize = 25,
+        CancellationToken ct = default)
+        => Ok(await _userService.GetAllUsersAsync(role, status, isBanned, search, page, pageSize, ct));
 
     [HttpPost("admin")]
     [Authorize(Roles = "Admin")]
-    public async Task<ActionResult<UserListItemDto>> CreateAdmin([FromBody] CreateAdminDto dto)
+    public async Task<ActionResult<UserListItemDto>> CreateAdmin([FromBody] CreateAdminDto dto, CancellationToken ct)
     {
-        var created = await _userService.CreateAdminAsync(dto);
+        var created = await _userService.CreateAdminAsync(dto, ct);
         return Created($"/api/users/{created.UserId}", created);
     }
 
     [HttpGet("me")]
-    public async Task<ActionResult<UserProfileDto>> GetMyProfile()
-        => Ok(await _userService.GetProfileAsync(User.GetRequiredUserId()));
+    public async Task<ActionResult<UserProfileDto>> GetMyProfile(CancellationToken ct)
+    {
+        var userId = User.GetRequiredUserId();
+        return Ok(await _userService.GetProfileAsync(userId, userId, User.GetRole(), ct));
+    }
 
     [HttpGet("{id:int}")]
     [AllowAnonymous]
-    public async Task<ActionResult<UserProfileDto>> GetUserProfile(int id)
-        => Ok(await _userService.GetProfileAsync(id));
+    public async Task<ActionResult<UserProfileDto>> GetUserProfile(int id, CancellationToken ct)
+        => Ok(await _userService.GetProfileAsync(id, User.TryGetUserId(), User.GetRole(), ct));
 
     [HttpPut("me")]
-    public async Task<ActionResult<UserProfileDto>> UpdateMyProfile([FromBody] UpdateProfileDto dto)
-        => Ok(await _userService.UpdateMyProfileAsync(User.GetRequiredUserId(), dto));
+    public async Task<ActionResult<UserProfileDto>> UpdateMyProfile([FromBody] UpdateProfileDto dto, CancellationToken ct)
+        => Ok(await _userService.UpdateMyProfileAsync(User.GetRequiredUserId(), dto, ct));
 
     [HttpPut("me/password")]
     [EnableRateLimiting(RateLimitPolicies.AuthStrict)]
-    public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordDto dto)
+    public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordDto dto, CancellationToken ct)
     {
-        await _userService.ChangePasswordAsync(User.GetRequiredUserId(), dto);
+        await _userService.ChangePasswordAsync(User.GetRequiredUserId(), dto, ct);
         return Ok(new { message = "Password updated successfully." });
     }
 }

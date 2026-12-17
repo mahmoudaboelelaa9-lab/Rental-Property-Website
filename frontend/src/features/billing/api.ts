@@ -14,13 +14,15 @@ import type {
 
 export const billingApi = {
   async getMyInvoices(status?: string, type?: string): Promise<TenantInvoiceItem[]> {
-    const { data } = await apiClient.get<TenantInvoiceItem[]>("/invoices/mine", {
+    const { data } = await apiClient.get<PagedResult<TenantInvoiceItem>>("/invoices/mine", {
       params: {
         status: status || undefined,
         type: type || undefined,
+        pageNumber: 1,
+        pageSize: 100,
       },
     });
-    return data;
+    return data.items;
   },
 
   async getInvoiceById(invoiceId: number): Promise<InvoiceDetail> {
@@ -41,19 +43,23 @@ export const billingApi = {
     from?: string;
     to?: string;
   }): Promise<LandlordPaymentItem[]> {
-    const { data } = await apiClient.get<LandlordPaymentItem[]>("/landlord/payments", {
+    const { data } = await apiClient.get<PagedResult<LandlordPaymentItem>>("/landlord/payments", {
       params: {
         propertyId: filters?.propertyId || undefined,
         from: filters?.from || undefined,
         to: filters?.to || undefined,
+        pageNumber: 1,
+        pageSize: 100,
       },
     });
-    return data;
+    return data.items;
   },
 
   async getLandlordOverdue(): Promise<LandlordOverdueItem[]> {
-    const { data } = await apiClient.get<LandlordOverdueItem[]>("/landlord/overdue");
-    return data;
+    const { data } = await apiClient.get<PagedResult<LandlordOverdueItem>>("/landlord/overdue", {
+      params: { pageNumber: 1, pageSize: 100 },
+    });
+    return data.items;
   },
 
   async getAdminInvoices(filters?: {

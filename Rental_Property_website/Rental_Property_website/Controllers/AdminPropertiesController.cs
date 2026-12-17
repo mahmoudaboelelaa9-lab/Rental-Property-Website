@@ -20,11 +20,12 @@ public class AdminPropertiesController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<ActionResult<List<PropertyResponseDto>>> GetAll(
-        [FromQuery] string? status,
-        [FromQuery] string? search,
-        CancellationToken ct)
-        => Ok(await _propertyService.GetAllForAdminAsync(status, search, ct));
+    public async Task<ActionResult<PagedResult<PropertyResponseDto>>> GetAll(
+        [FromQuery] string? status = null,
+        [FromQuery] string? search = null,
+        [FromQuery] PaginationParams? pagination = null,
+        CancellationToken ct = default)
+        => Ok(await _propertyService.GetAllForAdminAsync(status, search, pagination ?? new PaginationParams(), ct));
 
     [HttpGet("flagged")]
     public async Task<ActionResult<PagedResult<FlaggedPropertyDto>>> GetFlagged(

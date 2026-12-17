@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Rental_Property_website.DTOs.Billing;
+using Rental_Property_website.DTOs.Common;
 using Rental_Property_website.Extensions;
 using Rental_Property_website.Services.Interfaces;
 
@@ -24,18 +25,25 @@ public class InvoicesController : ControllerBase
 
     [HttpGet("mine")]
     [Authorize(Roles = "Tenant")]
-    public async Task<ActionResult<List<TenantInvoiceItemDto>>> GetMyInvoices(
+    public async Task<ActionResult<PagedResult<TenantInvoiceItemDto>>> GetMyInvoices(
         [FromQuery] string? status = null,
-        [FromQuery] string? type = null)
-        => Ok(await _tenantInvoiceService.GetMyInvoicesAsync(User.GetRequiredUserId(), status, type));
+        [FromQuery] string? type = null,
+        [FromQuery] PaginationParams? pagination = null,
+        CancellationToken ct = default)
+        => Ok(await _tenantInvoiceService.GetMyInvoicesAsync(
+            User.GetRequiredUserId(),
+            status,
+            type,
+            pagination ?? new PaginationParams(),
+            ct));
 
     [HttpGet("{id:int}")]
     [Authorize(Roles = "Tenant,Landlord,Admin")]
-    public async Task<ActionResult<InvoiceDetailDto>> GetById(int id)
-        => Ok(await _tenantInvoiceService.GetInvoiceByIdAsync(id, User.GetRequiredUserId(), User.GetRole()));
+    public async Task<ActionResult<InvoiceDetailDto>> GetById(int id, CancellationToken ct)
+        => Ok(await _tenantInvoiceService.GetInvoiceByIdAsync(id, User.GetRequiredUserId(), User.GetRole(), ct));
 
     [HttpPost("{id:int}/pay")]
     [Authorize(Roles = "Tenant")]
-    public async Task<ActionResult<PayInvoiceResponseDto>> Pay(int id, [FromBody] PayInvoiceDto dto)
-        => Ok(await _paymentService.PayInvoiceAsync(id, User.GetRequiredUserId(), dto));
+    public async Task<ActionResult<PayInvoiceResponseDto>> Pay(int id, [FromBody] PayInvoiceDto dto, CancellationToken ct)
+        => Ok(await _paymentService.PayInvoiceAsync(id, User.GetRequiredUserId(), dto, ct));
 }

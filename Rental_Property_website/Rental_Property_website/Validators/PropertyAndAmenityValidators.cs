@@ -93,3 +93,56 @@ public sealed class ForceDelistPropertyDtoValidator : AbstractValidator<ForceDel
             .When(x => !string.IsNullOrWhiteSpace(x.Reason));
     }
 }
+
+public sealed class CreatePropertyDtoValidator : AbstractValidator<CreatePropertyDto>
+{
+    public CreatePropertyDtoValidator()
+    {
+        RuleFor(x => x.Address)
+            .NotEmpty().WithMessage("Address is required.")
+            .Must(v => !string.IsNullOrWhiteSpace(v)).WithMessage("Address cannot be blank.")
+            .MaximumLength(255);
+
+        RuleFor(x => x.District)
+            .NotEmpty().WithMessage("District is required.")
+            .Must(v => !string.IsNullOrWhiteSpace(v)).WithMessage("District cannot be blank.")
+            .MaximumLength(100);
+
+        RuleFor(x => x.RoomsCount)
+            .InclusiveBetween(1, 20).WithMessage("Rooms count must be between 1 and 20.");
+
+        RuleFor(x => x.BathroomsCount)
+            .InclusiveBetween(1, 20).WithMessage("Bathrooms count must be between 1 and 20.");
+
+        RuleFor(x => x.Size)
+            .InclusiveBetween(1m, 1_000_000m).WithMessage("Size must be between 1 and 1,000,000 m².");
+
+        RuleFor(x => x.Price)
+            .InclusiveBetween(1m, 1_000_000m).WithMessage("Price must be between 1 and 1,000,000 EGP.");
+
+        RuleFor(x => x.MaxOccupants)
+            .InclusiveBetween(1, 20)
+            .When(x => x.MaxOccupants.HasValue)
+            .WithMessage("Max occupants must be between 1 and 20.");
+
+        RuleFor(x => x.Description)
+            .MaximumLength(500)
+            .When(x => !string.IsNullOrWhiteSpace(x.Description));
+
+        RuleFor(x => x.AmenityIds)
+            .Must(ids => ids == null || ids.All(id => id > 0))
+            .WithMessage("All amenity IDs must be positive integers.");
+    }
+}
+
+public sealed class UpdatePropertyDtoValidator : AbstractValidator<UpdatePropertyDto>
+{
+    public UpdatePropertyDtoValidator()
+    {
+        Include(new CreatePropertyDtoValidator());
+
+        RuleFor(x => x.Status)
+            .MaximumLength(30)
+            .When(x => !string.IsNullOrWhiteSpace(x.Status));
+    }
+}

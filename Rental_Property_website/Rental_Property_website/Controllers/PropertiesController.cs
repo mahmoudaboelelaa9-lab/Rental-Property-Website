@@ -2,6 +2,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Rental_Property_website.DTOs.Common;
 using Rental_Property_website.DTOs.Properties;
+using Rental_Property_website.Extensions;
 using Rental_Property_website.Services.Interfaces;
 
 namespace Rental_Property_website.Controllers;
@@ -30,5 +31,5 @@ public class PropertiesController : ControllerBase
 
     [HttpGet("{id:int}")]
     public async Task<ActionResult<PropertyResponseDto>> GetById(int id, CancellationToken ct)
-        => Ok(await _propertyService.GetByIdAsync(id, ct));
+        => Ok(await _propertyService.GetByIdAsync(id, User.TryGetUserId(), User.GetRole(), ct));
 }

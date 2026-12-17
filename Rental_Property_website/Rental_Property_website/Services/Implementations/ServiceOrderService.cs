@@ -2,6 +2,7 @@ using System.Data;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Rental_Property_website.Data;
+using Rental_Property_website.DTOs.Common;
 using Rental_Property_website.DTOs.Marketplace;
 using Rental_Property_website.Exceptions;
 using Rental_Property_website.Models;
@@ -12,6 +13,7 @@ namespace Rental_Property_website.Services.Implementations;
 public class ServiceOrderService : IServiceOrderService
 {
     private readonly AppDbContext _context;
+    private readonly ILogger<ServiceOrderService> _logger;
 
     private static readonly Dictionary<string, string> ValidStatuses = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -31,14 +33,17 @@ public class ServiceOrderService : IServiceOrderService
         ["Cancelled"] = new(StringComparer.OrdinalIgnoreCase)
     };
 
-    public ServiceOrderService(AppDbContext context)
+    public ServiceOrderService(AppDbContext context, ILogger<ServiceOrderService> logger)
     {
         _context = context;
+        _logger = logger;
     }
 
-    public async Task<List<LandlordMaintenanceOptionDto>> GetLinkableMaintenanceRequestsAsync(int landlordId)
+    public async Task<List<LandlordMaintenanceOptionDto>> GetLinkableMaintenanceRequestsAsync(
+        int landlordId,
+        CancellationToken ct = default)
     {
-        if (!await _context.Landlords.AnyAsync(l => l.UserId == landlordId))
+        if (!await _context.Landlords.AsNoTracking().AnyAsync(l => l.UserId == landlordId, ct))
             throw new ForbiddenException("Access denied. Only landlords can view linkable maintenance requests.");
 
         return await _context.MaintenanceRequests
@@ -50,6 +55,7 @@ public class ServiceOrderService : IServiceOrderService
                 (m.Status == "Open" || m.Status == "In Progress"))
             .OrderByDescending(m => m.RequestDate)
             .ThenByDescending(m => m.ReqId)
+            .Take(100)
             .Select(m => new LandlordMaintenanceOptionDto
             {
                 ReqId = m.ReqId,
@@ -60,12 +66,15 @@ public class ServiceOrderService : IServiceOrderService
                 Status = m.Status,
                 RequestDate = m.RequestDate
             })
-            .ToListAsync();
+            .ToListAsync(ct);
     }
 
-    public async Task<ServiceOrderDto> CreateOrderAsync(int landlordId, CreateServiceOrderDto dto)
+    public async Task<ServiceOrderDto> CreateOrderAsync(
+        int landlordId,
+        CreateServiceOrderDto dto,
+        CancellationToken ct = default)
     {
-        if (!await _context.Landlords.AnyAsync(l => l.UserId == landlordId))
+        if (!await _context.Landlords.AsNoTracking().AnyAsync(l => l.UserId == landlordId, ct))
             throw new ForbiddenException("Access denied. Only landlords can place service orders.");
 
         if (dto.Items == null || dto.Items.Count == 0)
@@ -90,7 +99,7 @@ public class ServiceOrderService : IServiceOrderService
         var packages = await _context.ServicePackages
             .AsNoTracking()
             .Where(p => packageIds.Contains(p.PackageId))
-            .ToDictionaryAsync(p => p.PackageId);
+            .ToDictionaryAsync(p => p.PackageId, ct);
 
         if (packages.Count != packageIds.Count)
             throw new NotFoundException("One or more selected service packages do not exist.");
@@ -111,7 +120,7 @@ public class ServiceOrderService : IServiceOrderService
                     LandlordId = m.Lease != null ? (int?)m.Lease.Application.Property.LandlordId : null,
                     HasOrder = m.ServiceOrder != null
                 })
-                .FirstOrDefaultAsync();
+                .FirstOrDefaultAsync(ct);
 
             if (reqInfo == null)
                 throw new NotFoundException("Referenced maintenance request was not found.");
@@ -126,7 +135,7 @@ public class ServiceOrderService : IServiceOrderService
                 throw new BadRequestException($"Cannot link a new service order to a {reqInfo.Status.ToLower()} maintenance request.");
         }
 
-        await using var tx = await _context.Database.BeginTransactionAsync();
+        await using var tx = await _context.Database.BeginTransactionAsync(ct);
 
         var order = new ServiceOrder
         {
@@ -137,7 +146,7 @@ public class ServiceOrderService : IServiceOrderService
         };
 
         _context.ServiceOrders.Add(order);
-        await _context.SaveChangesAsync();
+        await _context.SaveChangesAsync(ct);
 
         foreach (var item in groupedItems)
         {
@@ -151,15 +160,26 @@ public class ServiceOrderService : IServiceOrderService
             });
         }
 
-        await _context.SaveChangesAsync();
-        await tx.CommitAsync();
+        await _context.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
 
-        return await LoadOrderByIdAsync(order.OrderId);
+        _logger.LogInformation(
+            "Landlord {LandlordId} created ServiceOrder {OrderId} ({ItemsCount} items, MaintReq={MaintReqId}).",
+            landlordId,
+            order.OrderId,
+            groupedItems.Count,
+            dto.MaintenanceReqId);
+
+        return await LoadOrderByIdAsync(order.OrderId, ct);
     }
 
-    public async Task<List<ServiceOrderDto>> GetLandlordOrdersAsync(int landlordId, string? status = null)
+    public async Task<PagedResult<ServiceOrderDto>> GetLandlordOrdersAsync(
+        int landlordId,
+        string? status,
+        PaginationParams paging,
+        CancellationToken ct = default)
     {
-        if (!await _context.Landlords.AnyAsync(l => l.UserId == landlordId))
+        if (!await _context.Landlords.AsNoTracking().AnyAsync(l => l.UserId == landlordId, ct))
             throw new ForbiddenException("Access denied. Only landlords can view landlord service orders.");
 
         var query = _context.ServiceOrders
@@ -173,15 +193,24 @@ public class ServiceOrderService : IServiceOrderService
             query = query.Where(o => o.Status == normalizedStatus);
         }
 
-        return await ProjectOrders(query)
+        var totalCount = await query.CountAsync(ct);
+        var items = await ProjectOrders(query)
             .OrderByDescending(o => o.OrderDate)
             .ThenByDescending(o => o.OrderId)
-            .ToListAsync();
+            .Skip(paging.Skip)
+            .Take(paging.PageSize)
+            .ToListAsync(ct);
+
+        return PagedResult<ServiceOrderDto>.Create(items, totalCount, paging.PageNumber, paging.PageSize);
     }
 
-    public async Task<ServiceOrderDto> GetOrderByIdAsync(int orderId, int callerUserId, string callerRole)
+    public async Task<ServiceOrderDto> GetOrderByIdAsync(
+        int orderId,
+        int callerUserId,
+        string callerRole,
+        CancellationToken ct = default)
     {
-        var order = await LoadOrderByIdAsync(orderId);
+        var order = await LoadOrderByIdAsync(orderId, ct);
         var isAdmin = callerRole.Equals("Admin", StringComparison.OrdinalIgnoreCase);
         var isOwner = callerRole.Equals("Landlord", StringComparison.OrdinalIgnoreCase) && order.LandlordId == callerUserId;
 
@@ -195,12 +224,18 @@ public class ServiceOrderService : IServiceOrderService
         int orderId,
         int callerUserId,
         string callerRole,
-        UpdateServiceOrderStatusDto dto)
+        UpdateServiceOrderStatusDto dto,
+        CancellationToken ct = default)
     {
         if (!ValidStatuses.TryGetValue(dto.Status?.Trim() ?? string.Empty, out var targetStatus))
             throw new BadRequestException("Invalid status. Allowed: Pending, Confirmed, In Progress, Completed, Cancelled.");
 
-        await using var tx = await _context.Database.BeginTransactionAsync();
+        await using var tx = await _context.Database.BeginTransactionAsync(ct);
+
+        await _context.Database.ExecuteSqlRawAsync(
+            "SELECT [Order_ID] FROM [dbo].[Service_Order] WITH (UPDLOCK, HOLDLOCK) WHERE [Order_ID] = @OrderId",
+            [new SqlParameter("@OrderId", SqlDbType.Int) { Value = orderId }],
+            ct);
 
         var order = await _context.ServiceOrders
             .Include(o => o.OrderItems)
@@ -210,7 +245,7 @@ public class ServiceOrderService : IServiceOrderService
                 .ThenInclude(m => m!.Lease)
                     .ThenInclude(l => l!.Application)
                         .ThenInclude(a => a.Property)
-            .FirstOrDefaultAsync(o => o.OrderId == orderId);
+            .FirstOrDefaultAsync(o => o.OrderId == orderId, ct);
 
         if (order == null)
             throw new NotFoundException("Service order not found.");
@@ -238,18 +273,16 @@ public class ServiceOrderService : IServiceOrderService
 
                 if (order.MaintenanceReqId.HasValue && order.MaintenanceReq != null)
                 {
-                    // Verify linked maintenance request's property belongs strictly to the same Landlord.
                     var propLandlordId = order.MaintenanceReq.Lease?.Application.Property.LandlordId;
                     if (propLandlordId.HasValue && propLandlordId.Value != order.LandlordId)
                         throw new ForbiddenException("Linked maintenance request does not belong to this landlord.");
 
-                    // Delegate maintenance-linked service order completion to sp_Maintenance_RecordCost.
                     var desc = string.IsNullOrWhiteSpace(packageNames)
                         ? $"Service order for maintenance: {order.MaintenanceReq.Description}"
                         : $"Service order ({packageNames}) for maintenance: {order.MaintenanceReq.Description}";
                     if (desc.Length > 500) desc = desc[..500];
 
-                    await _context.SaveChangesAsync();
+                    await _context.SaveChangesAsync(ct);
 
                     var spAmountParam = new SqlParameter("@Amount", SqlDbType.Decimal)
                     {
@@ -264,13 +297,17 @@ public class ServiceOrderService : IServiceOrderService
 
                     await _context.Database.ExecuteSqlRawAsync(
                         "EXEC [dbo].[sp_Maintenance_RecordCost] @Req_ID, @Amount, @Description, @Order_ID, @Resolution_Method, @Mark_Resolved, @Expense_ID OUTPUT",
-                        new SqlParameter("@Req_ID", SqlDbType.Int) { Value = order.MaintenanceReqId.Value },
-                        spAmountParam,
-                        new SqlParameter("@Description", SqlDbType.NVarChar, 500) { Value = desc },
-                        new SqlParameter("@Order_ID", SqlDbType.Int) { Value = order.OrderId },
-                        new SqlParameter("@Resolution_Method", SqlDbType.NVarChar, 200) { Value = "Internal Service Order" },
-                        new SqlParameter("@Mark_Resolved", SqlDbType.Bit) { Value = true },
-                        spExpenseIdParam);
+                        new object[]
+                        {
+                            new SqlParameter("@Req_ID", SqlDbType.Int) { Value = order.MaintenanceReqId.Value },
+                            spAmountParam,
+                            new SqlParameter("@Description", SqlDbType.NVarChar, 500) { Value = desc },
+                            new SqlParameter("@Order_ID", SqlDbType.Int) { Value = order.OrderId },
+                            new SqlParameter("@Resolution_Method", SqlDbType.NVarChar, 200) { Value = "Internal Service Order" },
+                            new SqlParameter("@Mark_Resolved", SqlDbType.Bit) { Value = true },
+                            spExpenseIdParam
+                        },
+                        ct);
                 }
                 else
                 {
@@ -294,16 +331,23 @@ public class ServiceOrderService : IServiceOrderService
             }
         }
 
-        await _context.SaveChangesAsync();
-        await tx.CommitAsync();
+        await _context.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
 
-        return await LoadOrderByIdAsync(order.OrderId);
+        _logger.LogInformation(
+            "User {UserId} ({Role}) transitioned ServiceOrder {OrderId} to {Status}.",
+            callerUserId,
+            callerRole,
+            orderId,
+            targetStatus);
+
+        return await LoadOrderByIdAsync(order.OrderId, ct);
     }
 
-    private async Task<ServiceOrderDto> LoadOrderByIdAsync(int orderId)
+    private async Task<ServiceOrderDto> LoadOrderByIdAsync(int orderId, CancellationToken ct)
     {
         var dto = await ProjectOrders(_context.ServiceOrders.AsNoTracking().Where(o => o.OrderId == orderId))
-            .FirstOrDefaultAsync();
+            .FirstOrDefaultAsync(ct);
         return dto ?? throw new NotFoundException("Service order not found.");
     }
 

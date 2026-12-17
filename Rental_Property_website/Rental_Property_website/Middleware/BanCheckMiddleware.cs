@@ -1,6 +1,7 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text.Json;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Rental_Property_website.Data;
 using Rental_Property_website.Security;
@@ -11,15 +12,17 @@ namespace Rental_Property_website.Middleware;
 public sealed class BanCheckMiddleware
 {
     private readonly RequestDelegate _next;
+    private readonly ILogger<BanCheckMiddleware> _logger;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase
     };
 
-    public BanCheckMiddleware(RequestDelegate next)
+    public BanCheckMiddleware(RequestDelegate next, ILogger<BanCheckMiddleware> logger)
     {
         _next = next;
+        _logger = logger;
     }
 
     public async Task InvokeAsync(
@@ -28,18 +31,28 @@ public sealed class BanCheckMiddleware
         ITokenRevocationStore tokenRevocationStore,
         IUserAuthCache userAuthCache)
     {
+        var ct = context.RequestAborted;
+
         if (context.User.Identity?.IsAuthenticated == true)
         {
             var jti = context.User.FindFirstValue(JwtRegisteredClaimNames.Jti);
             if (!string.IsNullOrWhiteSpace(jti) && tokenRevocationStore.IsRevoked(jti))
             {
-                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-                context.Response.ContentType = "application/json";
-                await context.Response.WriteAsync(JsonSerializer.Serialize(new
-                {
-                    code = "TOKEN_REVOKED",
-                    message = "Session has been logged out."
-                }, JsonOptions));
+                _logger.LogInformation(
+                    "Rejected revoked JWT {Jti} on {Method} {Path} (TraceId: {TraceId}).",
+                    jti,
+                    context.Request.Method,
+                    context.Request.Path,
+                    context.TraceIdentifier);
+
+                await WriteProblemAsync(
+                    context,
+                    StatusCodes.Status401Unauthorized,
+                    "Unauthorized",
+                    "Session has been logged out.",
+                    "TOKEN_REVOKED",
+                    extensions: null,
+                    ct);
                 return;
             }
 
@@ -55,7 +68,7 @@ public sealed class BanCheckMiddleware
             {
                 if (!userAuthCache.TryGet(userId, out var state) || state == null)
                 {
-                    state = await LoadUserAuthStateAsync(db, userId);
+                    state = await LoadUserAuthStateAsync(db, userId, ct);
                     if (state != null)
                         userAuthCache.Set(userId, state);
                 }
@@ -66,10 +79,10 @@ public sealed class BanCheckMiddleware
 
                     if (state.IsBanned && !state.IsPermanentBan && (!state.BanEndAt.HasValue || state.BanEndAt.Value <= now))
                     {
-                        var user = await db.Users.FirstOrDefaultAsync(u => u.UserId == userId);
+                        var user = await db.Users.FirstOrDefaultAsync(u => u.UserId == userId, ct);
                         if (user != null && user.IsBanned && !user.IsPermanentBan && (!user.BanEndAt.HasValue || user.BanEndAt.Value <= now))
                         {
-                            await using var tx = await db.Database.BeginTransactionAsync();
+                            await using var tx = await db.Database.BeginTransactionAsync(ct);
                             if (user.AccountStatus == "Banned")
                                 user.AccountStatus = "Active";
                             user.IsBanned = false;
@@ -78,56 +91,78 @@ public sealed class BanCheckMiddleware
 
                             var activeBans = await db.Penalties
                                 .Where(p => p.Type == "Ban" && p.BanStatus == "Active" && (p.TenantId == userId || p.LandlordId == userId))
-                                .ToListAsync();
+                                .ToListAsync(ct);
 
                             foreach (var ban in activeBans)
                                 ban.BanStatus = "Expired";
 
-                            await db.SaveChangesAsync();
-                            await tx.CommitAsync();
+                            await db.SaveChangesAsync(ct);
+                            await tx.CommitAsync(ct);
 
                             userAuthCache.Evict(userId);
                             state = new CachedUserAuthState(user.AccountStatus, false, false, null, null);
                             userAuthCache.Set(userId, state);
+
+                            _logger.LogInformation(
+                                "Auto-unbanned User {UserId} on request after temporary ban expiry.",
+                                userId);
                         }
                     }
 
                     if (state.IsBanned)
                     {
-                        object payload = state.IsPermanentBan
-                            ? new
-                            {
-                                code = "USER_BANNED_PERMANENT",
-                                message = "Your account has been permanently banned.",
-                                reason = state.BanReason,
-                                isPermanent = true,
-                                banEndAt = (DateTime?)null
-                            }
-                            : new
-                            {
-                                code = "USER_BANNED_TEMPORARY",
-                                message = $"Your account is banned until {state.BanEndAt:yyyy-MM-dd HH:mm}.",
-                                reason = state.BanReason,
-                                isPermanent = false,
-                                banEndAt = state.BanEndAt
-                            };
+                        var detail = state.IsPermanentBan
+                            ? "Your account has been permanently banned."
+                            : $"Your account is banned until {state.BanEndAt:yyyy-MM-dd HH:mm}.";
+                        var code = state.IsPermanentBan ? "USER_BANNED_PERMANENT" : "USER_BANNED_TEMPORARY";
 
-                        context.Response.StatusCode = StatusCodes.Status403Forbidden;
-                        context.Response.ContentType = "application/json";
-                        await context.Response.WriteAsync(JsonSerializer.Serialize(payload, JsonOptions));
+                        _logger.LogWarning(
+                            "Blocked banned User {UserId} ({BanCode}) on {Method} {Path} (TraceId: {TraceId}).",
+                            userId,
+                            code,
+                            context.Request.Method,
+                            context.Request.Path,
+                            context.TraceIdentifier);
+
+                        await WriteProblemAsync(
+                            context,
+                            StatusCodes.Status403Forbidden,
+                            "Forbidden",
+                            detail,
+                            code,
+                            new Dictionary<string, object?>
+                            {
+                                ["reason"] = state.BanReason,
+                                ["isPermanent"] = state.IsPermanentBan,
+                                ["banEndAt"] = state.IsPermanentBan ? null : state.BanEndAt
+                            },
+                            ct);
                         return;
                     }
 
                     if (!string.Equals(state.AccountStatus, "Active", StringComparison.OrdinalIgnoreCase))
                     {
-                        context.Response.StatusCode = StatusCodes.Status403Forbidden;
-                        context.Response.ContentType = "application/json";
-                        await context.Response.WriteAsync(JsonSerializer.Serialize(new
-                        {
-                            code = "ACCOUNT_INACTIVE",
-                            message = $"Your account is currently {state.AccountStatus}.",
-                            status = state.AccountStatus
-                        }, JsonOptions));
+                        var detail = $"Your account is currently {state.AccountStatus}.";
+
+                        _logger.LogWarning(
+                            "Blocked inactive User {UserId} ({AccountStatus}) on {Method} {Path} (TraceId: {TraceId}).",
+                            userId,
+                            state.AccountStatus,
+                            context.Request.Method,
+                            context.Request.Path,
+                            context.TraceIdentifier);
+
+                        await WriteProblemAsync(
+                            context,
+                            StatusCodes.Status403Forbidden,
+                            "Forbidden",
+                            detail,
+                            "ACCOUNT_INACTIVE",
+                            new Dictionary<string, object?>
+                            {
+                                ["status"] = state.AccountStatus
+                            },
+                            ct);
                         return;
                     }
                 }
@@ -137,7 +172,40 @@ public sealed class BanCheckMiddleware
         await _next(context);
     }
 
-    private static async Task<CachedUserAuthState?> LoadUserAuthStateAsync(AppDbContext db, int userId)
+    private static async Task WriteProblemAsync(
+        HttpContext context,
+        int statusCode,
+        string title,
+        string detail,
+        string code,
+        Dictionary<string, object?>? extensions,
+        CancellationToken ct)
+    {
+        var problem = new ProblemDetails
+        {
+            Type = $"https://httpstatuses.com/{statusCode}",
+            Title = title,
+            Status = statusCode,
+            Detail = detail,
+            Instance = context.Request.Path
+        };
+
+        problem.Extensions["traceId"] = context.TraceIdentifier;
+        problem.Extensions["code"] = code;
+        problem.Extensions["message"] = detail;
+
+        if (extensions != null)
+        {
+            foreach (var kvp in extensions)
+                problem.Extensions[kvp.Key] = kvp.Value;
+        }
+
+        context.Response.StatusCode = statusCode;
+        context.Response.ContentType = "application/problem+json";
+        await context.Response.WriteAsync(JsonSerializer.Serialize(problem, JsonOptions), ct);
+    }
+
+    private static async Task<CachedUserAuthState?> LoadUserAuthStateAsync(AppDbContext db, int userId, CancellationToken ct)
     {
         var user = await db.Users
             .AsNoTracking()
@@ -149,7 +217,7 @@ public sealed class BanCheckMiddleware
                 u.IsPermanentBan,
                 u.BanEndAt
             })
-            .FirstOrDefaultAsync();
+            .FirstOrDefaultAsync(ct);
 
         if (user == null)
             return null;
@@ -162,7 +230,7 @@ public sealed class BanCheckMiddleware
                 .Where(p => p.Type == "Ban" && p.BanStatus == "Active" && (p.TenantId == userId || p.LandlordId == userId))
                 .OrderByDescending(p => p.IssuedAt)
                 .Select(p => p.Reason)
-                .FirstOrDefaultAsync();
+                .FirstOrDefaultAsync(ct);
         }
 
         return new CachedUserAuthState(

@@ -1,5 +1,8 @@
+using System.Data;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Rental_Property_website.Data;
+using Rental_Property_website.DTOs.Common;
 using Rental_Property_website.DTOs.Leases;
 using Rental_Property_website.Exceptions;
 using Rental_Property_website.Models;
@@ -10,6 +13,7 @@ namespace Rental_Property_website.Services.Implementations;
 public class LeaseService : ILeaseService
 {
     private readonly AppDbContext _context;
+    private readonly ILogger<LeaseService> _logger;
 
     private static readonly HashSet<string> ValidLeaseStatuses = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -21,9 +25,10 @@ public class LeaseService : ILeaseService
         "Spouse", "Child", "Son", "Daughter", "Sibling", "Parent"
     };
 
-    public LeaseService(AppDbContext context)
+    public LeaseService(AppDbContext context, ILogger<LeaseService> logger)
     {
         _context = context;
+        _logger = logger;
     }
 
     private static bool IsOngoingStatus(string status) =>
@@ -108,10 +113,11 @@ public class LeaseService : ILeaseService
         return lease;
     }
 
-    public async Task<List<LeaseSummaryDto>> GetAllForAdminAsync(
-        string? status = null,
-        string? district = null,
-        string? q = null,
+    public async Task<PagedResult<LeaseSummaryDto>> GetAllForAdminAsync(
+        string? status,
+        string? district,
+        string? q,
+        PaginationParams paging,
         CancellationToken ct = default)
     {
         await LeaseLifecycleHelper.SyncExpiredLeasesAsync(_context, ct);
@@ -141,8 +147,11 @@ public class LeaseService : ILeaseService
                 l.Application.Property.Landlord.User.UserName.ToLower().Contains(token));
         }
 
-        return await query
+        var totalCount = await query.CountAsync(ct);
+        var items = await query
             .OrderByDescending(l => l.LeaseId)
+            .Skip(paging.Skip)
+            .Take(paging.PageSize)
             .Select(l => new LeaseSummaryDto
             {
                 LeaseId = l.LeaseId,
@@ -160,11 +169,14 @@ public class LeaseService : ILeaseService
                 OccupantsCount = l.LeaseOccupants.Count
             })
             .ToListAsync(ct);
+
+        return PagedResult<LeaseSummaryDto>.Create(items, totalCount, paging.PageNumber, paging.PageSize);
     }
 
-    public async Task<List<LeaseSummaryDto>> GetMyLeasesAsync(
+    public async Task<PagedResult<LeaseSummaryDto>> GetMyLeasesAsync(
         int userId,
-        string? status = null,
+        string? status,
+        PaginationParams paging,
         CancellationToken ct = default)
     {
         await LeaseLifecycleHelper.SyncExpiredLeasesAsync(_context, ct);
@@ -178,8 +190,11 @@ public class LeaseService : ILeaseService
         if (normalizedStatus != null)
             query = query.Where(l => l.Status == normalizedStatus);
 
-        return await query
+        var totalCount = await query.CountAsync(ct);
+        var items = await query
             .OrderByDescending(l => l.LeaseId)
+            .Skip(paging.Skip)
+            .Take(paging.PageSize)
             .Select(l => new LeaseSummaryDto
             {
                 LeaseId = l.LeaseId,
@@ -197,6 +212,8 @@ public class LeaseService : ILeaseService
                 OccupantsCount = l.LeaseOccupants.Count
             })
             .ToListAsync(ct);
+
+        return PagedResult<LeaseSummaryDto>.Create(items, totalCount, paging.PageNumber, paging.PageSize);
     }
 
     public async Task<LeaseDetailDto> GetByIdAsync(
@@ -260,6 +277,7 @@ public class LeaseService : ILeaseService
         lease.TermsAndConditions = cleanedTerms;
 
         await _context.SaveChangesAsync(ct);
+        _logger.LogInformation("Admin {AdminId} updated Lease {LeaseId}.", adminId, leaseId);
 
         return new UpdateLeaseResponseDto
         {
@@ -388,65 +406,56 @@ public class LeaseService : ILeaseService
 
         await LeaseLifecycleHelper.SyncExpiredLeasesAsync(_context, ct);
 
+        await using var tx = await _context.Database.BeginTransactionAsync(ct);
+
+        await _context.Database.ExecuteSqlRawAsync(
+            "SELECT [Lease_ID] FROM [dbo].[Lease_Contract] WITH (UPDLOCK, HOLDLOCK) WHERE [Lease_ID] = @LeaseId",
+            [new SqlParameter("@LeaseId", SqlDbType.Int) { Value = leaseId }],
+            ct);
+
         var lease = await AuthorizeOccupantMutationAsync(currentUserId, currentRole, leaseId, ct);
 
         var maxOccupants = lease.Application.Property.MaxOccupants;
-        const int maxAttempts = 3;
+        var currentOccupants = await _context.LeaseOccupants
+            .AsNoTracking()
+            .Where(o => o.LeaseId == leaseId)
+            .Select(o => o.OccupantNo)
+            .ToListAsync(ct);
 
-        for (var attempt = 1; attempt <= maxAttempts; attempt++)
+        // 1 primary tenant + existing co-occupants must stay within Max_Occupants
+        var totalWithNew = 1 + currentOccupants.Count + 1;
+        if (maxOccupants.HasValue && totalWithNew > maxOccupants.Value)
         {
-            var currentOccupants = await _context.LeaseOccupants
-                .AsNoTracking()
-                .Where(o => o.LeaseId == leaseId)
-                .Select(o => o.OccupantNo)
-                .ToListAsync(ct);
-
-            // 1 primary tenant + existing co-occupants must stay within Max_Occupants
-            var totalWithNew = 1 + currentOccupants.Count + 1;
-            if (maxOccupants.HasValue && totalWithNew > maxOccupants.Value)
-            {
-                throw new BadRequestException(
-                    $"Maximum number of occupants ({maxOccupants.Value}, including the primary tenant) for this property has been reached.");
-            }
-
-            var nextOccupantNo = currentOccupants.Count > 0 ? currentOccupants.Max() + 1 : 1;
-
-            var occupant = new LeaseOccupant
-            {
-                LeaseId = leaseId,
-                OccupantNo = nextOccupantNo,
-                Fname = dto.Fname.Trim(),
-                Lname = dto.Lname.Trim(),
-                Relationship = normalizedRelationship,
-                DateOfBirth = dto.DateOfBirth
-            };
-
-            _context.LeaseOccupants.Add(occupant);
-
-            try
-            {
-                await _context.SaveChangesAsync(ct);
-
-                return new LeaseOccupantDto
-                {
-                    OccupantNo = occupant.OccupantNo,
-                    Fname = occupant.Fname,
-                    Lname = occupant.Lname,
-                    FullName = $"{occupant.Fname} {occupant.Lname}",
-                    Relationship = occupant.Relationship,
-                    DateOfBirth = occupant.DateOfBirth,
-                    Age = ComputeAge(occupant.DateOfBirth)
-                };
-            }
-            catch (DbUpdateException)
-            {
-                _context.Entry(occupant).State = EntityState.Detached;
-                if (attempt == maxAttempts)
-                    throw new ConflictException("Could not add occupant due to a concurrent update. Please try again.");
-            }
+            throw new BadRequestException(
+                $"Maximum number of occupants ({maxOccupants.Value}, including the primary tenant) for this property has been reached.");
         }
 
-        throw new ConflictException("Could not add occupant. Please try again.");
+        var nextOccupantNo = currentOccupants.Count > 0 ? currentOccupants.Max() + 1 : 1;
+
+        var occupant = new LeaseOccupant
+        {
+            LeaseId = leaseId,
+            OccupantNo = nextOccupantNo,
+            Fname = dto.Fname.Trim(),
+            Lname = dto.Lname.Trim(),
+            Relationship = normalizedRelationship,
+            DateOfBirth = dto.DateOfBirth
+        };
+
+        _context.LeaseOccupants.Add(occupant);
+        await _context.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+
+        return new LeaseOccupantDto
+        {
+            OccupantNo = occupant.OccupantNo,
+            Fname = occupant.Fname,
+            Lname = occupant.Lname,
+            FullName = $"{occupant.Fname} {occupant.Lname}",
+            Relationship = occupant.Relationship,
+            DateOfBirth = occupant.DateOfBirth,
+            Age = ComputeAge(occupant.DateOfBirth)
+        };
     }
 
     public async Task<LeaseOccupantDto> UpdateOccupantAsync(
@@ -588,6 +597,7 @@ public class LeaseService : ILeaseService
         await _context.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
 
+        _logger.LogInformation("Admin {AdminId} approved termination of Lease {LeaseId}.", adminId, leaseId);
         return await LoadLeaseDetailOrThrowAsync(leaseId, ct);
     }
 
@@ -639,6 +649,7 @@ public class LeaseService : ILeaseService
         await _context.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
 
+        _logger.LogInformation("Admin {AdminId} directly terminated Lease {LeaseId}.", adminId, leaseId);
         return await LoadLeaseDetailOrThrowAsync(leaseId, ct);
     }
 

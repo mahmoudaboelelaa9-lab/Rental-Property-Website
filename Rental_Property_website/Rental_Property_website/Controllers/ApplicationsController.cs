@@ -1,6 +1,7 @@
 ﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Rental_Property_website.DTOs.Applications;
+using Rental_Property_website.DTOs.Common;
 using Rental_Property_website.Extensions;
 using Rental_Property_website.Services.Interfaces;
 
@@ -20,11 +21,19 @@ public class ApplicationsController : ControllerBase
 
     [HttpPost]
     public async Task<ActionResult<ApplicationResponseDto>> Create([FromBody] CreateApplicationDto dto, CancellationToken ct)
-        => Ok(await _applicationService.CreateAsync(User.GetRequiredUserId(), dto, ct));
+    {
+        var created = await _applicationService.CreateAsync(User.GetRequiredUserId(), dto, ct);
+        return Created("/api/applications/mine", created);
+    }
 
     [HttpGet("mine")]
-    public async Task<ActionResult<List<ApplicationResponseDto>>> GetMyApplications(CancellationToken ct)
-        => Ok(await _applicationService.GetMyTenantApplicationsAsync(User.GetRequiredUserId(), ct));
+    public async Task<ActionResult<PagedResult<ApplicationResponseDto>>> GetMyApplications(
+        [FromQuery] PaginationParams? pagination = null,
+        CancellationToken ct = default)
+        => Ok(await _applicationService.GetMyTenantApplicationsAsync(
+            User.GetRequiredUserId(),
+            pagination ?? new PaginationParams(),
+            ct));
 
     [HttpPut("{id:int}/cancel")]
     [HttpPatch("{id:int}/cancel")]

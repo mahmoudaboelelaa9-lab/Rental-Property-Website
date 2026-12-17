@@ -1,7 +1,10 @@
+using System.Data;
 using System.Security.Cryptography;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Rental_Property_website.Data;
 using Rental_Property_website.DTOs.Billing;
+using Rental_Property_website.DTOs.Common;
 using Rental_Property_website.Exceptions;
 using Rental_Property_website.Models;
 using Rental_Property_website.Services.Interfaces;
@@ -11,6 +14,7 @@ namespace Rental_Property_website.Services.Implementations;
 public class PaymentService : IPaymentService
 {
     private readonly AppDbContext _context;
+    private readonly ILogger<PaymentService> _logger;
 
     private static readonly HashSet<string> ValidPaymentMethods = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -22,14 +26,19 @@ public class PaymentService : IPaymentService
         "Unpaid", "Partially Paid", "Overdue"
     };
 
-    public PaymentService(AppDbContext context)
+    public PaymentService(AppDbContext context, ILogger<PaymentService> logger)
     {
         _context = context;
+        _logger = logger;
     }
 
-    public async Task<PayInvoiceResponseDto> PayInvoiceAsync(int invoiceId, int tenantId, PayInvoiceDto dto)
+    public async Task<PayInvoiceResponseDto> PayInvoiceAsync(
+        int invoiceId,
+        int tenantId,
+        PayInvoiceDto dto,
+        CancellationToken ct = default)
     {
-        if (!await _context.Tenants.AnyAsync(t => t.UserId == tenantId))
+        if (!await _context.Tenants.AsNoTracking().AnyAsync(t => t.UserId == tenantId, ct))
             throw new ForbiddenException("Access denied. Only tenants can pay rental invoices.");
 
         var normalizedMethod = ValidPaymentMethods
@@ -41,13 +50,19 @@ public class PaymentService : IPaymentService
         if (dto.AmountPaid <= 0m || dto.AmountPaid > 1000000m)
             throw new BadRequestException("Payment amount must be between 0.01 and 1,000,000 EGP.");
 
-        await using var tx = await _context.Database.BeginTransactionAsync();
+        await using var tx = await _context.Database.BeginTransactionAsync(ct);
+
+        // Lock target invoice row inside transaction so concurrent payments cannot double-pay or exceed BalanceDue.
+        await _context.Database.ExecuteSqlRawAsync(
+            "SELECT [Invoice_ID] FROM [dbo].[Invoices] WITH (UPDLOCK, HOLDLOCK) WHERE [Invoice_ID] = @InvoiceId",
+            [new SqlParameter("@InvoiceId", SqlDbType.Int) { Value = invoiceId }],
+            ct);
 
         var invoice = await _context.Invoices
             .Include(i => i.Lease)
                 .ThenInclude(l => l.Application)
             .Include(i => i.RentPayments)
-            .FirstOrDefaultAsync(i => i.InvoiceId == invoiceId);
+            .FirstOrDefaultAsync(i => i.InvoiceId == invoiceId, ct);
 
         if (invoice == null)
             throw new NotFoundException("Invoice not found.");
@@ -87,10 +102,20 @@ public class PaymentService : IPaymentService
         var newPaidTotal = completedPaid + dto.AmountPaid;
         invoice.Status = newPaidTotal >= invoice.AmountToPay ? "Paid" : "Partially Paid";
 
-        await _context.SaveChangesAsync();
-        await tx.CommitAsync();
+        await _context.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
 
-        var updatedInvoice = await TenantInvoiceService.LoadInvoiceDetailOrThrowAsync(_context, invoice.InvoiceId);
+        _logger.LogInformation(
+            "Tenant {TenantId} recorded payment {PaymentId} ({TxRef}) of {Amount} EGP via {Method} on Invoice {InvoiceId} (NewStatus: {Status}).",
+            tenantId,
+            payment.PaymentId,
+            payment.TransactionRef,
+            payment.AmountPaid,
+            payment.Method,
+            invoice.InvoiceId,
+            invoice.Status);
+
+        var updatedInvoice = await TenantInvoiceService.LoadInvoiceDetailOrThrowAsync(_context, invoice.InvoiceId, ct);
 
         return new PayInvoiceResponseDto
         {
@@ -110,17 +135,34 @@ public class PaymentService : IPaymentService
         };
     }
 
-    public async Task<List<LandlordPaymentItemDto>> GetLandlordPaymentsAsync(
+    public async Task<PagedResult<LandlordPaymentItemDto>> GetLandlordPaymentsAsync(
         int landlordId,
-        int? propertyId = null,
-        DateOnly? from = null,
-        DateOnly? to = null)
+        int? propertyId,
+        DateOnly? from,
+        DateOnly? to,
+        PaginationParams paging,
+        CancellationToken ct = default)
     {
-        if (!await _context.Landlords.AnyAsync(l => l.UserId == landlordId))
+        if (!await _context.Landlords.AsNoTracking().AnyAsync(l => l.UserId == landlordId, ct))
             throw new ForbiddenException("Access denied. Only landlords can view received rent payments.");
 
         if (from.HasValue && to.HasValue && from.Value > to.Value)
             throw new BadRequestException("Start date ('from') cannot be after end date ('to').");
+
+        if (propertyId.HasValue)
+        {
+            var ownerId = await _context.RentalProperties
+                .AsNoTracking()
+                .Where(p => p.PropertyId == propertyId.Value)
+                .Select(p => (int?)p.LandlordId)
+                .FirstOrDefaultAsync(ct);
+
+            if (ownerId == null)
+                throw new NotFoundException("Property not found.");
+
+            if (ownerId.Value != landlordId)
+                throw new ForbiddenException("Access denied. You can only filter payments for your own properties.");
+        }
 
         var query = _context.RentPayments
             .AsNoTracking()
@@ -137,9 +179,12 @@ public class PaymentService : IPaymentService
         if (to.HasValue)
             query = query.Where(p => p.PaymentDate <= to.Value);
 
-        return await query
+        var totalCount = await query.CountAsync(ct);
+        var items = await query
             .OrderByDescending(p => p.PaymentDate)
             .ThenByDescending(p => p.PaymentId)
+            .Skip(paging.Skip)
+            .Take(paging.PageSize)
             .Select(p => new LandlordPaymentItemDto
             {
                 PaymentId = p.PaymentId,
@@ -157,12 +202,17 @@ public class PaymentService : IPaymentService
                 AmountPaid = p.AmountPaid,
                 Status = p.Status
             })
-            .ToListAsync();
+            .ToListAsync(ct);
+
+        return PagedResult<LandlordPaymentItemDto>.Create(items, totalCount, paging.PageNumber, paging.PageSize);
     }
 
-    public async Task<List<LandlordOverdueItemDto>> GetLandlordOverdueAsync(int landlordId)
+    public async Task<PagedResult<LandlordOverdueItemDto>> GetLandlordOverdueAsync(
+        int landlordId,
+        PaginationParams paging,
+        CancellationToken ct = default)
     {
-        if (!await _context.Landlords.AnyAsync(l => l.UserId == landlordId))
+        if (!await _context.Landlords.AsNoTracking().AnyAsync(l => l.UserId == landlordId, ct))
             throw new ForbiddenException("Access denied. Only landlords can view overdue tenant balances.");
 
         var today = AppClock.LocalToday;
@@ -192,9 +242,9 @@ public class PaymentService : IPaymentService
                     .Where(p => p.Status == "Completed")
                     .Sum(p => (decimal?)p.AmountPaid) ?? 0m
             })
-            .ToListAsync();
+            .ToListAsync(ct);
 
-        return rows
+        var overdueList = rows
             .Select(r => new LandlordOverdueItemDto
             {
                 InvoiceId = r.InvoiceId,
@@ -218,6 +268,13 @@ public class PaymentService : IPaymentService
             .OrderByDescending(r => r.DaysOverdue)
             .ThenByDescending(r => r.BalanceDue)
             .ToList();
+
+        var pageItems = overdueList
+            .Skip(paging.Skip)
+            .Take(paging.PageSize)
+            .ToList();
+
+        return PagedResult<LandlordOverdueItemDto>.Create(pageItems, overdueList.Count, paging.PageNumber, paging.PageSize);
     }
 
     private static string GenerateTransactionRef(DateOnly date)

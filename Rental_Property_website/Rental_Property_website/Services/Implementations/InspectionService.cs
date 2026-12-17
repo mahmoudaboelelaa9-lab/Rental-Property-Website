@@ -1,3 +1,5 @@
+using System.Data;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Rental_Property_website.Data;
 using Rental_Property_website.DTOs.Common;
@@ -33,6 +35,7 @@ public class InspectionService : IInspectionService
                 l.InspectionReport == null)
             .OrderByDescending(l => l.EndDate)
             .ThenByDescending(l => l.LeaseId)
+            .Take(100)
             .Select(l => new EligibleInspectionLeaseDto
             {
                 LeaseId = l.LeaseId,
@@ -199,6 +202,11 @@ public class InspectionService : IInspectionService
     {
         await using var tx = await _context.Database.BeginTransactionAsync(ct);
 
+        await _context.Database.ExecuteSqlRawAsync(
+            "SELECT [Report_ID] FROM [dbo].[Inspection_Report] WITH (UPDLOCK, HOLDLOCK) WHERE [Report_ID] = @ReportId",
+            [new SqlParameter("@ReportId", SqlDbType.Int) { Value = reportId }],
+            ct);
+
         var report = await LoadOwnedEditableReportAsync(landlordId, reportId, ct);
 
         var desc = dto.Description.Trim();
@@ -300,6 +308,11 @@ public class InspectionService : IInspectionService
         CancellationToken ct = default)
     {
         await using var tx = await _context.Database.BeginTransactionAsync(ct);
+
+        await _context.Database.ExecuteSqlRawAsync(
+            "SELECT [Report_ID] FROM [dbo].[Inspection_Report] WITH (UPDLOCK, HOLDLOCK) WHERE [Report_ID] = @ReportId",
+            [new SqlParameter("@ReportId", SqlDbType.Int) { Value = reportId }],
+            ct);
 
         var report = await _context.InspectionReports
             .Include(r => r.Lease)

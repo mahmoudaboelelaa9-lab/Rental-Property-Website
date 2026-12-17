@@ -3,6 +3,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Rental_Property_website.Data;
 using Rental_Property_website.DTOs.Billing;
+using Rental_Property_website.DTOs.Common;
 using Rental_Property_website.Exceptions;
 using Rental_Property_website.Services.Interfaces;
 
@@ -45,12 +46,14 @@ public class TenantInvoiceService : ITenantInvoiceService
         return match;
     }
 
-    public async Task<List<TenantInvoiceItemDto>> GetMyInvoicesAsync(
+    public async Task<PagedResult<TenantInvoiceItemDto>> GetMyInvoicesAsync(
         int tenantId,
-        string? status = null,
-        string? type = null)
+        string? status,
+        string? type,
+        PaginationParams paging,
+        CancellationToken ct = default)
     {
-        if (!await _context.Tenants.AnyAsync(t => t.UserId == tenantId))
+        if (!await _context.Tenants.AsNoTracking().AnyAsync(t => t.UserId == tenantId, ct))
             throw new ForbiddenException("Access denied. Invoices are strictly available to Tenants.");
 
         var normalizedStatus = NormalizeStatus(status);
@@ -66,18 +69,29 @@ public class TenantInvoiceService : ITenantInvoiceService
             Value = (object?)normalizedType ?? DBNull.Value
         };
 
-        return await _context.Database
+        var allRows = await _context.Database
             .SqlQueryRaw<TenantInvoiceItemDto>(
                 "EXEC [dbo].[sp_Tenant_GetInvoices] @Tenant_ID, @Status, @Type",
                 tenantParam,
                 statusParam,
                 typeParam)
-            .ToListAsync();
+            .ToListAsync(ct);
+
+        var pageItems = allRows
+            .Skip(paging.Skip)
+            .Take(paging.PageSize)
+            .ToList();
+
+        return PagedResult<TenantInvoiceItemDto>.Create(pageItems, allRows.Count, paging.PageNumber, paging.PageSize);
     }
 
-    public async Task<InvoiceDetailDto> GetInvoiceByIdAsync(int invoiceId, int callerUserId, string callerRole)
+    public async Task<InvoiceDetailDto> GetInvoiceByIdAsync(
+        int invoiceId,
+        int callerUserId,
+        string callerRole,
+        CancellationToken ct = default)
     {
-        var invoice = await LoadInvoiceDetailOrThrowAsync(_context, invoiceId);
+        var invoice = await LoadInvoiceDetailOrThrowAsync(_context, invoiceId, ct);
 
         var isAdmin = string.Equals(callerRole, "Admin", StringComparison.OrdinalIgnoreCase);
         var isTenantOwner = string.Equals(callerRole, "Tenant", StringComparison.OrdinalIgnoreCase)
@@ -91,7 +105,10 @@ public class TenantInvoiceService : ITenantInvoiceService
         return invoice;
     }
 
-    internal static async Task<InvoiceDetailDto> LoadInvoiceDetailOrThrowAsync(AppDbContext context, int invoiceId)
+    internal static async Task<InvoiceDetailDto> LoadInvoiceDetailOrThrowAsync(
+        AppDbContext context,
+        int invoiceId,
+        CancellationToken ct = default)
     {
         var detail = await context.Invoices
             .AsNoTracking()
@@ -154,7 +171,7 @@ public class TenantInvoiceService : ITenantInvoiceService
                     })
                     .ToList()
             })
-            .FirstOrDefaultAsync();
+            .FirstOrDefaultAsync(ct);
 
         if (detail == null)
             throw new NotFoundException("Invoice not found.");

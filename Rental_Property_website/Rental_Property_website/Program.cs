@@ -78,6 +78,27 @@ builder.Services.AddControllers(options =>
     {
         options.Filters.Add<FluentValidationActionFilter>();
     })
+    .ConfigureApiBehaviorOptions(options =>
+    {
+        options.InvalidModelStateResponseFactory = context =>
+        {
+            var problem = new ValidationProblemDetails(context.ModelState)
+            {
+                Type = "https://httpstatuses.com/400",
+                Title = "Validation Failed",
+                Status = StatusCodes.Status400BadRequest,
+                Detail = "One or more validation errors occurred.",
+                Instance = context.HttpContext.Request.Path
+            };
+            problem.Extensions["traceId"] = context.HttpContext.TraceIdentifier;
+            problem.Extensions["code"] = "VALIDATION_ERROR";
+
+            return new BadRequestObjectResult(problem)
+            {
+                ContentTypes = { "application/problem+json" }
+            };
+        };
+    })
     .AddJsonOptions(options =>
     {
         options.JsonSerializerOptions.ReferenceHandler = ReferenceHandler.IgnoreCycles;
@@ -206,7 +227,15 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         };
     });
 
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy(AuthPolicies.AdminOnly, policy => policy.RequireRole("Admin"));
+    options.AddPolicy(AuthPolicies.LandlordOnly, policy => policy.RequireRole("Landlord"));
+    options.AddPolicy(AuthPolicies.TenantOnly, policy => policy.RequireRole("Tenant"));
+    options.AddPolicy(AuthPolicies.LandlordOrAdmin, policy => policy.RequireRole("Landlord", "Admin"));
+    options.AddPolicy(AuthPolicies.TenantOrLandlord, policy => policy.RequireRole("Tenant", "Landlord"));
+    options.AddPolicy(AuthPolicies.AnyAuthenticated, policy => policy.RequireAuthenticatedUser());
+});
 
 builder.Services.AddCors(options =>
 {
@@ -269,6 +298,6 @@ app.UseAuthentication();
 app.UseMiddleware<BanCheckMiddleware>();
 app.UseAuthorization();
 
-app.MapControllers();
+app.MapControllers().RequireRateLimiting(RateLimitPolicies.GlobalApi);
 
 app.Run();

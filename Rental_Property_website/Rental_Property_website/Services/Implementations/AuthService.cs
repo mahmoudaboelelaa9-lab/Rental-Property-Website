@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
@@ -15,10 +16,11 @@ public class AuthService : IAuthService
 {
     private readonly AppDbContext _context;
     private readonly ITokenService _tokenService;
-    private readonly EmailService _emailService;
+    private readonly IEmailService _emailService;
     private readonly IMemoryCache _cache;
     private readonly ITokenRevocationStore _tokenRevocationStore;
     private readonly IUserAuthCache _userAuthCache;
+    private readonly ILogger<AuthService> _logger;
 
     private const int OtpExpiryMinutes = 10;
     private const int ResendCooldownSeconds = 60;
@@ -30,10 +32,11 @@ public class AuthService : IAuthService
     public AuthService(
         AppDbContext context,
         ITokenService tokenService,
-        EmailService emailService,
+        IEmailService emailService,
         IMemoryCache cache,
         ITokenRevocationStore tokenRevocationStore,
-        IUserAuthCache userAuthCache)
+        IUserAuthCache userAuthCache,
+        ILogger<AuthService> logger)
     {
         _context = context;
         _tokenService = tokenService;
@@ -41,6 +44,7 @@ public class AuthService : IAuthService
         _cache = cache;
         _tokenRevocationStore = tokenRevocationStore;
         _userAuthCache = userAuthCache;
+        _logger = logger;
     }
 
     private sealed class PendingRegistration
@@ -64,13 +68,20 @@ public class AuthService : IAuthService
     private static string GenerateSixDigitOtp() =>
         RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
 
-    public async Task<RegisterPendingResponseDto> RegisterAsync(RegisterDto dto)
+    private static bool ConstantTimeEquals(string expected, string actual)
+    {
+        var expectedBytes = Encoding.UTF8.GetBytes(expected);
+        var actualBytes = Encoding.UTF8.GetBytes(actual);
+        return CryptographicOperations.FixedTimeEquals(expectedBytes, actualBytes);
+    }
+
+    public async Task<RegisterPendingResponseDto> RegisterAsync(RegisterDto dto, CancellationToken ct = default)
     {
         var role = dto.Role.Trim();
         if (role != "Tenant" && role != "Landlord")
             throw new BadRequestException("Role must be 'Tenant' or 'Landlord'.");
 
-        var normalizedEmail = dto.Email.Trim().ToLower();
+        var normalizedEmail = dto.Email.Trim().ToLowerInvariant();
         if (!GmailRegex.IsMatch(normalizedEmail))
             throw new BadRequestException("Only valid @gmail.com email addresses are allowed.");
 
@@ -83,10 +94,10 @@ public class AuthService : IAuthService
                 throw new BadRequestException("Date of birth must be between 1900-01-01 and today.");
         }
 
-        if (await _context.Users.AnyAsync(u => u.Email.ToLower() == normalizedEmail))
+        if (await _context.Users.AsNoTracking().AnyAsync(u => u.Email == normalizedEmail, ct))
             throw new ConflictException("This Gmail address is already registered.");
 
-        if (await _context.Users.AnyAsync(u => u.UserName.ToLower() == normalizedUserName.ToLower()))
+        if (await _context.Users.AsNoTracking().AnyAsync(u => u.UserName == normalizedUserName, ct))
             throw new ConflictException("Username already exists.");
 
         var tempUser = new User { UserName = normalizedUserName, Email = normalizedEmail };
@@ -110,9 +121,10 @@ public class AuthService : IAuthService
             FailedAttempts = 0
         };
 
-        await _emailService.SendOtpEmailAsync(normalizedEmail, $"{pending.FName} {pending.LName}", otpCode);
+        await _emailService.SendOtpEmailAsync(normalizedEmail, $"{pending.FName} {pending.LName}", otpCode, ct);
 
         _cache.Set(CacheKey(normalizedEmail), pending, TimeSpan.FromMinutes(OtpExpiryMinutes));
+        _logger.LogInformation("Registration OTP dispatched for {Email} as role {Role}.", normalizedEmail, role);
 
         return new RegisterPendingResponseDto
         {
@@ -122,9 +134,9 @@ public class AuthService : IAuthService
         };
     }
 
-    public async Task<AuthResponseDto> VerifyOtpAsync(VerifyOtpDto dto)
+    public async Task<AuthResponseDto> VerifyOtpAsync(VerifyOtpDto dto, CancellationToken ct = default)
     {
-        var normalizedEmail = dto.Email.Trim().ToLower();
+        var normalizedEmail = dto.Email.Trim().ToLowerInvariant();
         var key = CacheKey(normalizedEmail);
 
         if (!_cache.TryGetValue<PendingRegistration>(key, out var pending) || pending == null)
@@ -136,12 +148,13 @@ public class AuthService : IAuthService
             throw new BadRequestException("Verification code has expired. Please request a new one.");
         }
 
-        if (pending.OtpCode != dto.OtpCode.Trim())
+        if (!ConstantTimeEquals(pending.OtpCode, dto.OtpCode.Trim()))
         {
             pending.FailedAttempts++;
             if (pending.FailedAttempts >= MaxVerifyAttempts)
             {
                 _cache.Remove(key);
+                _logger.LogWarning("OTP verification locked out after max attempts for {Email}.", normalizedEmail);
                 throw new BadRequestException("Too many invalid attempts. Please register again.");
             }
 
@@ -149,77 +162,72 @@ public class AuthService : IAuthService
             if (remainingTime > TimeSpan.Zero)
                 _cache.Set(key, pending, remainingTime);
 
+            _logger.LogInformation("Invalid OTP attempt {Attempt}/{Max} for {Email}.", pending.FailedAttempts, MaxVerifyAttempts, normalizedEmail);
             throw new BadRequestException($"Invalid verification code. {MaxVerifyAttempts - pending.FailedAttempts} attempts left.");
         }
 
-        if (await _context.Users.AnyAsync(u => u.Email.ToLower() == pending.Email))
+        if (await _context.Users.AsNoTracking().AnyAsync(u => u.Email == pending.Email, ct))
         {
             _cache.Remove(key);
             throw new ConflictException("This Gmail address is already registered.");
         }
 
-        if (await _context.Users.AnyAsync(u => u.UserName.ToLower() == pending.UserName.ToLower()))
+        if (await _context.Users.AsNoTracking().AnyAsync(u => u.UserName == pending.UserName, ct))
         {
             _cache.Remove(key);
             throw new ConflictException("Username was just taken. Please register with another username.");
         }
 
-        await using var transaction = await _context.Database.BeginTransactionAsync();
-        try
+        await using var transaction = await _context.Database.BeginTransactionAsync(ct);
+
+        var user = new User
         {
-            var user = new User
-            {
-                Fname = pending.FName,
-                Lname = pending.LName,
-                UserName = pending.UserName,
-                Email = pending.Email,
-                Password = pending.PasswordHash,
-                Phone = pending.Phone,
-                DateOfBirth = pending.DateOfBirth,
-                AccountStatus = "Active",
-                IsBanned = false,
-                IsPermanentBan = false,
-                BanEndAt = null
-            };
+            Fname = pending.FName,
+            Lname = pending.LName,
+            UserName = pending.UserName,
+            Email = pending.Email,
+            Password = pending.PasswordHash,
+            Phone = pending.Phone,
+            DateOfBirth = pending.DateOfBirth,
+            AccountStatus = "Active",
+            IsBanned = false,
+            IsPermanentBan = false,
+            BanEndAt = null
+        };
 
-            _context.Users.Add(user);
-            await _context.SaveChangesAsync();
+        _context.Users.Add(user);
+        await _context.SaveChangesAsync(ct);
 
-            if (pending.Role == "Tenant")
-                _context.Tenants.Add(new Tenant { UserId = user.UserId });
-            else
-                _context.Landlords.Add(new Landlord { UserId = user.UserId });
+        if (pending.Role == "Tenant")
+            _context.Tenants.Add(new Tenant { UserId = user.UserId });
+        else
+            _context.Landlords.Add(new Landlord { UserId = user.UserId });
 
-            await _context.SaveChangesAsync();
-            await transaction.CommitAsync();
+        await _context.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
 
-            _cache.Remove(key);
+        _cache.Remove(key);
+        _logger.LogInformation("Registered new {Role} account User {UserId} ({UserName}).", pending.Role, user.UserId, user.UserName);
 
-            return new AuthResponseDto
-            {
-                Token = _tokenService.GenerateToken(user, pending.Role),
-                UserId = user.UserId,
-                FName = user.Fname,
-                LName = user.Lname,
-                FullName = $"{user.Fname} {user.Lname}",
-                UserName = user.UserName,
-                Email = user.Email,
-                Phone = user.Phone,
-                DateOfBirth = user.DateOfBirth,
-                Role = pending.Role,
-                AccountStatus = user.AccountStatus
-            };
-        }
-        catch
+        return new AuthResponseDto
         {
-            await transaction.RollbackAsync();
-            throw;
-        }
+            Token = _tokenService.GenerateToken(user, pending.Role),
+            UserId = user.UserId,
+            FName = user.Fname,
+            LName = user.Lname,
+            FullName = $"{user.Fname} {user.Lname}",
+            UserName = user.UserName,
+            Email = user.Email,
+            Phone = user.Phone,
+            DateOfBirth = user.DateOfBirth,
+            Role = pending.Role,
+            AccountStatus = user.AccountStatus
+        };
     }
 
-    public async Task<string> ResendOtpAsync(ResendOtpDto dto)
+    public async Task<string> ResendOtpAsync(ResendOtpDto dto, CancellationToken ct = default)
     {
-        var normalizedEmail = dto.Email.Trim().ToLower();
+        var normalizedEmail = dto.Email.Trim().ToLowerInvariant();
         var key = CacheKey(normalizedEmail);
 
         if (!_cache.TryGetValue<PendingRegistration>(key, out var pending) || pending == null)
@@ -237,15 +245,16 @@ public class AuthService : IAuthService
         pending.LastSentAtUtc = DateTime.UtcNow;
         pending.FailedAttempts = 0;
 
-        await _emailService.SendOtpEmailAsync(normalizedEmail, $"{pending.FName} {pending.LName}", pending.OtpCode);
+        await _emailService.SendOtpEmailAsync(normalizedEmail, $"{pending.FName} {pending.LName}", pending.OtpCode, ct);
 
         _cache.Set(key, pending, TimeSpan.FromMinutes(OtpExpiryMinutes));
+        _logger.LogInformation("Resent registration OTP for {Email}.", normalizedEmail);
         return "A new verification code has been sent to your Gmail.";
     }
 
-    public async Task<AuthResponseDto> LoginAsync(LoginDto dto)
+    public async Task<AuthResponseDto> LoginAsync(LoginDto dto, CancellationToken ct = default)
     {
-        var identifier = dto.Identifier.Trim().ToLower();
+        var identifier = dto.Identifier.Trim();
 
         // Step 1: Verify credentials FIRST before revealing any ban status
         var user = await _context.Users
@@ -253,11 +262,14 @@ public class AuthService : IAuthService
             .Include(u => u.Landlord)
             .Include(u => u.Tenant)
             .FirstOrDefaultAsync(u =>
-                u.UserName.ToLower() == identifier ||
-                u.Email.ToLower() == identifier);
+                u.UserName == identifier ||
+                u.Email == identifier, ct);
 
         if (user == null || !_tokenService.VerifyPassword(user, dto.Password))
+        {
+            _logger.LogWarning("Failed login attempt for identifier {Identifier}.", identifier);
             throw new UnauthorizedException("Invalid username/email or password.");
+        }
 
         // Step 2: Check Ban Status AFTER password succeeds
         if (user.IsBanned)
@@ -266,7 +278,8 @@ public class AuthService : IAuthService
 
             if (user.IsPermanentBan)
             {
-                var reason = await GetLatestActiveBanReasonAsync(user.UserId);
+                var reason = await GetLatestActiveBanReasonAsync(user.UserId, ct);
+                _logger.LogWarning("Blocked login for permanently banned User {UserId}.", user.UserId);
                 throw new ForbiddenException(
                     "Your account has been permanently banned.",
                     "USER_BANNED_PERMANENT",
@@ -282,8 +295,9 @@ public class AuthService : IAuthService
 
             if (user.BanEndAt.HasValue && user.BanEndAt.Value > now)
             {
-                var reason = await GetLatestActiveBanReasonAsync(user.UserId);
+                var reason = await GetLatestActiveBanReasonAsync(user.UserId, ct);
                 var msg = $"Your account is banned until {user.BanEndAt.Value:yyyy-MM-dd HH:mm}.";
+                _logger.LogWarning("Blocked login for temporarily banned User {UserId} until {BanEndAt}.", user.UserId, user.BanEndAt.Value);
                 throw new ForbiddenException(
                     msg,
                     "USER_BANNED_TEMPORARY",
@@ -298,7 +312,7 @@ public class AuthService : IAuthService
             }
 
             // Expired temporary ban: automatically unban inside a transaction before issuing JWT
-            await using var tx = await _context.Database.BeginTransactionAsync();
+            await using var tx = await _context.Database.BeginTransactionAsync(ct);
             if (user.AccountStatus == "Banned")
                 user.AccountStatus = "Active";
             user.IsBanned = false;
@@ -307,20 +321,22 @@ public class AuthService : IAuthService
 
             var activeBans = await _context.Penalties
                 .Where(p => p.Type == "Ban" && p.BanStatus == "Active" && (p.TenantId == user.UserId || p.LandlordId == user.UserId))
-                .ToListAsync();
+                .ToListAsync(ct);
 
             foreach (var ban in activeBans)
                 ban.BanStatus = "Expired";
 
-            await _context.SaveChangesAsync();
-            await tx.CommitAsync();
+            await _context.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
             _userAuthCache.Evict(user.UserId);
+            _logger.LogInformation("Automatically unbanned User {UserId} upon login after ban expiry.", user.UserId);
         }
 
         // Step 3: Check non-ban Account_Status
         if (!string.Equals(user.AccountStatus, "Active", StringComparison.OrdinalIgnoreCase))
         {
             var msg = $"Your account is currently {user.AccountStatus}.";
+            _logger.LogWarning("Blocked login for inactive User {UserId} ({Status}).", user.UserId, user.AccountStatus);
             throw new ForbiddenException(
                 msg,
                 "ACCOUNT_INACTIVE",
@@ -331,6 +347,8 @@ public class AuthService : IAuthService
                  : user.Landlord != null ? "Landlord"
                  : user.Tenant != null ? "Tenant"
                  : "Unknown";
+
+        _logger.LogInformation("User {UserId} ({Role}) logged in successfully.", user.UserId, role);
 
         return new AuthResponseDto
         {
@@ -356,15 +374,16 @@ public class AuthService : IAuthService
         _tokenRevocationStore.Revoke(
             jti,
             expiresAtUtc ?? DateTimeOffset.UtcNow.AddDays(7));
+        _logger.LogInformation("Revoked JWT token {Jti} on logout.", jti);
     }
 
-    private Task<string?> GetLatestActiveBanReasonAsync(int userId)
+    private Task<string?> GetLatestActiveBanReasonAsync(int userId, CancellationToken ct)
     {
         return _context.Penalties
             .AsNoTracking()
             .Where(p => p.Type == "Ban" && p.BanStatus == "Active" && (p.TenantId == userId || p.LandlordId == userId))
             .OrderByDescending(p => p.IssuedAt)
             .Select(p => p.Reason)
-            .FirstOrDefaultAsync();
+            .FirstOrDefaultAsync(ct);
     }
 }

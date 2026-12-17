@@ -3,6 +3,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Rental_Property_website.Data;
 using Rental_Property_website.DTOs.Applications;
+using Rental_Property_website.DTOs.Common;
 using Rental_Property_website.Exceptions;
 using Rental_Property_website.Models;
 using Rental_Property_website.Services.Interfaces;
@@ -12,15 +13,17 @@ namespace Rental_Property_website.Services.Implementations;
 public class ApplicationService : IApplicationService
 {
     private readonly AppDbContext _context;
+    private readonly ILogger<ApplicationService> _logger;
 
     private static readonly HashSet<string> ValidLandlordFilterStatuses = new(StringComparer.OrdinalIgnoreCase)
     {
         "Pending", "Approved", "Rejected"
     };
 
-    public ApplicationService(AppDbContext context)
+    public ApplicationService(AppDbContext context, ILogger<ApplicationService> logger)
     {
         _context = context;
+        _logger = logger;
     }
 
     public async Task<ApplicationResponseDto> CreateAsync(int tenantId, CreateApplicationDto dto, CancellationToken ct = default)
@@ -28,13 +31,40 @@ public class ApplicationService : IApplicationService
         if (dto.PropertyId <= 0)
             throw new BadRequestException("Invalid PropertyId.");
 
-        if (!await _context.Tenants.AnyAsync(t => t.UserId == tenantId, ct))
+        if (!await _context.Tenants.AsNoTracking().AnyAsync(t => t.UserId == tenantId, ct))
             throw new ForbiddenException("Access denied. Only tenants can submit rental applications.");
 
         await LeaseLifecycleHelper.SyncExpiredLeasesAsync(_context, ct);
 
+        var today = AppClock.LocalToday;
+        if (dto.MoveInDate.HasValue && dto.MoveInDate.Value < today)
+            throw new BadRequestException("Move-in date cannot be in the past.");
+
+        var cleanedNotes = string.IsNullOrWhiteSpace(dto.Notes) ? null : dto.Notes.Trim();
+        if (cleanedNotes != null && cleanedNotes.Length > 500)
+            throw new BadRequestException("Notes cannot exceed 500 characters.");
+
+        await using var tx = await _context.Database.BeginTransactionAsync(ct);
+
+        await _context.Database.ExecuteSqlRawAsync(
+            "SELECT [Property_ID] FROM [dbo].[Rental_Property] WITH (UPDLOCK, HOLDLOCK) WHERE [Property_ID] = @PropertyId",
+            [new SqlParameter("@PropertyId", SqlDbType.Int) { Value = dto.PropertyId }],
+            ct);
+
         var property = await _context.RentalProperties
-            .FirstOrDefaultAsync(p => p.PropertyId == dto.PropertyId, ct);
+            .AsNoTracking()
+            .Where(p => p.PropertyId == dto.PropertyId)
+            .Select(p => new
+            {
+                p.PropertyId,
+                p.LandlordId,
+                p.Status,
+                p.Price,
+                p.Address,
+                p.District
+            })
+            .FirstOrDefaultAsync(ct);
+
         if (property == null)
             throw new NotFoundException("Property not found.");
 
@@ -47,14 +77,6 @@ public class ApplicationService : IApplicationService
         var finalRent = dto.MonthlyRent ?? property.Price;
         if (finalRent < 1m || finalRent > 1000000m)
             throw new BadRequestException("Monthly rent must be between 1 and 1,000,000 EGP.");
-
-        var today = AppClock.LocalToday;
-        if (dto.MoveInDate.HasValue && dto.MoveInDate.Value < today)
-            throw new BadRequestException("Move-in date cannot be in the past.");
-
-        var cleanedNotes = string.IsNullOrWhiteSpace(dto.Notes) ? null : dto.Notes.Trim();
-        if (cleanedNotes != null && cleanedNotes.Length > 500)
-            throw new BadRequestException("Notes cannot exceed 500 characters.");
 
         var alreadyApplied = await _context.RentalApplications.AnyAsync(a =>
             a.TenantId == tenantId &&
@@ -78,6 +100,13 @@ public class ApplicationService : IApplicationService
 
         _context.RentalApplications.Add(application);
         await _context.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+
+        _logger.LogInformation(
+            "Tenant {TenantId} submitted RentalApplication {ApplicationId} for Property {PropertyId}.",
+            tenantId,
+            application.ApplicationId,
+            dto.PropertyId);
 
         var tenantName = await _context.Users
             .AsNoTracking()
@@ -102,15 +131,23 @@ public class ApplicationService : IApplicationService
         };
     }
 
-    public async Task<List<ApplicationResponseDto>> GetMyTenantApplicationsAsync(int tenantId, CancellationToken ct = default)
+    public async Task<PagedResult<ApplicationResponseDto>> GetMyTenantApplicationsAsync(
+        int tenantId,
+        PaginationParams paging,
+        CancellationToken ct = default)
     {
-        if (!await _context.Tenants.AnyAsync(t => t.UserId == tenantId, ct))
+        if (!await _context.Tenants.AsNoTracking().AnyAsync(t => t.UserId == tenantId, ct))
             throw new ForbiddenException("Access denied. Only tenants can view tenant applications.");
 
-        return await _context.RentalApplications
+        var query = _context.RentalApplications
             .AsNoTracking()
-            .Where(a => a.TenantId == tenantId)
+            .Where(a => a.TenantId == tenantId);
+
+        var totalCount = await query.CountAsync(ct);
+        var items = await query
             .OrderByDescending(a => a.ApplicationId)
+            .Skip(paging.Skip)
+            .Take(paging.PageSize)
             .Select(a => new ApplicationResponseDto
             {
                 ApplicationId = a.ApplicationId,
@@ -127,15 +164,18 @@ public class ApplicationService : IApplicationService
                 LeaseId = a.LeaseContract != null ? (int?)a.LeaseContract.LeaseId : null
             })
             .ToListAsync(ct);
+
+        return PagedResult<ApplicationResponseDto>.Create(items, totalCount, paging.PageNumber, paging.PageSize);
     }
 
-    public async Task<List<ApplicationResponseDto>> GetMyLandlordApplicationsAsync(
+    public async Task<PagedResult<ApplicationResponseDto>> GetMyLandlordApplicationsAsync(
         int landlordId,
-        string? status = null,
-        int? propertyId = null,
+        string? status,
+        int? propertyId,
+        PaginationParams paging,
         CancellationToken ct = default)
     {
-        if (!await _context.Landlords.AnyAsync(l => l.UserId == landlordId, ct))
+        if (!await _context.Landlords.AsNoTracking().AnyAsync(l => l.UserId == landlordId, ct))
             throw new ForbiddenException("Access denied. Only landlords can view incoming property applications.");
 
         string? normalizedStatus = null;
@@ -173,8 +213,11 @@ public class ApplicationService : IApplicationService
         if (propertyId.HasValue)
             query = query.Where(a => a.PropertyId == propertyId.Value);
 
+        var totalCount = await query.CountAsync(ct);
         var items = await query
             .OrderByDescending(a => a.ApplicationId)
+            .Skip(paging.Skip)
+            .Take(paging.PageSize)
             .Select(a => new ApplicationResponseDto
             {
                 ApplicationId = a.ApplicationId,
@@ -213,7 +256,7 @@ public class ApplicationService : IApplicationService
             }
         }
 
-        return items;
+        return PagedResult<ApplicationResponseDto>.Create(items, totalCount, paging.PageNumber, paging.PageSize);
     }
 
     public async Task<DecideApplicationResponseDto> DecideAsync(
@@ -222,7 +265,7 @@ public class ApplicationService : IApplicationService
         DecideApplicationDto dto,
         CancellationToken ct = default)
     {
-        if (!await _context.Landlords.AnyAsync(l => l.UserId == landlordId, ct))
+        if (!await _context.Landlords.AsNoTracking().AnyAsync(l => l.UserId == landlordId, ct))
             throw new ForbiddenException("Access denied. Only landlords can decide on applications.");
 
         await LeaseLifecycleHelper.SyncExpiredLeasesAsync(_context, ct);
@@ -252,6 +295,8 @@ public class ApplicationService : IApplicationService
                 application.Notes = cleanedNotes;
 
             await _context.SaveChangesAsync(ct);
+            _logger.LogInformation("Landlord {LandlordId} rejected RentalApplication {ApplicationId}.", landlordId, applicationId);
+
             return new DecideApplicationResponseDto
             {
                 Message = "Application rejected.",
@@ -324,6 +369,13 @@ public class ApplicationService : IApplicationService
             }
         }
 
+        _logger.LogInformation(
+            "Landlord {LandlordId} approved RentalApplication {ApplicationId} -> created Lease {LeaseId} (CancelledViewings={CancelledViewings}).",
+            landlordId,
+            applicationId,
+            createdLeaseId,
+            scheduledViewingsCount);
+
         var lease = await _context.LeaseContracts
             .AsNoTracking()
             .FirstAsync(l => l.LeaseId == createdLeaseId, ct);
@@ -360,7 +412,7 @@ public class ApplicationService : IApplicationService
         string? notes,
         CancellationToken ct = default)
     {
-        if (!await _context.Tenants.AnyAsync(t => t.UserId == tenantId, ct))
+        if (!await _context.Tenants.AsNoTracking().AnyAsync(t => t.UserId == tenantId, ct))
             throw new ForbiddenException("Access denied. Only tenants can cancel applications.");
 
         var application = await _context.RentalApplications
@@ -389,6 +441,8 @@ public class ApplicationService : IApplicationService
 
         application.Status = "Withdrawn";
         await _context.SaveChangesAsync(ct);
+
+        _logger.LogInformation("Tenant {TenantId} withdrew RentalApplication {ApplicationId}.", tenantId, applicationId);
 
         return new CancelApplicationResponseDto
         {

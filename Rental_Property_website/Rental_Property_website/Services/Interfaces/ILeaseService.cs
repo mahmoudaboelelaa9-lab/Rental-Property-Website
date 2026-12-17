@@ -1,15 +1,21 @@
+using Rental_Property_website.DTOs.Common;
 using Rental_Property_website.DTOs.Leases;
 
 namespace Rental_Property_website.Services.Interfaces;
 
 public interface ILeaseService
 {
-    Task<List<LeaseSummaryDto>> GetAllForAdminAsync(
-        string? status = null,
-        string? district = null,
-        string? q = null,
+    Task<PagedResult<LeaseSummaryDto>> GetAllForAdminAsync(
+        string? status,
+        string? district,
+        string? q,
+        PaginationParams paging,
         CancellationToken ct = default);
-    Task<List<LeaseSummaryDto>> GetMyLeasesAsync(int userId, string? status = null, CancellationToken ct = default);
+    Task<PagedResult<LeaseSummaryDto>> GetMyLeasesAsync(
+        int userId,
+        string? status,
+        PaginationParams paging,
+        CancellationToken ct = default);
     Task<LeaseDetailDto> GetByIdAsync(int currentUserId, string currentRole, int leaseId, CancellationToken ct = default);
     Task<UpdateLeaseResponseDto> UpdateByAdminAsync(int adminId, int leaseId, UpdateLeaseDto dto, CancellationToken ct = default);
     Task<List<LeaseOccupantDto>> GetOccupantsAsync(int currentUserId, string currentRole, int leaseId, CancellationToken ct = default);

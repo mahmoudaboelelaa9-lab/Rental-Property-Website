@@ -20,9 +20,9 @@ public class BansController : ControllerBase
     }
 
     [HttpPost]
-    public async Task<ActionResult<BanRecordDto>> IssueBan([FromBody] IssueBanDto dto)
+    public async Task<ActionResult<BanRecordDto>> IssueBan([FromBody] IssueBanDto dto, CancellationToken ct)
     {
-        var created = await _banService.IssueBanAsync(User.GetRequiredUserId(), dto);
+        var created = await _banService.IssueBanAsync(User.GetRequiredUserId(), dto, ct);
         return Created($"/api/admin/bans/{created.PenaltyId}", created);
     }
 
@@ -31,10 +31,11 @@ public class BansController : ControllerBase
         [FromQuery] bool? activeOnly = null,
         [FromQuery] string? search = null,
         [FromQuery] int page = 1,
-        [FromQuery] int pageSize = 20)
-        => Ok(await _banService.GetBansAsync(activeOnly, search, page, pageSize));
+        [FromQuery] int pageSize = 20,
+        CancellationToken ct = default)
+        => Ok(await _banService.GetBansAsync(activeOnly, search, page, pageSize, ct));
 
     [HttpPatch("{userId:int}/lift")]
-    public async Task<ActionResult<BanRecordDto>> LiftBan(int userId)
-        => Ok(await _banService.LiftBanAsync(userId, User.GetRequiredUserId()));
+    public async Task<ActionResult<BanRecordDto>> LiftBan(int userId, CancellationToken ct)
+        => Ok(await _banService.LiftBanAsync(userId, User.GetRequiredUserId(), ct));
 }

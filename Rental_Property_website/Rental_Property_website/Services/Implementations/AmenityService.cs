@@ -22,6 +22,7 @@ public class AmenityService : IAmenityService
         return await _context.Amenities
             .AsNoTracking()
             .OrderBy(a => a.Name)
+            .Take(200)
             .Select(a => new AmenityDto
             {
                 AmenityId = a.AmenityId,

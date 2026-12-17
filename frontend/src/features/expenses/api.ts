@@ -1,4 +1,5 @@
 import { apiClient } from "../../api/axiosClient";
+import type { PagedResponse } from "../../types/responses/PagedResponse";
 import type {
   CreateLandlordExpensePayload,
   LandlordExpense,
@@ -12,14 +13,16 @@ export const expensesApi = {
     from?: string;
     to?: string;
   }): Promise<LandlordExpense[]> {
-    const { data } = await apiClient.get<LandlordExpense[]>("/landlord/expenses", {
+    const { data } = await apiClient.get<PagedResponse<LandlordExpense>>("/landlord/expenses", {
       params: {
         category: params?.category || undefined,
         from: params?.from || undefined,
         to: params?.to || undefined,
+        pageNumber: 1,
+        pageSize: 100,
       },
     });
-    return data;
+    return data.items;
   },
 
   async createManualExpense(payload: CreateLandlordExpensePayload): Promise<LandlordExpense> {

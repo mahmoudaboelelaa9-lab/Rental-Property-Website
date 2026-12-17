@@ -1,3 +1,5 @@
+using System.Data;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Rental_Property_website.Data;
 using Rental_Property_website.DTOs.Billing;
@@ -11,10 +13,12 @@ namespace Rental_Property_website.Services.Implementations;
 public class AdminInvoiceService : IAdminInvoiceService
 {
     private readonly AppDbContext _context;
+    private readonly ILogger<AdminInvoiceService> _logger;
 
-    public AdminInvoiceService(AppDbContext context)
+    public AdminInvoiceService(AppDbContext context, ILogger<AdminInvoiceService> logger)
     {
         _context = context;
+        _logger = logger;
     }
 
     public async Task<PagedResult<AdminInvoiceItemDto>> GetAllInvoicesAsync(
@@ -25,13 +29,14 @@ public class AdminInvoiceService : IAdminInvoiceService
         int? leaseId = null,
         string? search = null,
         int page = 1,
-        int pageSize = 20)
+        int pageSize = 20,
+        CancellationToken ct = default)
     {
         var normalizedStatus = TenantInvoiceService.NormalizeStatus(status);
         var normalizedType = TenantInvoiceService.NormalizeType(type);
 
         var safePage = Math.Max(1, page);
-        var safePageSize = Math.Clamp(pageSize, 1, 100);
+        var safePageSize = Math.Clamp(pageSize, 1, PaginationParams.MaxPageSize);
 
         var query = _context.Invoices.AsNoTracking().AsQueryable();
 
@@ -73,7 +78,7 @@ public class AdminInvoiceService : IAdminInvoiceService
                 i.RentPayments.Any(p => p.TransactionRef != null && p.TransactionRef.ToLower().Contains(token)));
         }
 
-        var totalCount = await query.CountAsync();
+        var totalCount = await query.CountAsync(ct);
 
         var items = await query
             .OrderByDescending(i => i.DueDate)
@@ -111,25 +116,24 @@ public class AdminInvoiceService : IAdminInvoiceService
                     ? i.LastAdjustedByNavigation.User.Fname + " " + i.LastAdjustedByNavigation.User.Lname
                     : null
             })
-            .ToListAsync();
+            .ToListAsync(ct);
 
-        return new PagedResult<AdminInvoiceItemDto>
-        {
-            Items = items,
-            TotalCount = totalCount,
-            Page = safePage,
-            PageSize = safePageSize
-        };
+        return PagedResult<AdminInvoiceItemDto>.Create(items, totalCount, safePage, safePageSize);
     }
 
-    public Task<InvoiceDetailDto> AdjustInvoiceAsync(int invoiceId, int adminId, AdjustInvoiceDto dto)
+    public Task<InvoiceDetailDto> AdjustInvoiceAsync(
+        int invoiceId,
+        int adminId,
+        AdjustInvoiceDto dto,
+        CancellationToken ct = default)
         => AdjustInvoiceInternalAsync(
             invoiceId,
             adminId,
             dto.AdjustmentAmount,
             dto.Reason,
             dto.ComplaintId,
-            recordPenalty: true);
+            recordPenalty: true,
+            ct);
 
     public async Task<InvoiceDetailDto> AdjustInvoiceInternalAsync(
         int invoiceId,
@@ -137,9 +141,10 @@ public class AdminInvoiceService : IAdminInvoiceService
         decimal adjustmentAmount,
         string reason,
         int? complaintId,
-        bool recordPenalty = true)
+        bool recordPenalty = true,
+        CancellationToken ct = default)
     {
-        if (!await _context.Admins.AnyAsync(a => a.UserId == adminId))
+        if (!await _context.Admins.AsNoTracking().AnyAsync(a => a.UserId == adminId, ct))
             throw new ForbiddenException("Access denied. Only admins can adjust tenant invoices.");
 
         if (adjustmentAmount == 0m)
@@ -155,17 +160,22 @@ public class AdminInvoiceService : IAdminInvoiceService
         if (cleanedReason.Length > 300)
             throw new BadRequestException("Adjustment reason cannot exceed 300 characters.");
 
-        if (complaintId.HasValue && !await _context.Complaints.AnyAsync(c => c.ComplaintId == complaintId.Value))
+        if (complaintId.HasValue && !await _context.Complaints.AsNoTracking().AnyAsync(c => c.ComplaintId == complaintId.Value, ct))
             throw new NotFoundException("Referenced complaint was not found.");
 
         var ownsTransaction = _context.Database.CurrentTransaction == null;
-        await using var tx = ownsTransaction ? await _context.Database.BeginTransactionAsync() : null;
+        await using var tx = ownsTransaction ? await _context.Database.BeginTransactionAsync(ct) : null;
+
+        await _context.Database.ExecuteSqlRawAsync(
+            "SELECT [Invoice_ID] FROM [dbo].[Invoices] WITH (UPDLOCK, HOLDLOCK) WHERE [Invoice_ID] = @InvoiceId",
+            [new SqlParameter("@InvoiceId", SqlDbType.Int) { Value = invoiceId }],
+            ct);
 
         var invoice = await _context.Invoices
             .Include(i => i.Lease)
                 .ThenInclude(l => l.Application)
             .Include(i => i.RentPayments)
-            .FirstOrDefaultAsync(i => i.InvoiceId == invoiceId);
+            .FirstOrDefaultAsync(i => i.InvoiceId == invoiceId, ct);
 
         if (invoice == null)
             throw new NotFoundException("Invoice not found.");
@@ -216,28 +226,44 @@ public class AdminInvoiceService : IAdminInvoiceService
             });
         }
 
-        await _context.SaveChangesAsync();
+        await _context.SaveChangesAsync(ct);
 
         if (tx != null)
-            await tx.CommitAsync();
+            await tx.CommitAsync(ct);
 
-        return await TenantInvoiceService.LoadInvoiceDetailOrThrowAsync(_context, invoice.InvoiceId);
+        _logger.LogInformation(
+            "Admin {AdminId} adjusted Invoice {InvoiceId} by {Adjustment} EGP (NewAmount: {NewAmount}, NewStatus: {Status}).",
+            adminId,
+            invoiceId,
+            adjustmentAmount,
+            invoice.AmountToPay,
+            invoice.Status);
+
+        return await TenantInvoiceService.LoadInvoiceDetailOrThrowAsync(_context, invoice.InvoiceId, ct);
     }
 
     public async Task<InvoiceDetailDto> UpdateInvoiceStatusAsync(
         int invoiceId,
         int adminId,
-        UpdateInvoiceStatusDto dto)
+        UpdateInvoiceStatusDto dto,
+        CancellationToken ct = default)
     {
-        if (!await _context.Admins.AnyAsync(a => a.UserId == adminId))
+        if (!await _context.Admins.AsNoTracking().AnyAsync(a => a.UserId == adminId, ct))
             throw new ForbiddenException("Access denied. Only admins can update invoice status.");
 
         var normalizedStatus = TenantInvoiceService.NormalizeStatus(dto.Status)
             ?? throw new BadRequestException("Invoice status is required.");
 
+        await using var tx = await _context.Database.BeginTransactionAsync(ct);
+
+        await _context.Database.ExecuteSqlRawAsync(
+            "SELECT [Invoice_ID] FROM [dbo].[Invoices] WITH (UPDLOCK, HOLDLOCK) WHERE [Invoice_ID] = @InvoiceId",
+            [new SqlParameter("@InvoiceId", SqlDbType.Int) { Value = invoiceId }],
+            ct);
+
         var invoice = await _context.Invoices
             .Include(i => i.RentPayments)
-            .FirstOrDefaultAsync(i => i.InvoiceId == invoiceId);
+            .FirstOrDefaultAsync(i => i.InvoiceId == invoiceId, ct);
 
         if (invoice == null)
             throw new NotFoundException("Invoice not found.");
@@ -256,22 +282,42 @@ public class AdminInvoiceService : IAdminInvoiceService
             throw new BadRequestException("Invoice can only be set to Partially Paid when completed payments cover part of the amount due.");
 
         invoice.Status = normalizedStatus;
-        await _context.SaveChangesAsync();
+        await _context.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
 
-        return await TenantInvoiceService.LoadInvoiceDetailOrThrowAsync(_context, invoice.InvoiceId);
+        _logger.LogInformation("Admin {AdminId} updated Invoice {InvoiceId} status to {Status}.", adminId, invoiceId, normalizedStatus);
+
+        return await TenantInvoiceService.LoadInvoiceDetailOrThrowAsync(_context, invoice.InvoiceId, ct);
     }
 
-    public async Task<InvoiceDetailDto> MarkPaymentRefundedAsync(int paymentId, int adminId)
+    public async Task<InvoiceDetailDto> MarkPaymentRefundedAsync(
+        int paymentId,
+        int adminId,
+        CancellationToken ct = default)
     {
-        if (!await _context.Admins.AnyAsync(a => a.UserId == adminId))
+        if (!await _context.Admins.AsNoTracking().AnyAsync(a => a.UserId == adminId, ct))
             throw new ForbiddenException("Access denied. Only admins can mark payments as refunded.");
 
-        await using var tx = await _context.Database.BeginTransactionAsync();
+        var targetInvoiceId = await _context.RentPayments
+            .AsNoTracking()
+            .Where(p => p.PaymentId == paymentId)
+            .Select(p => (int?)p.InvoiceId)
+            .FirstOrDefaultAsync(ct);
+
+        if (!targetInvoiceId.HasValue)
+            throw new NotFoundException("Payment record not found.");
+
+        await using var tx = await _context.Database.BeginTransactionAsync(ct);
+
+        await _context.Database.ExecuteSqlRawAsync(
+            "SELECT [Invoice_ID] FROM [dbo].[Invoices] WITH (UPDLOCK, HOLDLOCK) WHERE [Invoice_ID] = @InvoiceId",
+            [new SqlParameter("@InvoiceId", SqlDbType.Int) { Value = targetInvoiceId.Value }],
+            ct);
 
         var payment = await _context.RentPayments
             .Include(p => p.Invoice)
                 .ThenInclude(i => i.RentPayments)
-            .FirstOrDefaultAsync(p => p.PaymentId == paymentId);
+            .FirstOrDefaultAsync(p => p.PaymentId == paymentId, ct);
 
         if (payment == null)
             throw new NotFoundException("Payment record not found.");
@@ -295,10 +341,17 @@ public class AdminInvoiceService : IAdminInvoiceService
                 AppClock.LocalToday);
         }
 
-        await _context.SaveChangesAsync();
-        await tx.CommitAsync();
+        await _context.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
 
-        return await TenantInvoiceService.LoadInvoiceDetailOrThrowAsync(_context, invoice.InvoiceId);
+        _logger.LogInformation(
+            "Admin {AdminId} marked Payment {PaymentId} on Invoice {InvoiceId} as Refunded (NewInvoiceStatus: {Status}).",
+            adminId,
+            paymentId,
+            invoice.InvoiceId,
+            invoice.Status);
+
+        return await TenantInvoiceService.LoadInvoiceDetailOrThrowAsync(_context, invoice.InvoiceId, ct);
     }
 
     private static string ComputeInvoiceStatus(

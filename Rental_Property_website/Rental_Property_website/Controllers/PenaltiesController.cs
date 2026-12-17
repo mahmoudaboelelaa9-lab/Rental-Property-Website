@@ -19,9 +19,9 @@ public class PenaltiesController : ControllerBase
 
     [HttpPost("api/admin/penalties")]
     [Authorize(Roles = "Admin")]
-    public async Task<ActionResult<PenaltyItemDto>> CreatePenalty([FromBody] CreatePenaltyDto dto)
+    public async Task<ActionResult<PenaltyItemDto>> CreatePenalty([FromBody] CreatePenaltyDto dto, CancellationToken ct)
     {
-        var created = await _penaltyService.CreatePenaltyAsync(User.GetRequiredUserId(), dto);
+        var created = await _penaltyService.CreatePenaltyAsync(User.GetRequiredUserId(), dto, ct);
         return Created($"/api/admin/penalties/{created.PenaltyId}", created);
     }
 
@@ -33,16 +33,23 @@ public class PenaltiesController : ControllerBase
         [FromQuery] string? source = null,
         [FromQuery] string? search = null,
         [FromQuery] int page = 1,
-        [FromQuery] int pageSize = 20)
-        => Ok(await _penaltyService.GetAdminPenaltiesAsync(recipientRole, type, source, search, page, pageSize));
+        [FromQuery] int pageSize = 20,
+        CancellationToken ct = default)
+        => Ok(await _penaltyService.GetAdminPenaltiesAsync(recipientRole, type, source, search, page, pageSize, ct));
 
     [HttpGet("api/admin/penalties/tenant-targets/{tenantId:int}")]
     [Authorize(Roles = "Admin")]
-    public async Task<ActionResult<TenantPenaltyTargetsDto>> GetTenantPenaltyTargets(int tenantId)
-        => Ok(await _penaltyService.GetTenantPenaltyTargetsAsync(tenantId));
+    public async Task<ActionResult<TenantPenaltyTargetsDto>> GetTenantPenaltyTargets(int tenantId, CancellationToken ct)
+        => Ok(await _penaltyService.GetTenantPenaltyTargetsAsync(tenantId, ct));
 
     [HttpGet("api/penalties/mine")]
     [Authorize(Roles = "Tenant,Landlord")]
-    public async Task<ActionResult<List<PenaltyItemDto>>> GetMyPenalties()
-        => Ok(await _penaltyService.GetMyPenaltiesAsync(User.GetRequiredUserId(), User.GetRole()));
+    public async Task<ActionResult<PagedResult<PenaltyItemDto>>> GetMyPenalties(
+        [FromQuery] PaginationParams? pagination = null,
+        CancellationToken ct = default)
+        => Ok(await _penaltyService.GetMyPenaltiesAsync(
+            User.GetRequiredUserId(),
+            User.GetRole(),
+            pagination ?? new PaginationParams(),
+            ct));
 }
