@@ -1,4 +1,4 @@
-import type { LeaseOccupant } from "../../features/leases/types";
+import type { LeaseOccupant } from "./LeaseDtos";
 import type { TenantReviewItem } from "./ReviewDtos";
 
 export type TenantDirectoryFilter = "all" | "current" | "past";

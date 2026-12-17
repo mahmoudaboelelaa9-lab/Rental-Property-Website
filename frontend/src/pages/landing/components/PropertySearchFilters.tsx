@@ -1,5 +1,5 @@
 import React from "react";
-import type { Amenity } from "../../../features/amenities/types";
+import type { Amenity } from "../../../types/dtos/AmenityDtos";
 import { MAX_NUMERIC_VALUE, MAX_ROOMS } from "../../../constants/validation";
 import { blockInvalidNumericKeys } from "../../../utils/validation";
 import styles from "../BrowsePropertiesPage.module.css";

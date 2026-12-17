@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 import { DEFAULT_ADMIN_PAGE_SIZE } from "../../../../constants/pagination";
 import { useAuthQuery } from "../../../../hooks/useAuthQuery";
 import { useToast } from "../../../../hooks/useToast";
-import { queryKeys } from "../../../../lib/queryKeys";
+import { queryKeys } from "../../../../hooks/queryKeys";
 import { LandlordReportAPIs } from "../../../../services/apis/landlord/LandlordReportAPIs";
 import type { SortDirection } from "../../../../types/dtos/ReportDtos";
 import { getErrorMessage } from "../../../../utils/ErrorHandling";

@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import { useAuthQuery } from "../../../../hooks/useAuthQuery";
 import { useToast } from "../../../../hooks/useToast";
-import { queryKeys } from "../../../../lib/queryKeys";
+import { queryKeys } from "../../../../hooks/queryKeys";
 import { ReportAPIs, type ManagerialEndpointKey } from "../../../../services/apis/admin/ReportAPIs";
 import { getErrorMessage } from "../../../../utils/ErrorHandling";
 import { getLocalTodayStr } from "../../../../utils/validation";

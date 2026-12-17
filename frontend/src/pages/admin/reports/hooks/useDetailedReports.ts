@@ -3,7 +3,7 @@ import { useCallback, useState } from "react";
 import { DEFAULT_ADMIN_PAGE_SIZE } from "../../../../constants/pagination";
 import { useAuthQuery } from "../../../../hooks/useAuthQuery";
 import { useToast } from "../../../../hooks/useToast";
-import { queryKeys } from "../../../../lib/queryKeys";
+import { queryKeys } from "../../../../hooks/queryKeys";
 import { ReportAPIs } from "../../../../services/apis/admin/ReportAPIs";
 import { PropertyAPIs } from "../../../../services/apis/shared/PropertyAPIs";
 import type { SortDirection } from "../../../../types/dtos/ReportDtos";

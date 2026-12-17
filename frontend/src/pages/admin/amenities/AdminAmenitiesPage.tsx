@@ -15,8 +15,8 @@ import { InlineSpinner, StatCardSkeleton, TableSkeleton } from "../../../compone
 import { DEFAULT_ADMIN_PAGE_SIZE } from "../../../constants/pagination";
 import { useAuthQuery } from "../../../hooks/useAuthQuery";
 import { useToast } from "../../../hooks/useToast";
-import { queryClient } from "../../../lib/queryClient";
-import { queryKeys } from "../../../lib/queryKeys";
+import { queryClient } from "../../../hooks/queryClient";
+import { queryKeys } from "../../../hooks/queryKeys";
 import { amenityFormSchema, type AmenityFormValues } from "../../../schemas/propertySchemas";
 import { AdminAmenityAPIs } from "../../../services/apis/admin/AdminAmenityAPIs";
 import type { AmenityDto } from "../../../types/dtos/AmenityDtos";

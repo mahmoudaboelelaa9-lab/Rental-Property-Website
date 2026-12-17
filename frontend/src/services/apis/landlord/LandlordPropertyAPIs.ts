@@ -1,5 +1,5 @@
 import { apiClient } from "../client";
-import type { PropertyItem, PropertyStatus } from "../../../features/properties/types";
+import type { PropertyItem, PropertyStatus } from "../../../types/dtos/PropertyDtos";
 
 export const LandlordPropertyAPIs = {
   async updateStatus(propertyId: number, status: PropertyStatus): Promise<PropertyItem> {

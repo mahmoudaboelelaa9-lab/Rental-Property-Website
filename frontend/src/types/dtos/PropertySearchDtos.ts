@@ -1,5 +1,5 @@
-import type { Amenity } from "../../features/amenities/types";
-import type { PropertyStatus } from "../../features/properties/types";
+import type { Amenity } from "./AmenityDtos";
+import type { PropertyStatus } from "./PropertyDtos";
 
 export type PropertySortOption = "rating" | "price_asc" | "price_desc" | "newest";
 

@@ -11,7 +11,7 @@ import { Layout } from "../../components/layout/Layout";
 import { LongSection } from "../../components/section/LongSection";
 import { CardGridSkeleton, StatCardSkeleton } from "../../components/skeleton";
 import { useAuthQuery } from "../../hooks/useAuthQuery";
-import { queryKeys } from "../../lib/queryKeys";
+import { queryKeys } from "../../hooks/queryKeys";
 import { AdminAmenityAPIs } from "../../services/apis/admin/AdminAmenityAPIs";
 import { PropertyAPIs } from "../../services/apis/shared/PropertyAPIs";
 import type { PropertySortOption } from "../../types/dtos/PropertySearchDtos";

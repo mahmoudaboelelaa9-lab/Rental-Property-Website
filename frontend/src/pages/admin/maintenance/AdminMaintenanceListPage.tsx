@@ -12,7 +12,7 @@ import { StatCardSkeleton, TableSkeleton } from "../../../components/skeleton";
 import { StatusBadge } from "../../../components/StatusBadge";
 import { DEFAULT_ADMIN_PAGE_SIZE } from "../../../constants/pagination";
 import { useAuthQuery } from "../../../hooks/useAuthQuery";
-import { queryKeys } from "../../../lib/queryKeys";
+import { queryKeys } from "../../../hooks/queryKeys";
 import { AdminMaintenanceAPIs } from "../../../services/apis/admin/AdminMaintenanceAPIs";
 import { formatCurrency, formatDate, truncateText } from "../../../utils/Formatter";
 import styles from "./AdminMaintenanceListPage.module.css";

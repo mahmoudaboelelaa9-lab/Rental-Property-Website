@@ -1,6 +1,6 @@
 import React from "react";
 import { Outlet } from "react-router-dom";
-import { useAuth } from "../auth/AuthContext";
+import { useAuth } from "../contexts/AuthContext";
 import { ErrorBoundary } from "../components/common/ErrorBoundary";
 import { AppNavbar, type NavItem } from "./AppNavbar";
 import { AppShell } from "./AppShell";

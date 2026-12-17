@@ -1,12 +1,6 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  DetailPageSkeleton,
-  Skeleton,
-  SkeletonRegion,
-  StatCardSkeleton,
-  TableSkeleton,
-} from "../index";
+import { DetailPageSkeleton, Skeleton, SkeletonRegion, StatCardSkeleton, TableSkeleton } from "..";
 
 afterEach(() => {
   cleanup();

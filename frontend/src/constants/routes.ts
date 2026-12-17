@@ -3,6 +3,7 @@ export const ROUTES = {
   LOGIN: "/login",
   REGISTER: "/register",
   BANNED: "/banned",
+  FORBIDDEN: "/forbidden",
   PROPERTIES: "/properties",
   PROPERTY_DETAIL: (id: number | string) => `/properties/${id}`,
   PROFILE: "/profile",

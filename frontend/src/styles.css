@@ -145,10 +145,16 @@ textarea {
   line-height: inherit;
 }
 
-button {
+:where(button) {
   color: inherit;
   background: transparent;
   border: 0;
+}
+
+main {
+  width: 100%;
+  min-width: 0;
+  display: block;
 }
 
 #root {
@@ -898,19 +904,20 @@ input[readonly] {
 .role-toggle {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 0.65rem;
+  gap: 0.75rem;
   margin-top: 0.35rem;
+  margin-bottom: 0.35rem;
 }
 
 .role-option {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 0.68rem 1rem;
-  border-radius: 8px;
+  padding: 0.7rem 1rem;
+  border-radius: 10px;
   border: 1px solid var(--border-input);
   background: var(--bg-subtle);
-  color: var(--text-body);
+  color: var(--text-heading);
   font-size: 0.92rem;
   font-weight: 600;
   cursor: pointer;
@@ -930,7 +937,7 @@ input[readonly] {
 .role-option.active {
   background: var(--primary);
   border-color: var(--primary);
-  color: var(--text-on-accent);
+  color: var(--text-on-accent, #ffffff);
   box-shadow: 0 2px 6px rgba(37, 99, 235, 0.25);
 }
 
@@ -1207,12 +1214,16 @@ textarea:focus {
 
 .tab-btn {
   padding: 0.5rem 1rem;
-  border: 1px solid transparent;
-  background: transparent;
+  border: 1px solid var(--border-default);
+  background: var(--bg-subtle);
   color: var(--text-secondary);
   font-weight: 600;
   border-radius: 8px;
   cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
 }
 
 .tab-btn:hover {
@@ -1547,6 +1558,17 @@ textarea:focus {
   background: var(--bg-card);
   color: var(--text-body);
   font-weight: 500;
+  text-decoration: none;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.subnav-link:hover:not(.active) {
+  background: var(--bg-hover);
+  border-color: var(--border-input);
+  color: var(--text-heading);
   text-decoration: none;
 }
 

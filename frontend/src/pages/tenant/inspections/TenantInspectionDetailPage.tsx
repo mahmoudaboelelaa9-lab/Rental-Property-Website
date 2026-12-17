@@ -11,7 +11,7 @@ import { QuickInfoSection } from "../../../components/section/QuickInfoSection";
 import { DetailPageSkeleton } from "../../../components/skeleton";
 import { StatusBadge } from "../../../components/StatusBadge";
 import { useAuthQuery } from "../../../hooks/useAuthQuery";
-import { queryKeys } from "../../../lib/queryKeys";
+import { queryKeys } from "../../../hooks/queryKeys";
 import { TenantInspectionAPIs } from "../../../services/apis/tenant/TenantInspectionAPIs";
 import { formatCurrency, formatDate } from "../../../utils/Formatter";
 import styles from "./TenantInspectionDetailPage.module.css";

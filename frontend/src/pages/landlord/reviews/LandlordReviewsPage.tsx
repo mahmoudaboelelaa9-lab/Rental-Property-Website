@@ -14,8 +14,8 @@ import { CardGridSkeleton, StatCardSkeleton } from "../../../components/skeleton
 import { DEFAULT_PAGE_SIZE } from "../../../constants/pagination";
 import { useAuthQuery } from "../../../hooks/useAuthQuery";
 import { useToast } from "../../../hooks/useToast";
-import { queryClient } from "../../../lib/queryClient";
-import { queryKeys } from "../../../lib/queryKeys";
+import { queryClient } from "../../../hooks/queryClient";
+import { queryKeys } from "../../../hooks/queryKeys";
 import { LandlordReviewAPIs } from "../../../services/apis/landlord/LandlordReviewAPIs";
 import type { TenantReviewItem } from "../../../types/dtos/ReviewDtos";
 import { getErrorMessage } from "../../../utils/ErrorHandling";

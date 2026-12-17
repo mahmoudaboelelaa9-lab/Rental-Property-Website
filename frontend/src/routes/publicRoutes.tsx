@@ -1,22 +1,27 @@
 import { lazy } from "react";
 import { Navigate, type RouteObject } from "react-router-dom";
-import { ProtectedRoute } from "../auth/ProtectedRoute";
+import { ProtectedRoute } from "./ProtectedRoute";
 import { PublicLayout } from "../layouts/PublicLayout";
 import { withLazyRoute } from "./LazyRoute";
 
 const BannedAccountPage = lazy(() =>
-  import("../features/auth/pages/BannedAccountPage").then((m) => ({
+  import("../pages/auth/BannedAccountPage").then((m) => ({
     default: m.BannedAccountPage,
   }))
 );
+const ForbiddenPage = lazy(() =>
+  import("../pages/shared/ForbiddenPage").then((m) => ({
+    default: m.ForbiddenPage,
+  }))
+);
 const LoginPage = lazy(() =>
-  import("../features/auth/pages/LoginPage").then((m) => ({ default: m.LoginPage }))
+  import("../pages/auth/LoginPage").then((m) => ({ default: m.LoginPage }))
 );
 const RegisterPage = lazy(() =>
-  import("../features/auth/pages/RegisterPage").then((m) => ({ default: m.RegisterPage }))
+  import("../pages/auth/RegisterPage").then((m) => ({ default: m.RegisterPage }))
 );
 const PropertyDetailsPage = lazy(() =>
-  import("../features/properties/pages/PropertyDetailsPage").then((m) => ({
+  import("../pages/landing/PropertyDetailsPage").then((m) => ({
     default: m.PropertyDetailsPage,
   }))
 );
@@ -26,12 +31,12 @@ const BrowsePropertiesPage = lazy(() =>
   }))
 );
 const ChangePasswordPage = lazy(() =>
-  import("../features/users/pages/ChangePasswordPage").then((m) => ({
+  import("../pages/shared/profile/ChangePasswordPage").then((m) => ({
     default: m.ChangePasswordPage,
   }))
 );
 const ProfilePage = lazy(() =>
-  import("../features/users/pages/ProfilePage").then((m) => ({ default: m.ProfilePage }))
+  import("../pages/shared/profile/ProfilePage").then((m) => ({ default: m.ProfilePage }))
 );
 
 export const publicRoutes: RouteObject[] = [
@@ -42,6 +47,7 @@ export const publicRoutes: RouteObject[] = [
       { path: "/login", element: withLazyRoute(<LoginPage />, "form") },
       { path: "/register", element: withLazyRoute(<RegisterPage />, "form") },
       { path: "/banned", element: withLazyRoute(<BannedAccountPage />, "form") },
+      { path: "/forbidden", element: withLazyRoute(<ForbiddenPage />, "form") },
       { path: "/properties", element: withLazyRoute(<BrowsePropertiesPage />, "cards") },
       { path: "/properties/:id", element: withLazyRoute(<PropertyDetailsPage />, "detail") },
       { path: "/users/:id", element: withLazyRoute(<ProfilePage />, "detail") },

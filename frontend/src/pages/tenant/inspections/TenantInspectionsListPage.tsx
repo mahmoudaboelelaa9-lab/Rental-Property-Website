@@ -13,7 +13,7 @@ import { StatCardSkeleton, TableSkeleton } from "../../../components/skeleton";
 import { StatusBadge } from "../../../components/StatusBadge";
 import { DEFAULT_ADMIN_PAGE_SIZE } from "../../../constants/pagination";
 import { useAuthQuery } from "../../../hooks/useAuthQuery";
-import { queryKeys } from "../../../lib/queryKeys";
+import { queryKeys } from "../../../hooks/queryKeys";
 import { TenantInspectionAPIs } from "../../../services/apis/tenant/TenantInspectionAPIs";
 import { formatCurrency, formatDate } from "../../../utils/Formatter";
 import styles from "./TenantInspectionsListPage.module.css";

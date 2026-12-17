@@ -13,7 +13,7 @@ import { StatCardSkeleton, TableSkeleton } from "../../../components/skeleton";
 import { StatusBadge } from "../../../components/StatusBadge";
 import { DEFAULT_ADMIN_PAGE_SIZE } from "../../../constants/pagination";
 import { useAuthQuery } from "../../../hooks/useAuthQuery";
-import { queryKeys } from "../../../lib/queryKeys";
+import { queryKeys } from "../../../hooks/queryKeys";
 import { LandlordReviewAPIs } from "../../../services/apis/landlord/LandlordReviewAPIs";
 import { LandlordTenantAPIs } from "../../../services/apis/landlord/LandlordTenantAPIs";
 import type { TenantReviewItem } from "../../../types/dtos/ReviewDtos";

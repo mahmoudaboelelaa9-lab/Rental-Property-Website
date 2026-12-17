@@ -12,8 +12,8 @@ import { QuickInfoSection } from "../../../components/section/QuickInfoSection";
 import { CardGridSkeleton, StatCardSkeleton } from "../../../components/skeleton";
 import { useAuthQuery } from "../../../hooks/useAuthQuery";
 import { useToast } from "../../../hooks/useToast";
-import { queryClient } from "../../../lib/queryClient";
-import { queryKeys } from "../../../lib/queryKeys";
+import { queryClient } from "../../../hooks/queryClient";
+import { queryKeys } from "../../../hooks/queryKeys";
 import { TenantReviewAPIs } from "../../../services/apis/tenant/TenantReviewAPIs";
 import type {
   EligibleLandlordReviewTarget,

@@ -1,64 +1,64 @@
 import { lazy } from "react";
 import type { RouteObject } from "react-router-dom";
-import { ProtectedRoute } from "../auth/ProtectedRoute";
+import { ProtectedRoute } from "./ProtectedRoute";
 import { LandlordLayout } from "../layouts/LandlordLayout";
 import { withLazyRoute } from "./LazyRoute";
 
 const LandlordApplicationsPage = lazy(() =>
-  import("../features/applications/pages/LandlordApplicationsPage").then((m) => ({
+  import("../pages/landlord/applications/LandlordApplicationsPage").then((m) => ({
     default: m.LandlordApplicationsPage,
   }))
 );
 const LandlordPaymentsPage = lazy(() =>
-  import("../features/billing/pages/LandlordPaymentsPage").then((m) => ({
+  import("../pages/landlord/payments/LandlordPaymentsPage").then((m) => ({
     default: m.LandlordPaymentsPage,
   }))
 );
 const LandlordExpensesPage = lazy(() =>
-  import("../features/expenses/pages/LandlordExpensesPage").then((m) => ({
+  import("../pages/landlord/expenses/LandlordExpensesPage").then((m) => ({
     default: m.LandlordExpensesPage,
   }))
 );
 const LandlordFinancialSummaryPage = lazy(() =>
-  import("../features/expenses/pages/LandlordFinancialSummaryPage").then((m) => ({
+  import("../pages/landlord/finances/LandlordFinancialSummaryPage").then((m) => ({
     default: m.LandlordFinancialSummaryPage,
   }))
 );
 const MyComplaintsAndPenaltiesPage = lazy(() =>
-  import("../features/governance/pages/MyComplaintsAndPenaltiesPage").then((m) => ({
+  import("../pages/shared/complaints/MyComplaintsAndPenaltiesPage").then((m) => ({
     default: m.MyComplaintsAndPenaltiesPage,
   }))
 );
 const LeaseDetailsPage = lazy(() =>
-  import("../features/leases/pages/LeaseDetailsPage").then((m) => ({
+  import("../pages/shared/leases/LeaseDetailsPage").then((m) => ({
     default: m.LeaseDetailsPage,
   }))
 );
 const LeasesListPage = lazy(() =>
-  import("../features/leases/pages/LeasesListPage").then((m) => ({ default: m.LeasesListPage }))
+  import("../pages/shared/leases/LeasesListPage").then((m) => ({ default: m.LeasesListPage }))
 );
 const LandlordServiceMarketplacePage = lazy(() =>
-  import("../features/marketplace/pages/LandlordServiceMarketplacePage").then((m) => ({
+  import("../pages/landlord/services/LandlordServiceMarketplacePage").then((m) => ({
     default: m.LandlordServiceMarketplacePage,
   }))
 );
 const LandlordServiceOrdersPage = lazy(() =>
-  import("../features/marketplace/pages/LandlordServiceOrdersPage").then((m) => ({
+  import("../pages/landlord/services/LandlordServiceOrdersPage").then((m) => ({
     default: m.LandlordServiceOrdersPage,
   }))
 );
 const LandlordPropertiesPage = lazy(() =>
-  import("../features/properties/pages/LandlordPropertiesPage").then((m) => ({
+  import("../pages/landlord/properties/LandlordPropertiesPage").then((m) => ({
     default: m.LandlordPropertiesPage,
   }))
 );
 const LandlordPropertyFormPage = lazy(() =>
-  import("../features/properties/pages/LandlordPropertyFormPage").then((m) => ({
+  import("../pages/landlord/properties/LandlordPropertyFormPage").then((m) => ({
     default: m.LandlordPropertyFormPage,
   }))
 );
 const LandlordViewingsPage = lazy(() =>
-  import("../features/viewings/pages/LandlordViewingsPage").then((m) => ({
+  import("../pages/landlord/viewings/LandlordViewingsPage").then((m) => ({
     default: m.LandlordViewingsPage,
   }))
 );

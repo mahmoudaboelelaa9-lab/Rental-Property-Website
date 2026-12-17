@@ -1,55 +1,55 @@
 import { lazy } from "react";
 import type { RouteObject } from "react-router-dom";
-import { ProtectedRoute } from "../auth/ProtectedRoute";
+import { ProtectedRoute } from "./ProtectedRoute";
 import { AdminLayout } from "../layouts/AdminLayout";
 import { withLazyRoute } from "./LazyRoute";
 
 const AdminInvoicesAuditPage = lazy(() =>
-  import("../features/billing/pages/AdminInvoicesAuditPage").then((m) => ({
+  import("../pages/admin/invoices/AdminInvoicesAuditPage").then((m) => ({
     default: m.AdminInvoicesAuditPage,
   }))
 );
 const AdminBansPage = lazy(() =>
-  import("../features/governance/pages/AdminBansPage").then((m) => ({ default: m.AdminBansPage }))
+  import("../pages/admin/bans/AdminBansPage").then((m) => ({ default: m.AdminBansPage }))
 );
 const AdminComplaintsQueuePage = lazy(() =>
-  import("../features/governance/pages/AdminComplaintsQueuePage").then((m) => ({
+  import("../pages/admin/complaints/AdminComplaintsQueuePage").then((m) => ({
     default: m.AdminComplaintsQueuePage,
   }))
 );
 const AdminPenaltiesPage = lazy(() =>
-  import("../features/governance/pages/AdminPenaltiesPage").then((m) => ({
+  import("../pages/admin/penalties/AdminPenaltiesPage").then((m) => ({
     default: m.AdminPenaltiesPage,
   }))
 );
 const LeaseDetailsPage = lazy(() =>
-  import("../features/leases/pages/LeaseDetailsPage").then((m) => ({
+  import("../pages/shared/leases/LeaseDetailsPage").then((m) => ({
     default: m.LeaseDetailsPage,
   }))
 );
 const LeasesListPage = lazy(() =>
-  import("../features/leases/pages/LeasesListPage").then((m) => ({ default: m.LeasesListPage }))
+  import("../pages/shared/leases/LeasesListPage").then((m) => ({ default: m.LeasesListPage }))
 );
 const AdminServiceCatalogPage = lazy(() =>
-  import("../features/marketplace/pages/AdminServiceCatalogPage").then((m) => ({
+  import("../pages/admin/services/AdminServiceCatalogPage").then((m) => ({
     default: m.AdminServiceCatalogPage,
   }))
 );
 const AdminPropertiesPage = lazy(() =>
-  import("../features/properties/pages/AdminPropertiesPage").then((m) => ({
+  import("../pages/admin/properties/AdminPropertiesPage").then((m) => ({
     default: m.AdminPropertiesPage,
   }))
 );
 const AdminCreateAdminPage = lazy(() =>
-  import("../features/users/pages/AdminCreateAdminPage").then((m) => ({
+  import("../pages/admin/users/AdminCreateAdminPage").then((m) => ({
     default: m.AdminCreateAdminPage,
   }))
 );
 const AdminUsersPage = lazy(() =>
-  import("../features/users/pages/AdminUsersPage").then((m) => ({ default: m.AdminUsersPage }))
+  import("../pages/admin/users/AdminUsersPage").then((m) => ({ default: m.AdminUsersPage }))
 );
 const AdminViewingsPage = lazy(() =>
-  import("../features/viewings/pages/AdminViewingsPage").then((m) => ({
+  import("../pages/admin/viewings/AdminViewingsPage").then((m) => ({
     default: m.AdminViewingsPage,
   }))
 );

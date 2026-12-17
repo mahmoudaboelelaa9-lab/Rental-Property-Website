@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from "react";
 import { useQuery, type QueryKey } from "@tanstack/react-query";
-import { useAuth } from "../auth/AuthContext";
-import { queryClient } from "../lib/queryClient";
+import { useAuth } from "../contexts/AuthContext";
+import { queryClient } from "./queryClient";
 import { parseProblemDetails, type ParsedApiError } from "../utils/ErrorHandling";
 
 export interface UseAuthQueryOptions {

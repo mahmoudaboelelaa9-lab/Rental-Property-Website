@@ -1,37 +1,37 @@
 import { lazy } from "react";
 import type { RouteObject } from "react-router-dom";
-import { ProtectedRoute } from "../auth/ProtectedRoute";
+import { ProtectedRoute } from "./ProtectedRoute";
 import { TenantLayout } from "../layouts/TenantLayout";
 import { withLazyRoute } from "./LazyRoute";
 
 const TenantApplicationsPage = lazy(() =>
-  import("../features/applications/pages/TenantApplicationsPage").then((m) => ({
+  import("../pages/tenant/applications/TenantApplicationsPage").then((m) => ({
     default: m.TenantApplicationsPage,
   }))
 );
 const MyInvoicesPage = lazy(() =>
-  import("../features/billing/pages/MyInvoicesPage").then((m) => ({ default: m.MyInvoicesPage }))
+  import("../pages/tenant/invoices/MyInvoicesPage").then((m) => ({ default: m.MyInvoicesPage }))
 );
 const MyComplaintsAndPenaltiesPage = lazy(() =>
-  import("../features/governance/pages/MyComplaintsAndPenaltiesPage").then((m) => ({
+  import("../pages/shared/complaints/MyComplaintsAndPenaltiesPage").then((m) => ({
     default: m.MyComplaintsAndPenaltiesPage,
   }))
 );
 const LeaseDetailsPage = lazy(() =>
-  import("../features/leases/pages/LeaseDetailsPage").then((m) => ({
+  import("../pages/shared/leases/LeaseDetailsPage").then((m) => ({
     default: m.LeaseDetailsPage,
   }))
 );
 const LeasesListPage = lazy(() =>
-  import("../features/leases/pages/LeasesListPage").then((m) => ({ default: m.LeasesListPage }))
+  import("../pages/shared/leases/LeasesListPage").then((m) => ({ default: m.LeasesListPage }))
 );
 const TenantBrowseServicesPage = lazy(() =>
-  import("../features/marketplace/pages/TenantBrowseServicesPage").then((m) => ({
+  import("../pages/tenant/services/TenantBrowseServicesPage").then((m) => ({
     default: m.TenantBrowseServicesPage,
   }))
 );
 const TenantViewingsPage = lazy(() =>
-  import("../features/viewings/pages/TenantViewingsPage").then((m) => ({
+  import("../pages/tenant/viewings/TenantViewingsPage").then((m) => ({
     default: m.TenantViewingsPage,
   }))
 );

@@ -134,47 +134,47 @@ Every backend controller, service, middleware, and configuration must strictly u
 
 ## 3. Frontend Architecture (React + TypeScript)
 
-### 3.1 Target Modular Feature-Based Architecture + CSS Modules (`frontend`)
-All new and refactored frontend modules follow the modular feature-based structure with co-located `*.module.css` files and shared theme CSS variables (`src/index.css` & `src/App.css`):
+### 3.1 Modular Role-Based Architecture + CSS Modules (`frontend`)
+All frontend modules follow a strict role-based `src/pages/` architecture with co-located `*.module.css` files and shared Light/Dark CSS custom properties loaded cleanly before component modules in `main.tsx`:
 ```text
 frontend/
 ├── src/
-│   ├── index.css             # Light & Dark CSS custom property design tokens
+│   ├── styles.css            # Global CSS reset (:where(button)), Light & Dark tokens, layout & status rules
+│   ├── index.css             # Semantic design tokens (skeleton, chart, spacing, typography)
 │   ├── App.css               # Global .container (1400px), .statsRow, .contentGrid utilities
 │   ├── assets/
 │   ├── components/
 │   │   ├── layout/           # Layout.tsx + Layout.module.css (max-width 1400px shell)
 │   │   ├── banner/           # SubBanner.tsx + SubBanner.module.css (title, icon, actions, back link)
-│   │   ├── card/             # StatCard.tsx + StatCard.module.css (KPI / stat summary cards)
+│   │   ├── card/             # StatCard.tsx, ChartCard.tsx (+ *.module.css)
 │   │   ├── section/          # QuickInfoSection.tsx & LongSection.tsx (+ *.module.css)
-│   │   ├── modal/            # ConfirmModal.tsx + ConfirmModal.module.css (destructive/confirm dialogs)
-│   │   ├── preview/          # AttachmentsAndLinksSection.tsx
-│   │   └── common/           # PageSeo.tsx, Pagination.tsx, PasswordInput.tsx, StatusBadge.tsx
-│   ├── contexts/             # AuthContext.tsx, BanBannerContext.tsx, ThemeContext.tsx (bridged from auth/ & context/)
-│   ├── hooks/                # useAuthQuery.ts (abort-safe authenticated fetch hook)
-│   ├── pages/                # Modular role/feature pages (each with co-located *.module.css)
-│   │   ├── landing/          # Public landing / property browse pages
-│   │   ├── auth/             # LoginPage, RegisterPage / OTP
-│   │   ├── admin/            # users/, properties/, complaints/, invoices/, penalties/, services/, reports/, amenities/
-│   │   ├── landlord/         # properties/, applications/, leases/, maintenance/, inspections/, services/, expenses/, finances/
-│   │   ├── tenant/           # properties/, viewings/, applications/, leases/, invoices/, maintenance/, complaints/, reviews/
-│   │   └── user/             # Shared profile/account pages
+│   │   ├── modal/            # BaseModal.tsx & ConfirmModal.tsx (+ *.module.css)
+│   │   ├── skeleton/         # Skeleton, TableSkeleton, DetailPageSkeleton, CardGridSkeleton, ChartSkeleton, FormSkeleton, InlineSpinner
+│   │   └── common/           # PageSeo, Pagination, EmptyState, ErrorState, ErrorBoundary, ToastContainer, DataTable
+│   ├── constants/            # env, routes, pagination, statuses, validation, chartColors
+│   ├── contexts/             # AuthContext.tsx, BanBannerContext.tsx, ThemeContext.tsx, ToastContext.tsx
+│   ├── hooks/                # queryClient.ts, queryKeys.ts, useAuthQuery.ts, useToast.ts
+│   ├── pages/                # Role-based domain folders (every page paired with co-located *.module.css; ZERO features/ or pages/user/)
+│   │   ├── landing/          # BrowsePropertiesPage, PropertyDetailsPage (+ components/)
+│   │   ├── auth/             # LoginPage, RegisterPage (Gmail OTP), BannedAccountPage
+│   │   ├── admin/            # amenities/, bans/, complaints/, invoices/, maintenance/, penalties/, properties/, reports/, services/, users/, viewings/
+│   │   ├── landlord/         # applications/, expenses/, finances/, inspections/, maintenance/, payments/, properties/, reviews/, services/, tenants/, viewings/
+│   │   ├── tenant/           # applications/, inspections/, invoices/, maintenance/, reviews/, services/, viewings/
+│   │   └── shared/           # profile/ (ProfilePage, ChangePasswordPage), leases/, complaints/, ForbiddenPage, NotFoundPage
+│   ├── schemas/              # Zod validation schemas & unit tests grouped by domain
 │   ├── services/
 │   │   └── apis/
 │   │       ├── client.ts     # Central Axios client with JWT & ProblemDetails error interceptors
 │   │       ├── admin/        # Admin-scoped API modules
 │   │       ├── landlord/     # Landlord-scoped API modules
 │   │       ├── tenant/       # Tenant-scoped API modules
-│   │       └── shared/       # AuthAPIs.ts, UserAPIs.ts, PropertyAPIs.ts
+│   │       └── shared/       # Auth, User, Property, Amenity, Viewing, Application, Lease, Billing, Governance, Marketplace APIs
 │   ├── types/
-│   │   ├── dtos/             # Feature DTOs (MaintenanceDtos.ts, InspectionDtos.ts, ReportDtos.ts, etc.)
+│   │   ├── dtos/             # Feature & domain DTOs
 │   │   └── responses/        # GenericAPIResponse.ts, PagedResponse.ts, ProblemDetails.ts
-│   ├── utils/
-│   │   ├── ErrorHandling.ts  # Centralized RFC 7807 ProblemDetails parser
-│   │   └── Formatter.ts      # formatDateTime, formatDate, formatCurrency, formatPercentage
-│   ├── features/             # Existing implemented feature modules (preserved alongside progressive pages/ modules)
+│   ├── utils/                # ErrorHandling.ts, Formatter.ts, csvExport.ts, errorMonitoring.ts, validation.ts
 │   ├── layouts/              # Role Sidebar Shells (PublicLayout, TenantLayout, LandlordLayout, AdminLayout)
-│   └── routes/AppRoutes.tsx  # Central route registry grouped by layout & role
+│   └── routes/               # AppRoutes.tsx, ProtectedRoute.tsx, LazyRoute.tsx, {public,tenant,landlord,admin}Routes.tsx
 ```
 **Component & Styling Conventions:**
 - Separate list, detail, create, and edit views inside `pages/<role>/<feature>/`, each paired with a co-located `*.module.css`.
@@ -197,7 +197,7 @@ Every screen, modal, table, chart, and form across `frontend/src/` enforces the 
    - Every skeleton region uses `role="status" aria-busy="true"` + `.sr-only` loading announcement + `aria-hidden="true"` shimmer blocks and respects `@media (prefers-reduced-motion: reduce)`. Zero raw `"Loading..."` placeholders or generic page spinners remain.
    - Paired with intentional `<EmptyState />`, RFC 7807 `<ErrorState onRetry />`, and `<ToastContainer />` (`useToast()`) notifications.
 4. **Server State (TanStack Query), Single API Client & RHF + Zod Forms:**
-   - `@tanstack/react-query` (`src/lib/queryClient.ts`, `src/lib/queryKeys.ts`, `useAuthQuery`) replaces manual `useEffect` fetching with request `AbortSignal` cancellation, caching (`staleTime`), background refresh awareness (`isPending` vs `isFetching`), and mutation cache invalidation.
+   - `@tanstack/react-query` (`src/hooks/queryClient.ts`, `src/hooks/queryKeys.ts`, `useAuthQuery`) replaces manual `useEffect` fetching with request `AbortSignal` cancellation, caching (`staleTime`), background refresh awareness (`isPending` vs `isFetching`), and mutation cache invalidation.
    - All HTTP calls route through `services/apis/client.ts`. All multi-field forms use `react-hook-form` + `@hookform/resolvers/zod` (`src/schemas/`).
 5. **Token-Driven Design System, Mobile-First Responsiveness & a11y:**
    - CSS custom properties in `src/index.css` & `src/styles.css` power both Light and Dark themes (zero arbitrary hardcoded hex colors in TSX or CSS Modules).
@@ -679,8 +679,8 @@ Every member owns a strictly equal vertical slice combining **Backend Controller
   - Services: `AuthService`, `ProfileService`, `UserManagementService`, `ComplaintService`, `PenaltyService`, `BanService`, `BanExpiryBackgroundService`
   - **Key EF Core Tasks:** Implement exact 3-step `LoginAsync` (credentials first → Permanent/Temporary ban block → on-demand auto-unban of expired temporary bans → `AccountStatus` check); implement `BanCheckMiddleware` (3-column `Users` check + on-demand auto-unban); `ProfileService` FullName/Age LINQ; `PenaltyService.ImposePenaltyAsync` transaction (Direct or Complaint, Tenant invoice vs. Landlord Expense + Tenant invoice ownership check); `BanService.BanUserAsync` (strict **Ban-Requires-Penalty** prerequisite check, block banning Admins, block overlapping active bans, atomic `Penalty` ban insert + 3-column `Users` update) & `LiftBanAsync`; `BanExpiryBackgroundService` scheduled 5-minute auto-unban job.
 - **Frontend Ownership:**
-  - Shell: `src/api/*`, `src/auth/*`, `src/layouts/*`, `src/components/{StatusBadge,ConfirmDialog,FormModal,ToastProvider}.tsx`
-  - Features: `src/features/auth/*` (including Permanent vs. Temporary `Ban_End_At` login banners), `src/features/admin-users/*`, `src/features/complaints/*`, `src/features/governance/*` (including `IssueBanModal` displaying prior penalty count & disabling users with 0 penalties)
+  - Shell: `src/services/apis/client.ts`, `src/contexts/*`, `src/layouts/*`, `src/components/{StatusBadge,ConfirmDialog,ToastContainer}.tsx`, `src/components/modal/BaseModal.tsx`
+  - Pages: `src/pages/auth/*` (including Permanent vs. Temporary `Ban_End_At` login banners), `src/pages/shared/{profile,complaints}/*`, `src/pages/admin/{users,complaints,penalties,bans}/*` (including `IssueBanModal` displaying prior penalty count & disabling users with 0 penalties)
 - **Submission Deliverables:** Final Database Schema Report (corrected EER diagram + relational schema diagram with PKs, FKs, and constraints) + Cairo University Cover Page template for all reports.
 
 #### Member 2 — Property Discovery, Moderation, Amenities, Viewings, Reviews & Reports Part A
@@ -690,8 +690,8 @@ Every member owns a strictly equal vertical slice combining **Backend Controller
   - Services: `PropertyDiscoveryService` (integrates **`sp_Property_Search`**), `LandlordPropertyService`, `PropertyModerationService`, `AmenityService`, `ViewingService`, `ReviewService`, `ManagerialReportServiceA` (M1–M5 + D1)
   - **Key EF Core Tasks:** Author & apply `AddSpPropertySearch` EF Core Migration and integrate `sp_Property_Search`; implement `PropertyModerationService` flagged-properties complaint count LINQ aggregation & Force-Delist transaction; implement 3-way Review eligibility checks & ratings via the 3 retained rating views; implement EF Core LINQ reports M1–M5 and Detailed Report D1.
 - **Frontend Ownership:**
-  - Shared UI: `src/components/DataTable.tsx`, `src/components/EntitySelect.tsx`, `src/components/KpiCard.tsx`
-  - Features: `src/features/properties/*`, `src/features/moderation/*`, `src/features/amenities/*`, `src/features/viewings/*`, `src/features/reviews/*`, `src/features/reports/ManagerialPartA*` & `D1DistrictInvoices*`
+  - Shared UI: `src/components/common/DataTable.tsx`, `src/components/card/StatCard.tsx`
+  - Pages: `src/pages/landing/*`, `src/pages/admin/{properties,amenities,viewings,reports}/*`, `src/pages/landlord/{properties,viewings,reviews}/*`, `src/pages/tenant/{viewings,reviews}/*` (`AdminManagerialReportsPage` M1–M5 & `D1`)
 - **Submission Deliverables:** Cross-app GUI Usability & Operation-Oriented Audit (verifying zero raw IDs shown to users and consistent naming across all 55 screens) + API Swagger/Postman collection export.
 
 #### Member 3 — Rental Applications, Leases, Co-Occupants, Tenant Billing & Reports Part B
@@ -701,7 +701,7 @@ Every member owns a strictly equal vertical slice combining **Backend Controller
   - Services: `ApplicationService` (integrates **`sp_Application_Approve`**), `LeaseService`, `OccupantService`, `LandlordTenantDirectoryService`, `LeaseLifecycleBackgroundService`, `TenantInvoiceService` (integrates **`sp_Tenant_GetInvoices`**), `PaymentService`, `AdminInvoiceService`, `ManagerialReportServiceB` (M6–M10 + D2)
   - **Key EF Core Tasks:** Author & apply `AddSpApplicationApprove` and `AddSpTenantGetInvoices` EF Core Migrations and integrate both SPs; implement `AdminInvoiceService.AdjustInvoiceAsync` EF Core transaction (signed +/- adjustment, recalculating `Status`, logging `Penalty` audit row); enforce `OriginalAmount = AmountToPay` / `AdjustmentTotal = 0m` initialization on all new invoices; implement `OccupantService` FullName/Age LINQ; implement EF Core invoice balance & payment refund transactions; implement EF Core LINQ reports M6–M10 and Detailed Report D2.
 - **Frontend Ownership:**
-  - Features: `src/features/applications/*`, `src/features/leases/*`, `src/features/billing/*`, `src/features/reports/ManagerialPartB*` & `D2PropertyStatement*`
+  - Pages: `src/pages/tenant/{applications,invoices}/*`, `src/pages/landlord/{applications,payments,tenants}/*`, `src/pages/shared/leases/*`, `src/pages/admin/invoices/*`, `src/pages/landlord/finances/LandlordReportsPage.tsx` (`D2`), `src/pages/admin/reports/AdminManagerialReportsPage.tsx` (`M6–M10`)
 - **Submission Deliverables:** `ID.txt` (team & member roster), Workload Distribution Document (explicitly listing every file/endpoint/page owned by each member for individual grading), and Live Demo Script covering all 3 roles + business rules.
 
 #### Member 4 — Maintenance, Move-Out Inspections, Service Marketplace, Expenses & Reports Part C
@@ -711,8 +711,8 @@ Every member owns a strictly equal vertical slice combining **Backend Controller
   - Services: `MaintenanceService` (integrates **`sp_Maintenance_RecordCost`**), `InspectionService`, `DepositSettlementService`, `ServiceCatalogService`, `ServiceOrderService`, `LandlordExpenseService` (integrates **`sp_Landlord_GetFinancialSummary`**), `DetailedReportServiceC` (D3 & D4)
   - **Key EF Core Tasks:** Author & apply `AddSpMaintenanceRecordCost` and `AddSpLandlordGetFinancialSummary` EF Core Migrations and integrate both SPs; implement `DepositSettlementService.FinalizeDepositSettlementAsync` EF Core transaction (summing damages, computing shortfall/refund, generating `Inspection Settlement` invoice with `OriginalAmount` initialized, linking `Inspection_Report.Invoice_ID`); implement `MaintenanceService` Tenant lease ownership validation & cost breakdown LINQ; implement `ServiceOrderService` order-total LINQ & completion-to-expense logic; implement `LandlordExpenseService` Landlord ownership validation (order/maintenance/penalty) & category `.GroupBy()` LINQ; implement Detailed Reports D3 & D4.
 - **Frontend Ownership:**
-  - Shared UI: `src/components/ChartCard.tsx`, `src/utils/csvExport.ts`
-  - Features: `src/features/maintenance/*`, `src/features/inspections/*`, `src/features/marketplace/*`, `src/features/expenses/*`, `src/features/reports/AdminDetailedReportsPage.tsx`, `src/features/reports/LandlordReportsPage.tsx`, `D3MaintenanceAudit*`, `D4GovernanceLedger*`
+  - Shared UI: `src/components/card/ChartCard.tsx`, `src/utils/csvExport.ts`
+  - Pages: `src/pages/{tenant,landlord,admin}/maintenance/*`, `src/pages/{tenant,landlord}/inspections/*`, `src/pages/{admin,landlord,tenant}/services/*`, `src/pages/landlord/{expenses,finances}/*`, `src/pages/admin/reports/AdminDetailedReportsPage.tsx`, `src/pages/landlord/finances/LandlordReportsPage.tsx` (`D3`, `D4`)
 - **Submission Deliverables:** End-to-end integration test pass (verifying Direct Penalties, Bans, Invoice Adjustments, Tenant-only Invoices, Landlord-only Expenses, Maintenance-to-Expenses, all 5 SPs, and all 14 reports) + Final Soft-Copy Submission Archive & `README.md`.
 
 > **Shared-File Merge Rule:** Only `Program.cs` (DI lines) and `src/routes/AppRoutes.tsx` are touched by multiple members. Each member registers their own services via a dedicated extension method (`AddMember1Services()`, `AddMember2Services()`, `AddMember3Services()`, `AddMember4Services()`) and their own route array (`member1Routes`, `member2Routes`, `member3Routes`, `member4Routes`), eliminating Git merge conflicts.

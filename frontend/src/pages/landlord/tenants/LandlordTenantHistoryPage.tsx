@@ -11,7 +11,7 @@ import { QuickInfoSection } from "../../../components/section/QuickInfoSection";
 import { DetailPageSkeleton } from "../../../components/skeleton";
 import { StatusBadge } from "../../../components/StatusBadge";
 import { useAuthQuery } from "../../../hooks/useAuthQuery";
-import { queryKeys } from "../../../lib/queryKeys";
+import { queryKeys } from "../../../hooks/queryKeys";
 import { LandlordTenantAPIs } from "../../../services/apis/landlord/LandlordTenantAPIs";
 import { formatCurrency, formatDate, formatDateTime } from "../../../utils/Formatter";
 import { RateTenantModal } from "../reviews/RateTenantModal";
