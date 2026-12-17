@@ -7,6 +7,7 @@ export const TENANT_NAV_LINKS: NavItem[] = [
   { to: "/applications", label: "My Applications" },
   { to: "/viewings", label: "My Viewings" },
   { to: "/leases", label: "My Leases" },
+  { to: "/tenant/invoices", label: "Pay Rent & Invoices" },
 ];
 
 export const TenantLayout: React.FC = () => (

@@ -1025,7 +1025,8 @@ textarea:focus {
 .status-available,
 .status-completed,
 .status-active,
-.status-approved {
+.status-approved,
+.status-paid {
   background: var(--badge-green-bg);
   color: var(--badge-green-text);
 }
@@ -1033,7 +1034,9 @@ textarea:focus {
 .status-pending-approval,
 .status-pending-termination,
 .status-pending,
-.status-scheduled {
+.status-scheduled,
+.status-unpaid,
+.status-partially-paid {
   background: var(--badge-amber-bg);
   color: var(--badge-amber-text);
 }
@@ -1045,7 +1048,8 @@ textarea:focus {
 }
 
 .status-under-maintenance,
-.status-expired {
+.status-expired,
+.status-refunded {
   background: var(--badge-orange-bg);
   color: var(--badge-orange-text);
 }
@@ -1055,7 +1059,9 @@ textarea:focus {
 .status-no-show,
 .status-terminated,
 .status-rejected,
-.status-withdrawn {
+.status-withdrawn,
+.status-overdue,
+.status-failed {
   background: var(--badge-red-bg);
   color: var(--badge-red-text);
 }
@@ -1104,11 +1110,67 @@ textarea:focus {
 .modal-card {
   width: 100%;
   max-width: 480px;
+  max-height: 90vh;
+  overflow-y: auto;
   background: var(--bg-card);
   border: 1px solid var(--border-default);
   border-radius: 12px;
   padding: 1.5rem;
   box-shadow: var(--shadow-dropdown);
+}
+
+.modal-card-lg {
+  max-width: 720px;
+}
+
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.kpi-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-default);
+  border-radius: 12px;
+  padding: 1rem 1.2rem;
+  box-shadow: var(--shadow-card);
+}
+
+.kpi-label {
+  font-size: 0.84rem;
+  color: var(--text-muted);
+  margin-bottom: 0.35rem;
+}
+
+.kpi-value {
+  font-size: 1.4rem;
+  font-weight: 700;
+  color: var(--text-heading);
+}
+
+.subnav-links {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 1.25rem;
+  flex-wrap: wrap;
+}
+
+.subnav-link {
+  padding: 0.5rem 1rem;
+  border-radius: 8px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-card);
+  color: var(--text-body);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.subnav-link.active {
+  background: var(--primary);
+  color: #ffffff;
+  border-color: var(--primary);
 }
 
 .modal-card h3 {

@@ -1,6 +1,7 @@
 import type { RouteObject } from "react-router-dom";
 import { ProtectedRoute } from "../auth/ProtectedRoute";
 import { AdminAmenitiesPage } from "../features/amenities/pages/AdminAmenitiesPage";
+import { AdminInvoicesAuditPage } from "../features/billing/pages/AdminInvoicesAuditPage";
 import { LeaseDetailsPage } from "../features/leases/pages/LeaseDetailsPage";
 import { LeasesListPage } from "../features/leases/pages/LeasesListPage";
 import { AdminPropertiesPage } from "../features/properties/pages/AdminPropertiesPage";
@@ -21,6 +22,7 @@ export const adminRoutes: RouteObject[] = [
           { path: "/admin/viewings", element: <AdminViewingsPage /> },
           { path: "/admin/leases", element: <LeasesListPage /> },
           { path: "/admin/leases/:leaseId", element: <LeaseDetailsPage /> },
+          { path: "/admin/invoices", element: <AdminInvoicesAuditPage /> },
           { path: "/admin/users", element: <AdminUsersPage /> },
           { path: "/admin/users/new", element: <AdminCreateAdminPage /> },
         ],
