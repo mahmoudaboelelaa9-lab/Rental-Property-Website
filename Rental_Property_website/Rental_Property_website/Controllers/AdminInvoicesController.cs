@@ -25,10 +25,11 @@ public class AdminInvoicesController : ControllerBase
         [FromQuery] string? type = null,
         [FromQuery] string? district = null,
         [FromQuery] int? tenantId = null,
+        [FromQuery] int? leaseId = null,
         [FromQuery] string? search = null,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20)
-        => Ok(await _adminInvoiceService.GetAllInvoicesAsync(status, type, district, tenantId, search, page, pageSize));
+        => Ok(await _adminInvoiceService.GetAllInvoicesAsync(status, type, district, tenantId, leaseId, search, page, pageSize));
 
     [HttpPost("invoices/{id:int}/adjust")]
     public async Task<ActionResult<InvoiceDetailDto>> AdjustInvoice(int id, [FromBody] AdjustInvoiceDto dto)

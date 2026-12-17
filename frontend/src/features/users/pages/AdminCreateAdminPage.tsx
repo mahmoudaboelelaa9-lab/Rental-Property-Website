@@ -9,7 +9,6 @@ export const AdminCreateAdminPage: React.FC = () => {
   const navigate = useNavigate();
 
   const [form, setForm] = useState({
-    role: "Admin" as "Admin" | "Landlord",
     fName: "",
     lName: "",
     userName: "",
@@ -30,8 +29,7 @@ export const AdminCreateAdminPage: React.FC = () => {
     setError("");
     setSaving(true);
     try {
-      await usersApi.createAdminOrLandlord({
-        role: form.role,
+      await usersApi.createAdmin({
         fName: form.fName.trim(),
         lName: form.lName.trim(),
         userName: form.userName.trim(),
@@ -42,7 +40,7 @@ export const AdminCreateAdminPage: React.FC = () => {
       });
       navigate("/admin/users");
     } catch (err) {
-      setError(extractErrorMessage(err, `Failed to create ${form.role} account.`));
+      setError(extractErrorMessage(err, "Failed to create Admin account."));
     } finally {
       setSaving(false);
     }
@@ -52,8 +50,8 @@ export const AdminCreateAdminPage: React.FC = () => {
     <div className="page-container">
       <div className="page-header">
         <div>
-          <h2>Provision Platform Account</h2>
-          <p className="subtitle">Create a new Admin or Landlord account directly</p>
+          <h2>Add New Admin</h2>
+          <p className="subtitle">Provision a new platform administrator account</p>
         </div>
         <Link to="/admin/users" className="btn btn-outline">
           ← Back to Users
@@ -64,23 +62,6 @@ export const AdminCreateAdminPage: React.FC = () => {
         {error && <div className="alert alert-error">{error}</div>}
 
         <form onSubmit={handleSubmit} className="form">
-          <div className="role-toggle">
-            <button
-              type="button"
-              className={`role-option ${form.role === "Admin" ? "active" : ""}`}
-              onClick={() => setForm((prev) => ({ ...prev, role: "Admin" }))}
-            >
-              Platform Admin
-            </button>
-            <button
-              type="button"
-              className={`role-option ${form.role === "Landlord" ? "active" : ""}`}
-              onClick={() => setForm((prev) => ({ ...prev, role: "Landlord" }))}
-            >
-              Landlord
-            </button>
-          </div>
-
           <div className="form-row">
             <label>
               First Name *
@@ -149,7 +130,7 @@ export const AdminCreateAdminPage: React.FC = () => {
 
           <div className="action-row">
             <button type="submit" className="btn btn-primary" disabled={saving}>
-              {saving ? "Creating..." : `Create ${form.role}`}
+              {saving ? "Creating..." : "Create Admin"}
             </button>
             <Link to="/admin/users" className="btn btn-outline">
               Cancel

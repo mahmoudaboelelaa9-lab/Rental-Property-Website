@@ -80,9 +80,25 @@ public class PenaltyService : IPenaltyService
 
         if (dto.ComplaintId.HasValue)
         {
-            var complaintExists = await _context.Complaints.AnyAsync(c => c.ComplaintId == dto.ComplaintId.Value);
-            if (!complaintExists)
+            var complaintInfo = await _context.Complaints
+                .AsNoTracking()
+                .Where(c => c.ComplaintId == dto.ComplaintId.Value)
+                .Select(c => new
+                {
+                    c.Status,
+                    TenantId = c.Lease.Application.TenantId,
+                    LandlordId = c.Lease.Application.Property.LandlordId
+                })
+                .FirstOrDefaultAsync();
+
+            if (complaintInfo == null)
                 throw new NotFoundException("Referenced complaint was not found.");
+
+            if (complaintInfo.Status == "Resolved")
+                throw new BadRequestException("Cannot issue a penalty or ban from a resolved complaint.");
+
+            if (targetUser.UserId != complaintInfo.TenantId && targetUser.UserId != complaintInfo.LandlordId)
+                throw new BadRequestException("Complaint-linked penalties can only target the Tenant or Landlord of that complaint's lease.");
         }
 
         await using var tx = await _context.Database.BeginTransactionAsync();
@@ -95,82 +111,89 @@ public class PenaltyService : IPenaltyService
         {
             int? linkedInvoiceId = null;
 
-            if (dto.InvoiceId.HasValue)
+            if (dto.ApplyToInvoice)
             {
-                var invoiceOwnerTenantId = await _context.Invoices
-                    .AsNoTracking()
-                    .Where(i => i.InvoiceId == dto.InvoiceId.Value)
-                    .Select(i => (int?)i.Lease.Application.TenantId)
-                    .FirstOrDefaultAsync();
-
-                if (!invoiceOwnerTenantId.HasValue)
-                    throw new NotFoundException("Selected invoice was not found.");
-
-                if (invoiceOwnerTenantId.Value != targetUser.UserId)
-                    throw new BadRequestException("The selected invoice does not belong to this tenant.");
-
-                var signedAdjustment = penaltyType == "Addition" ? dto.Amount : -dto.Amount;
-
-                // Reuse Module 5's atomic adjustment helper inside our ambient transaction without duplicating Penalty rows.
-                await _adminInvoiceService.AdjustInvoiceInternalAsync(
-                    dto.InvoiceId.Value,
-                    adminId,
-                    signedAdjustment,
-                    cleanedReason,
-                    dto.ComplaintId,
-                    recordPenalty: false);
-
-                linkedInvoiceId = dto.InvoiceId.Value;
-            }
-            else if (penaltyType == "Addition")
-            {
-                int resolvedLeaseId;
-                if (dto.LeaseId.HasValue)
+                if (dto.InvoiceId.HasValue)
                 {
-                    var leaseBelongsToTenant = await _context.LeaseContracts
+                    var invoiceOwnerTenantId = await _context.Invoices
                         .AsNoTracking()
-                        .AnyAsync(l => l.LeaseId == dto.LeaseId.Value && l.Application.TenantId == targetUser.UserId);
+                        .Where(i => i.InvoiceId == dto.InvoiceId.Value)
+                        .Select(i => (int?)i.Lease.Application.TenantId)
+                        .FirstOrDefaultAsync();
 
-                    if (!leaseBelongsToTenant)
-                        throw new BadRequestException("The selected lease does not belong to this tenant.");
+                    if (!invoiceOwnerTenantId.HasValue)
+                        throw new NotFoundException("Selected invoice was not found.");
 
-                    resolvedLeaseId = dto.LeaseId.Value;
+                    if (invoiceOwnerTenantId.Value != targetUser.UserId)
+                        throw new BadRequestException("The selected invoice does not belong to this tenant.");
+
+                    var signedAdjustment = penaltyType == "Addition" ? dto.Amount : -dto.Amount;
+
+                    // Reuse Module 5's atomic adjustment helper inside our ambient transaction without duplicating Penalty rows.
+                    await _adminInvoiceService.AdjustInvoiceInternalAsync(
+                        dto.InvoiceId.Value,
+                        adminId,
+                        signedAdjustment,
+                        cleanedReason,
+                        dto.ComplaintId,
+                        recordPenalty: false);
+
+                    linkedInvoiceId = dto.InvoiceId.Value;
+                }
+                else if (penaltyType == "Addition")
+                {
+                    int resolvedLeaseId;
+                    if (dto.LeaseId.HasValue)
+                    {
+                        var leaseBelongsToTenant = await _context.LeaseContracts
+                            .AsNoTracking()
+                            .AnyAsync(l => l.LeaseId == dto.LeaseId.Value && l.Application.TenantId == targetUser.UserId);
+
+                        if (!leaseBelongsToTenant)
+                            throw new BadRequestException("The selected lease does not belong to this tenant.");
+
+                        resolvedLeaseId = dto.LeaseId.Value;
+                    }
+                    else
+                    {
+                        var latestLeaseId = await _context.LeaseContracts
+                            .AsNoTracking()
+                            .Where(l => l.Application.TenantId == targetUser.UserId)
+                            .OrderByDescending(l => l.Status == "Active" || l.Status == "Pending Termination")
+                            .ThenByDescending(l => l.StartDate)
+                            .ThenByDescending(l => l.LeaseId)
+                            .Select(l => (int?)l.LeaseId)
+                            .FirstOrDefaultAsync();
+
+                        if (!latestLeaseId.HasValue)
+                            throw new BadRequestException("Cannot generate a Penalty Adjustment invoice because this tenant has no lease contracts.");
+
+                        resolvedLeaseId = latestLeaseId.Value;
+                    }
+
+                    var penaltyInvoice = new Invoice
+                    {
+                        LeaseId = resolvedLeaseId,
+                        IssueDate = today,
+                        DueDate = today.AddDays(dto.DueDays),
+                        AmountToPay = dto.Amount,
+                        OriginalAmount = dto.Amount,
+                        AdjustmentTotal = 0m,
+                        Type = "Penalty Adjustment",
+                        Status = "Unpaid",
+                        LastAdjustedBy = null,
+                        LastAdjustedAt = null,
+                        AdjustmentNotes = null
+                    };
+
+                    _context.Invoices.Add(penaltyInvoice);
+                    await _context.SaveChangesAsync();
+                    linkedInvoiceId = penaltyInvoice.InvoiceId;
                 }
                 else
                 {
-                    var latestLeaseId = await _context.LeaseContracts
-                        .AsNoTracking()
-                        .Where(l => l.Application.TenantId == targetUser.UserId)
-                        .OrderByDescending(l => l.Status == "Active" || l.Status == "Pending Termination")
-                        .ThenByDescending(l => l.StartDate)
-                        .ThenByDescending(l => l.LeaseId)
-                        .Select(l => (int?)l.LeaseId)
-                        .FirstOrDefaultAsync();
-
-                    if (!latestLeaseId.HasValue)
-                        throw new BadRequestException("Cannot generate a Penalty Adjustment invoice because this tenant has no lease contracts.");
-
-                    resolvedLeaseId = latestLeaseId.Value;
+                    throw new BadRequestException("Please select an existing tenant invoice to apply this deduction.");
                 }
-
-                var penaltyInvoice = new Invoice
-                {
-                    LeaseId = resolvedLeaseId,
-                    IssueDate = today,
-                    DueDate = today.AddDays(dto.DueDays),
-                    AmountToPay = dto.Amount,
-                    OriginalAmount = dto.Amount,
-                    AdjustmentTotal = 0m,
-                    Type = "Penalty Adjustment",
-                    Status = "Unpaid",
-                    LastAdjustedBy = null,
-                    LastAdjustedAt = null,
-                    AdjustmentNotes = null
-                };
-
-                _context.Invoices.Add(penaltyInvoice);
-                await _context.SaveChangesAsync();
-                linkedInvoiceId = penaltyInvoice.InvoiceId;
             }
 
             penalty = new Penalty
@@ -198,8 +221,8 @@ public class PenaltyService : IPenaltyService
         else
         {
             // Strict Separation: Landlords NEVER have Invoices; Addition penalties record into Expenses.
-            if (dto.InvoiceId.HasValue)
-                throw new BadRequestException("Invoices are strictly for Tenants only and cannot be linked to a Landlord penalty.");
+            if (dto.ApplyToInvoice || dto.InvoiceId.HasValue)
+                throw new BadRequestException("Invoices are strictly for Tenants only and cannot be applied to a Landlord penalty.");
 
             penalty = new Penalty
             {
@@ -297,15 +320,28 @@ public class PenaltyService : IPenaltyService
                 throw new BadRequestException("Source filter must be 'Direct' or 'Complaint'.");
         }
 
-        if (!string.IsNullOrWhiteSpace(search))
+        var searchTokens = SearchQueryHelper.Tokenize(search);
+        foreach (var rawToken in searchTokens)
         {
-            var s = search.Trim().ToLower();
+            var token = rawToken;
             query = query.Where(p =>
-                (p.Reason != null && p.Reason.ToLower().Contains(s)) ||
-                (p.Tenant != null && (p.Tenant.User.Fname.ToLower().Contains(s) || p.Tenant.User.Lname.ToLower().Contains(s))) ||
-                (p.Landlord != null && (p.Landlord.User.Fname.ToLower().Contains(s) || p.Landlord.User.Lname.ToLower().Contains(s))) ||
-                p.Admin.User.Fname.ToLower().Contains(s) ||
-                p.Admin.User.Lname.ToLower().Contains(s));
+                (p.Reason != null && p.Reason.ToLower().Contains(token)) ||
+                (p.Tenant != null && (
+                    (p.Tenant.User.Fname + " " + p.Tenant.User.Lname).ToLower().Contains(token) ||
+                    p.Tenant.User.Fname.ToLower().Contains(token) ||
+                    p.Tenant.User.Lname.ToLower().Contains(token) ||
+                    p.Tenant.User.UserName.ToLower().Contains(token) ||
+                    p.Tenant.User.Email.ToLower().Contains(token))) ||
+                (p.Landlord != null && (
+                    (p.Landlord.User.Fname + " " + p.Landlord.User.Lname).ToLower().Contains(token) ||
+                    p.Landlord.User.Fname.ToLower().Contains(token) ||
+                    p.Landlord.User.Lname.ToLower().Contains(token) ||
+                    p.Landlord.User.UserName.ToLower().Contains(token) ||
+                    p.Landlord.User.Email.ToLower().Contains(token))) ||
+                (p.Admin.User.Fname + " " + p.Admin.User.Lname).ToLower().Contains(token) ||
+                p.Admin.User.Fname.ToLower().Contains(token) ||
+                p.Admin.User.Lname.ToLower().Contains(token) ||
+                p.Admin.User.UserName.ToLower().Contains(token));
         }
 
         var totalCount = await query.CountAsync();

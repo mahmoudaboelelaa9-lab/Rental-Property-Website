@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { NavLink, useSearchParams } from "react-router-dom";
 import { extractErrorMessage } from "../../../api/axiosClient";
 import { StatusBadge } from "../../../components/StatusBadge";
@@ -18,6 +18,7 @@ export const MyComplaintsAndPenaltiesPage: React.FC<Props> = ({ role, view }) =>
 
   const [complaints, setComplaints] = useState<ComplaintItem[]>([]);
   const [penalties, setPenalties] = useState<PenaltyItem[]>([]);
+  const [complaintTab, setComplaintTab] = useState<"FiledByMe" | "FiledAgainstMe">("FiledByMe");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -47,6 +48,26 @@ export const MyComplaintsAndPenaltiesPage: React.FC<Props> = ({ role, view }) =>
     loadData();
   }, [view]);
 
+  const filedByMe = useMemo(
+    () =>
+      complaints.filter(
+        (c) => (c.direction ?? (c.filedBy === role ? "FiledByMe" : "FiledAgainstMe")) === "FiledByMe"
+      ),
+    [complaints, role]
+  );
+
+  const filedAgainstMe = useMemo(
+    () =>
+      complaints.filter(
+        (c) =>
+          (c.direction ?? (c.filedBy === role ? "FiledByMe" : "FiledAgainstMe")) ===
+          "FiledAgainstMe"
+      ),
+    [complaints, role]
+  );
+
+  const activeComplaints = complaintTab === "FiledByMe" ? filedByMe : filedAgainstMe;
+
   return (
     <div className="page-container">
       <div className="page-header">
@@ -54,12 +75,12 @@ export const MyComplaintsAndPenaltiesPage: React.FC<Props> = ({ role, view }) =>
           <h2>{view === "complaints" ? "My Complaints" : "My Penalties & Account Notices"}</h2>
           <p className="subtitle">
             {view === "complaints"
-              ? "Track lease complaints submitted to platform administrators"
+              ? "Review complaints you filed and complaints filed against you across your leases"
               : "Review financial adjustments, penalties, and account notices issued by administrators"}
           </p>
         </div>
         <button type="button" className="btn btn-primary" onClick={() => setModalOpen(true)}>
-          + File Complaint
+          + File New Complaint
         </button>
       </div>
 
@@ -82,13 +103,37 @@ export const MyComplaintsAndPenaltiesPage: React.FC<Props> = ({ role, view }) =>
       {success && <div className="alert alert-success">{success}</div>}
 
       <div className="card">
+        {view === "complaints" && (
+          <div className="tabs" role="tablist" aria-label="Complaint direction tabs">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={complaintTab === "FiledByMe"}
+              className={`tab-btn ${complaintTab === "FiledByMe" ? "active" : ""}`}
+              onClick={() => setComplaintTab("FiledByMe")}
+            >
+              Complaints I Filed ({filedByMe.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={complaintTab === "FiledAgainstMe"}
+              className={`tab-btn ${complaintTab === "FiledAgainstMe" ? "active" : ""}`}
+              onClick={() => setComplaintTab("FiledAgainstMe")}
+            >
+              Complaints Against Me ({filedAgainstMe.length})
+            </button>
+          </div>
+        )}
+
         {loading ? (
           <p>Loading records...</p>
         ) : view === "complaints" ? (
-          complaints.length === 0 ? (
+          activeComplaints.length === 0 ? (
             <p className="subtitle" style={{ margin: 0 }}>
-              No complaints filed yet. Use "+ File Complaint" if you need administrator assistance
-              on a lease.
+              {complaintTab === "FiledByMe"
+                ? 'You have not filed any complaints yet. Use "+ File New Complaint" if you need administrator assistance on a lease.'
+                : "No complaints have been filed against you across your leases."}
             </p>
           ) : (
             <div className="table-wrap">
@@ -96,8 +141,7 @@ export const MyComplaintsAndPenaltiesPage: React.FC<Props> = ({ role, view }) =>
                 <thead>
                   <tr>
                     <th>Property & District</th>
-                    <th>Counterparty</th>
-                    <th>Filed By</th>
+                    <th>{complaintTab === "FiledByMe" ? "Filed Against" : "Filed By"}</th>
                     <th>Description</th>
                     <th>Status</th>
                     <th>Assigned Admin</th>
@@ -105,21 +149,31 @@ export const MyComplaintsAndPenaltiesPage: React.FC<Props> = ({ role, view }) =>
                   </tr>
                 </thead>
                 <tbody>
-                  {complaints.map((c) => {
-                    const counterparty = role === "Tenant" ? c.landlordName : c.tenantName;
+                  {activeComplaints.map((c) => {
+                    const otherPartyName =
+                      complaintTab === "FiledByMe"
+                        ? c.againstName || (role === "Tenant" ? c.landlordName : c.tenantName)
+                        : c.filedByName || (role === "Tenant" ? c.landlordName : c.tenantName);
+                    const otherPartyRole =
+                      complaintTab === "FiledByMe"
+                        ? c.againstRole || (role === "Tenant" ? "Landlord" : "Tenant")
+                        : c.filedBy;
+
                     return (
                       <tr key={c.complaintId}>
                         <td>
                           <strong>{c.propertyAddress}</strong>
                           <div className="field-hint">{c.district}</div>
                         </td>
-                        <td>{counterparty}</td>
                         <td>
-                          <span className={`role-badge role-${c.filedBy.toLowerCase()}`}>
-                            {c.filedBy}
-                          </span>
+                          <strong>{otherPartyName}</strong>
+                          <div style={{ marginTop: "0.2rem" }}>
+                            <span className={`role-badge role-${otherPartyRole.toLowerCase()}`}>
+                              {otherPartyRole}
+                            </span>
+                          </div>
                         </td>
-                        <td style={{ maxWidth: 320 }}>{c.description}</td>
+                        <td style={{ maxWidth: 340 }}>{c.description}</td>
                         <td>
                           <StatusBadge status={c.status} />
                         </td>
@@ -128,7 +182,7 @@ export const MyComplaintsAndPenaltiesPage: React.FC<Props> = ({ role, view }) =>
                           <div>Filed: {new Date(c.createdAt).toLocaleString()}</div>
                           {c.resolvedAt && (
                             <div className="field-hint">
-                              Resolved: {new Date(c.resolvedAt).toLocaleString()}
+                              Closed: {new Date(c.resolvedAt).toLocaleString()}
                             </div>
                           )}
                         </td>
@@ -216,6 +270,7 @@ export const MyComplaintsAndPenaltiesPage: React.FC<Props> = ({ role, view }) =>
         onClose={() => setModalOpen(false)}
         onCreated={() => {
           setSuccess("Complaint submitted successfully. An administrator will review it shortly.");
+          setComplaintTab("FiledByMe");
           if (view === "complaints") {
             loadData();
           }

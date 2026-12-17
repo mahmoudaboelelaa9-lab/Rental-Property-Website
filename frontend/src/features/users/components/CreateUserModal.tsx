@@ -12,7 +12,6 @@ interface Props {
 
 export const CreateUserModal: React.FC<Props> = ({ open, onClose, onCreated }) => {
   const [form, setForm] = useState({
-    role: "Admin" as "Admin" | "Landlord",
     fName: "",
     lName: "",
     userName: "",
@@ -27,7 +26,6 @@ export const CreateUserModal: React.FC<Props> = ({ open, onClose, onCreated }) =
   useEffect(() => {
     if (open) {
       setForm({
-        role: "Admin",
         fName: "",
         lName: "",
         userName: "",
@@ -51,8 +49,7 @@ export const CreateUserModal: React.FC<Props> = ({ open, onClose, onCreated }) =
     setError("");
     setSaving(true);
     try {
-      await usersApi.createAdminOrLandlord({
-        role: form.role,
+      await usersApi.createAdmin({
         fName: form.fName.trim(),
         lName: form.lName.trim(),
         userName: form.userName.trim(),
@@ -64,7 +61,7 @@ export const CreateUserModal: React.FC<Props> = ({ open, onClose, onCreated }) =
       onCreated();
       onClose();
     } catch (err) {
-      setError(extractErrorMessage(err, `Failed to create ${form.role} account.`));
+      setError(extractErrorMessage(err, "Failed to create Admin account."));
     } finally {
       setSaving(false);
     }
@@ -79,31 +76,14 @@ export const CreateUserModal: React.FC<Props> = ({ open, onClose, onCreated }) =
       onClick={() => !saving && onClose()}
     >
       <div className="modal-card modal-card-lg" onClick={(e) => e.stopPropagation()}>
-        <h3 id="create-user-modal-title">Provision Admin or Landlord Account</h3>
+        <h3 id="create-user-modal-title">Add New Admin</h3>
         <p className="subtitle" style={{ marginBottom: "1rem" }}>
-          Create a new platform account with encrypted PBKDF2 password storage.
+          Provision a new platform administrator with encrypted PBKDF2 password storage.
         </p>
 
         {error && <div className="alert alert-error">{error}</div>}
 
         <form onSubmit={handleSubmit} className="form">
-          <div className="role-toggle">
-            <button
-              type="button"
-              className={`role-option ${form.role === "Admin" ? "active" : ""}`}
-              onClick={() => setForm((prev) => ({ ...prev, role: "Admin" }))}
-            >
-              Platform Admin
-            </button>
-            <button
-              type="button"
-              className={`role-option ${form.role === "Landlord" ? "active" : ""}`}
-              onClick={() => setForm((prev) => ({ ...prev, role: "Landlord" }))}
-            >
-              Landlord
-            </button>
-          </div>
-
           <div className="form-row">
             <label>
               First Name *
@@ -175,7 +155,7 @@ export const CreateUserModal: React.FC<Props> = ({ open, onClose, onCreated }) =
               Cancel
             </button>
             <button type="submit" className="btn btn-primary" disabled={saving}>
-              {saving ? "Creating..." : `Create ${form.role}`}
+              {saving ? "Creating..." : "Create Admin"}
             </button>
           </div>
         </form>

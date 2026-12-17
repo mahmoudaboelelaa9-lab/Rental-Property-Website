@@ -43,11 +43,17 @@ public class ComplaintItemDto
     public DateOnly LeaseEndDate { get; set; }
     public int TenantId { get; set; }
     public string TenantName { get; set; } = string.Empty;
+    public string TenantUserName { get; set; } = string.Empty;
     public int LandlordId { get; set; }
     public string LandlordName { get; set; } = string.Empty;
+    public string LandlordUserName { get; set; } = string.Empty;
     public int? AdminId { get; set; }
     public string? AdminName { get; set; }
     public string FiledBy { get; set; } = string.Empty;
+    public string FiledByName { get; set; } = string.Empty;
+    public string AgainstName { get; set; } = string.Empty;
+    public string AgainstRole { get; set; } = string.Empty;
+    public string? Direction { get; set; }
     public string Description { get; set; } = string.Empty;
     public string Status { get; set; } = string.Empty;
     public DateTime CreatedAt { get; set; }
@@ -78,6 +84,12 @@ public class CreatePenaltyDto
 
     [Required, MinLength(3), MaxLength(300)]
     public string Reason { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Tenant-only flag: when false, only inserts Penalty with InvoiceId = null.
+    /// When true, adjusts InvoiceId or creates a new Penalty Adjustment invoice on Addition.
+    /// </summary>
+    public bool ApplyToInvoice { get; set; } = false;
 
     /// <summary>
     /// Tenant-only optional existing invoice to increase or decrease. Must be NULL for Landlords.

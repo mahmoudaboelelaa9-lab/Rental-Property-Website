@@ -24,11 +24,17 @@ export interface ComplaintItem {
   leaseEndDate: string;
   tenantId: number;
   tenantName: string;
+  tenantUserName: string;
   landlordId: number;
   landlordName: string;
+  landlordUserName: string;
   adminId?: number | null;
   adminName?: string | null;
   filedBy: "Tenant" | "Landlord";
+  filedByName: string;
+  againstName: string;
+  againstRole: "Tenant" | "Landlord";
+  direction?: "FiledByMe" | "FiledAgainstMe" | null;
   description: string;
   status: ComplaintStatus;
   createdAt: string;
@@ -56,6 +62,7 @@ export interface CreatePenaltyPayload {
   type: "Addition" | "Deduction";
   amount: number;
   reason: string;
+  applyToInvoice?: boolean;
   invoiceId?: number | null;
   leaseId?: number | null;
   dueDays?: number;

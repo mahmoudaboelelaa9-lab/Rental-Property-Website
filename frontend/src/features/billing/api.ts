@@ -61,6 +61,7 @@ export const billingApi = {
     type?: string;
     district?: string;
     tenantId?: number;
+    leaseId?: number;
     search?: string;
     page?: number;
     pageSize?: number;
@@ -71,6 +72,7 @@ export const billingApi = {
         type: filters?.type || undefined,
         district: filters?.district || undefined,
         tenantId: filters?.tenantId || undefined,
+        leaseId: filters?.leaseId || undefined,
         search: filters?.search || undefined,
         page: filters?.page ?? 1,
         pageSize: filters?.pageSize ?? 20,

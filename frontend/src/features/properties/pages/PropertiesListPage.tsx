@@ -117,7 +117,7 @@ export const PropertiesListPage: React.FC = () => {
         >
           <div className="filter-grid">
             <input
-              placeholder="Search address or description..."
+              placeholder="Search address, district, description, or landlord..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />

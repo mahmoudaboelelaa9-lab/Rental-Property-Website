@@ -128,14 +128,13 @@ export const AdminComplaintsQueuePage: React.FC = () => {
       <div className="card">
         <form
           className="toolbar"
-          style={{ flexWrap: "wrap" }}
           onSubmit={(e) => {
             e.preventDefault();
             fetchComplaints(1);
           }}
         >
           <input
-            placeholder="Search description, address, tenant, or landlord..."
+            placeholder="Search description, address, name, or username..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -186,17 +185,20 @@ export const AdminComplaintsQueuePage: React.FC = () => {
                 </thead>
                 <tbody>
                   {complaints.map((c) => {
-                    const isClosed = c.status === "Resolved" || c.status === "Dismissed";
+                    const isResolved = c.status === "Resolved";
+                    const isDismissed = c.status === "Dismissed";
                     return (
                       <tr key={c.complaintId}>
                         <td>
                           <strong>{c.propertyAddress}</strong>
                           <div className="field-hint">{c.district}</div>
                           <div className="field-hint">
-                            Tenant: <strong>{c.tenantName}</strong>
+                            Tenant: <strong>{c.tenantName}</strong>{" "}
+                            {c.tenantUserName ? `(@${c.tenantUserName})` : ""}
                           </div>
                           <div className="field-hint">
-                            Landlord: <strong>{c.landlordName}</strong>
+                            Landlord: <strong>{c.landlordName}</strong>{" "}
+                            {c.landlordUserName ? `(@${c.landlordUserName})` : ""}
                           </div>
                         </td>
                         <td style={{ maxWidth: 320 }}>
@@ -228,20 +230,41 @@ export const AdminComplaintsQueuePage: React.FC = () => {
                           )}
                         </td>
                         <td>
-                          <div className="action-row" style={{ marginBottom: "0.4rem" }}>
-                            {c.status === "Open" && (
-                              <button
-                                type="button"
-                                className="btn btn-outline btn-sm"
-                                onClick={() =>
-                                  setTransitionTarget({ complaint: c, nextStatus: "In Progress" })
-                                }
-                              >
-                                Start Investigation
-                              </button>
-                            )}
-                            {!isClosed && (
-                              <>
+                          {isResolved ? (
+                            <span className="field-hint" style={{ fontWeight: 600 }}>
+                              Resolved (Read-Only)
+                            </span>
+                          ) : (
+                            <>
+                              <div className="action-row" style={{ marginBottom: "0.4rem" }}>
+                                {c.status === "Open" && (
+                                  <button
+                                    type="button"
+                                    className="btn btn-outline btn-sm"
+                                    onClick={() =>
+                                      setTransitionTarget({
+                                        complaint: c,
+                                        nextStatus: "In Progress",
+                                      })
+                                    }
+                                  >
+                                    Start Investigation
+                                  </button>
+                                )}
+                                {isDismissed && (
+                                  <button
+                                    type="button"
+                                    className="btn btn-outline btn-sm"
+                                    onClick={() =>
+                                      setTransitionTarget({
+                                        complaint: c,
+                                        nextStatus: "In Progress",
+                                      })
+                                    }
+                                  >
+                                    Reopen (In Progress)
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   className="btn btn-success btn-sm"
@@ -251,44 +274,55 @@ export const AdminComplaintsQueuePage: React.FC = () => {
                                 >
                                   Resolve
                                 </button>
+                                {!isDismissed && (
+                                  <button
+                                    type="button"
+                                    className="btn btn-warning btn-sm"
+                                    onClick={() =>
+                                      setTransitionTarget({
+                                        complaint: c,
+                                        nextStatus: "Dismissed",
+                                      })
+                                    }
+                                  >
+                                    Dismiss
+                                  </button>
+                                )}
+                              </div>
+
+                              <div className="action-row">
                                 <button
                                   type="button"
-                                  className="btn btn-warning btn-sm"
+                                  className="btn btn-outline btn-sm"
+                                  onClick={() => setPenaltyComplaint(c)}
+                                >
+                                  Impose Penalty
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-danger btn-sm"
+                                  onClick={() => setBanComplaint(c)}
+                                >
+                                  Ban User
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-outline btn-sm"
                                   onClick={() =>
-                                    setTransitionTarget({ complaint: c, nextStatus: "Dismissed" })
+                                    navigate(
+                                      `/admin/invoices?leaseId=${c.leaseId}&search=${encodeURIComponent(
+                                        c.tenantUserName || c.tenantName
+                                      )}&context=${encodeURIComponent(
+                                        `${c.propertyAddress} — ${c.tenantName}`
+                                      )}`
+                                    )
                                   }
                                 >
-                                  Dismiss
+                                  Adjust Tenant Invoice
                                 </button>
-                              </>
-                            )}
-                          </div>
-
-                          <div className="action-row">
-                            <button
-                              type="button"
-                              className="btn btn-outline btn-sm"
-                              onClick={() => setPenaltyComplaint(c)}
-                            >
-                              Impose Penalty
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-danger btn-sm"
-                              onClick={() => setBanComplaint(c)}
-                            >
-                              Ban User
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-outline btn-sm"
-                              onClick={() =>
-                                navigate(`/admin/invoices?search=${encodeURIComponent(c.tenantName)}`)
-                              }
-                            >
-                              Adjust Tenant Invoice
-                            </button>
-                          </div>
+                              </div>
+                            </>
+                          )}
                         </td>
                       </tr>
                     );
@@ -352,7 +386,9 @@ export const AdminComplaintsQueuePage: React.FC = () => {
         title={`Mark Complaint as ${transitionTarget?.nextStatus ?? ""}`}
         message={
           transitionTarget
-            ? `Update the complaint for "${transitionTarget.complaint.propertyAddress}" to ${transitionTarget.nextStatus}?`
+            ? transitionTarget.nextStatus === "Resolved"
+              ? `Mark the complaint for "${transitionTarget.complaint.propertyAddress}" as Resolved? Resolved complaints become final and strictly read-only.`
+              : `Update the complaint for "${transitionTarget.complaint.propertyAddress}" to ${transitionTarget.nextStatus}?`
             : ""
         }
         confirmLabel={transitionTarget?.nextStatus ?? "Confirm"}

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { extractErrorMessage } from "../../../api/axiosClient";
+import { StatusBadge } from "../../../components/StatusBadge";
 import {
   blockInvalidNumericKeys,
   MAX_NUMERIC_VALUE,
@@ -18,6 +19,25 @@ interface Props {
   onCreated: () => void;
 }
 
+interface LockedPartyOption {
+  userId: number;
+  fullName: string;
+  userName: string;
+  role: "Tenant" | "Landlord";
+  tag: "Against (Accused)" | "Complainant";
+}
+
+function matchesMultiToken(query: string, fields: Array<string | null | undefined>): boolean {
+  const tokens = query
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (tokens.length === 0) return true;
+  const haystack = fields.filter(Boolean).join(" ").toLowerCase();
+  return tokens.every((t) => haystack.includes(t));
+}
+
 export const IssuePenaltyModal: React.FC<Props> = ({
   open,
   preselectedComplaint,
@@ -25,6 +45,8 @@ export const IssuePenaltyModal: React.FC<Props> = ({
   onClose,
   onCreated,
 }) => {
+  const isLockedToComplaint = Boolean(preselectedComplaint);
+
   const [users, setUsers] = useState<UserListItem[]>([]);
   const [complaints, setComplaints] = useState<ComplaintItem[]>([]);
   const [loadingOptions, setLoadingOptions] = useState(false);
@@ -37,6 +59,8 @@ export const IssuePenaltyModal: React.FC<Props> = ({
   const [amount, setAmount] = useState("");
   const [reason, setReason] = useState("");
 
+  // Fix 5B: Explicit Tenant-only toggle for applying/converting penalty to an Invoice
+  const [applyToInvoice, setApplyToInvoice] = useState(false);
   const [tenantTargets, setTenantTargets] = useState<TenantPenaltyTargets | null>(null);
   const [loadingTargets, setLoadingTargets] = useState(false);
   const [selectedInvoiceId, setSelectedInvoiceId] = useState<string>("");
@@ -46,12 +70,49 @@ export const IssuePenaltyModal: React.FC<Props> = ({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
+  const lockedParties = useMemo<LockedPartyOption[]>(() => {
+    if (!preselectedComplaint) return [];
+    const complainantIsTenant = preselectedComplaint.filedBy === "Tenant";
+    const accused: LockedPartyOption = complainantIsTenant
+      ? {
+          userId: preselectedComplaint.landlordId,
+          fullName: preselectedComplaint.landlordName,
+          userName: preselectedComplaint.landlordUserName,
+          role: "Landlord",
+          tag: "Against (Accused)",
+        }
+      : {
+          userId: preselectedComplaint.tenantId,
+          fullName: preselectedComplaint.tenantName,
+          userName: preselectedComplaint.tenantUserName,
+          role: "Tenant",
+          tag: "Against (Accused)",
+        };
+    const complainant: LockedPartyOption = complainantIsTenant
+      ? {
+          userId: preselectedComplaint.tenantId,
+          fullName: preselectedComplaint.tenantName,
+          userName: preselectedComplaint.tenantUserName,
+          role: "Tenant",
+          tag: "Complainant",
+        }
+      : {
+          userId: preselectedComplaint.landlordId,
+          fullName: preselectedComplaint.landlordName,
+          userName: preselectedComplaint.landlordUserName,
+          role: "Landlord",
+          tag: "Complainant",
+        };
+    return [accused, complainant];
+  }, [preselectedComplaint]);
+
   useEffect(() => {
     if (!open) return;
     setError("");
     setAmount("");
     setReason("");
     setRecipientFilter("");
+    setApplyToInvoice(false);
     setSelectedInvoiceId("");
     setSelectedLeaseId("");
     setDueDays("7");
@@ -67,11 +128,13 @@ export const IssuePenaltyModal: React.FC<Props> = ({
           ? preselectedComplaint.landlordId
           : preselectedComplaint.tenantId);
       setRecipientUserId(String(defaultTarget));
-    } else {
-      setMode("Direct");
-      setSelectedComplaintId("");
-      setRecipientUserId(preselectedRecipientUserId ? String(preselectedRecipientUserId) : "");
+      setLoadingOptions(false);
+      return;
     }
+
+    setMode("Direct");
+    setSelectedComplaintId("");
+    setRecipientUserId(preselectedRecipientUserId ? String(preselectedRecipientUserId) : "");
 
     setLoadingOptions(true);
     Promise.all([
@@ -81,7 +144,8 @@ export const IssuePenaltyModal: React.FC<Props> = ({
       .then(([usersRes, complaintsRes]) => {
         const eligible = usersRes.items.filter((u) => u.role === "Tenant" || u.role === "Landlord");
         setUsers(eligible);
-        setComplaints(complaintsRes.items);
+        // Resolved complaints are strictly Read-Only and cannot have new penalties attached
+        setComplaints(complaintsRes.items.filter((c) => c.status !== "Resolved"));
       })
       .catch((err) => {
         setError(extractErrorMessage(err, "Failed to load users or complaints."));
@@ -89,44 +153,63 @@ export const IssuePenaltyModal: React.FC<Props> = ({
       .finally(() => setLoadingOptions(false));
   }, [open, preselectedComplaint, preselectedRecipientUserId]);
 
-  const selectedUser = useMemo(
-    () => users.find((u) => String(u.userId) === recipientUserId) ?? null,
-    [users, recipientUserId]
-  );
+  const selectedParty = useMemo<{
+    userId: number;
+    fullName: string;
+    role: "Tenant" | "Landlord";
+  } | null>(() => {
+    if (isLockedToComplaint) {
+      const party = lockedParties.find((p) => String(p.userId) === recipientUserId);
+      return party ? { userId: party.userId, fullName: party.fullName, role: party.role } : null;
+    }
+    const found = users.find((u) => String(u.userId) === recipientUserId);
+    if (!found || (found.role !== "Tenant" && found.role !== "Landlord")) return null;
+    return { userId: found.userId, fullName: found.fullName, role: found.role };
+  }, [isLockedToComplaint, lockedParties, users, recipientUserId]);
 
   const filteredUsers = useMemo(() => {
-    const q = recipientFilter.trim().toLowerCase();
-    if (!q) return users;
-    return users.filter(
-      (u) =>
-        u.fullName.toLowerCase().includes(q) ||
-        u.userName.toLowerCase().includes(q) ||
-        u.email.toLowerCase().includes(q) ||
-        u.role.toLowerCase().includes(q)
+    return users.filter((u) =>
+      matchesMultiToken(recipientFilter, [u.fullName, u.userName, u.email, u.role])
     );
   }, [users, recipientFilter]);
 
+  // Reset invoice toggle when switching recipient role
   useEffect(() => {
-    if (!open || !selectedUser || selectedUser.role !== "Tenant") {
+    if (!open) return;
+    if (!selectedParty || selectedParty.role !== "Tenant") {
+      setApplyToInvoice(false);
       setTenantTargets(null);
       setSelectedInvoiceId("");
       setSelectedLeaseId("");
+    }
+  }, [open, selectedParty?.userId, selectedParty?.role]);
+
+  // Fetch Tenant invoices/leases ONLY when recipient is Tenant AND applyToInvoice is enabled
+  useEffect(() => {
+    if (!open || !selectedParty || selectedParty.role !== "Tenant" || !applyToInvoice) {
       return;
     }
 
     setLoadingTargets(true);
     governanceApi
-      .getTenantPenaltyTargets(selectedUser.userId)
+      .getTenantPenaltyTargets(selectedParty.userId)
       .then((targets) => {
         setTenantTargets(targets);
         setSelectedInvoiceId("");
-        setSelectedLeaseId(targets.leases.length > 0 ? String(targets.leases[0].leaseId) : "");
+        if (
+          preselectedComplaint &&
+          targets.leases.some((l) => l.leaseId === preselectedComplaint.leaseId)
+        ) {
+          setSelectedLeaseId(String(preselectedComplaint.leaseId));
+        } else {
+          setSelectedLeaseId(targets.leases.length > 0 ? String(targets.leases[0].leaseId) : "");
+        }
       })
       .catch(() => {
         setTenantTargets(null);
       })
       .finally(() => setLoadingTargets(false));
-  }, [open, selectedUser?.userId, selectedUser?.role]);
+  }, [open, selectedParty?.userId, selectedParty?.role, applyToInvoice, preselectedComplaint]);
 
   if (!open) return null;
 
@@ -134,7 +217,7 @@ export const IssuePenaltyModal: React.FC<Props> = ({
     e.preventDefault();
     setError("");
 
-    if (!recipientUserId || !selectedUser) {
+    if (!recipientUserId || !selectedParty) {
       setError("Please select a Tenant or Landlord recipient.");
       return;
     }
@@ -158,33 +241,49 @@ export const IssuePenaltyModal: React.FC<Props> = ({
       return;
     }
 
-    if (selectedUser.role === "Tenant" && penaltyType === "Addition" && !selectedInvoiceId) {
-      const dueErr = validateNumberRange(dueDays, "Due days", 0, 365, {
-        required: true,
-        integer: true,
-      });
-      if (dueErr) {
-        setError(dueErr);
+    const isTenantWithInvoice = selectedParty.role === "Tenant" && applyToInvoice;
+    if (isTenantWithInvoice) {
+      if (penaltyType === "Deduction" && !selectedInvoiceId) {
+        setError("Please select an existing tenant invoice to apply this deduction.");
         return;
+      }
+
+      if (penaltyType === "Addition" && !selectedInvoiceId) {
+        const dueErr = validateNumberRange(dueDays, "Due days", 0, 365, {
+          required: true,
+          integer: true,
+        });
+        if (dueErr) {
+          setError(dueErr);
+          return;
+        }
       }
     }
 
     setSubmitting(true);
     try {
       await governanceApi.createPenalty({
-        complaintId: mode === "Complaint" && selectedComplaintId ? Number(selectedComplaintId) : null,
-        recipientUserId: selectedUser.userId,
+        complaintId:
+          isLockedToComplaint && preselectedComplaint
+            ? preselectedComplaint.complaintId
+            : mode === "Complaint" && selectedComplaintId
+            ? Number(selectedComplaintId)
+            : null,
+        recipientUserId: selectedParty.userId,
         type: penaltyType,
         amount: Number(amount),
         reason: trimmedReason,
-        invoiceId:
-          selectedUser.role === "Tenant" && selectedInvoiceId ? Number(selectedInvoiceId) : null,
+        applyToInvoice: isTenantWithInvoice,
+        invoiceId: isTenantWithInvoice && selectedInvoiceId ? Number(selectedInvoiceId) : null,
         leaseId:
-          selectedUser.role === "Tenant" && !selectedInvoiceId && penaltyType === "Addition" && selectedLeaseId
+          isTenantWithInvoice &&
+          !selectedInvoiceId &&
+          penaltyType === "Addition" &&
+          selectedLeaseId
             ? Number(selectedLeaseId)
             : null,
         dueDays:
-          selectedUser.role === "Tenant" && !selectedInvoiceId && penaltyType === "Addition"
+          isTenantWithInvoice && !selectedInvoiceId && penaltyType === "Addition"
             ? Number(dueDays)
             : 7,
       });
@@ -206,9 +305,13 @@ export const IssuePenaltyModal: React.FC<Props> = ({
       onClick={() => !submitting && onClose()}
     >
       <div className="modal-card modal-card-lg" onClick={(e) => e.stopPropagation()}>
-        <h3 id="issue-penalty-title">Issue Financial Penalty</h3>
+        <h3 id="issue-penalty-title">
+          {isLockedToComplaint ? "Impose Complaint Penalty" : "Issue Financial Penalty"}
+        </h3>
         <p className="subtitle" style={{ marginBottom: "1rem" }}>
-          Impose a Direct or Complaint-linked financial penalty on a Tenant or Landlord.
+          {isLockedToComplaint
+            ? "Locked to this complaint's lease participants (Complainant & Respondent)."
+            : "Impose a Direct or Complaint-linked financial penalty on a Tenant or Landlord."}
         </p>
 
         {error && <div className="alert alert-error">{error}</div>}
@@ -217,80 +320,147 @@ export const IssuePenaltyModal: React.FC<Props> = ({
           <p>Loading recipients and complaints...</p>
         ) : (
           <form onSubmit={handleSubmit} className="form" noValidate>
-            <div className="role-toggle">
-              <button
-                type="button"
-                className={`role-option ${mode === "Direct" ? "active" : ""}`}
-                onClick={() => {
-                  setMode("Direct");
-                  setSelectedComplaintId("");
-                }}
-              >
-                Direct Penalty (No Complaint)
-              </button>
-              <button
-                type="button"
-                className={`role-option ${mode === "Complaint" ? "active" : ""}`}
-                onClick={() => setMode("Complaint")}
-              >
-                Complaint-Linked
-              </button>
-            </div>
-
-            {mode === "Complaint" && (
-              <label>
-                Linked Complaint *
-                <select
-                  required
-                  value={selectedComplaintId}
-                  onChange={(e) => {
-                    const cid = e.target.value;
-                    setSelectedComplaintId(cid);
-                    const found = complaints.find((c) => String(c.complaintId) === cid);
-                    if (found && !recipientUserId) {
-                      const suggested =
-                        found.filedBy === "Tenant" ? found.landlordId : found.tenantId;
-                      setRecipientUserId(String(suggested));
-                    }
+            {isLockedToComplaint && preselectedComplaint ? (
+              <>
+                <div
+                  style={{
+                    padding: "0.85rem 1rem",
+                    borderRadius: "8px",
+                    border: "1px solid var(--border-default)",
+                    background: "var(--bg-subtle)",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "0.35rem",
                   }}
                 >
-                  <option value="">Select a complaint...</option>
-                  {complaints.map((c) => (
-                    <option key={c.complaintId} value={c.complaintId}>
-                      {c.propertyAddress} ({c.status}) — {c.filedBy}:{" "}
-                      {c.description.length > 65 ? `${c.description.slice(0, 65)}...` : c.description}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: "0.5rem",
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <strong>
+                      {preselectedComplaint.propertyAddress} ({preselectedComplaint.district})
+                    </strong>
+                    <StatusBadge status={preselectedComplaint.status} />
+                  </div>
+                  <div className="field-hint">
+                    Filed by <strong>{preselectedComplaint.filedByName}</strong> (
+                    {preselectedComplaint.filedBy}) against{" "}
+                    <strong>{preselectedComplaint.againstName}</strong> (
+                    {preselectedComplaint.againstRole})
+                  </div>
+                  <div style={{ fontSize: "0.88rem" }}>{preselectedComplaint.description}</div>
+                </div>
+
+                <div>
+                  <label style={{ marginBottom: "0.35rem" }}>
+                    Select Target Party (Strictly Locked to This Complaint) *
+                  </label>
+                  <div className="role-toggle">
+                    {lockedParties.map((party) => {
+                      const active = String(party.userId) === recipientUserId;
+                      return (
+                        <button
+                          key={party.userId}
+                          type="button"
+                          className={`role-option ${active ? "active" : ""}`}
+                          onClick={() => setRecipientUserId(String(party.userId))}
+                          style={{ textAlign: "left", padding: "0.7rem 0.85rem" }}
+                        >
+                          <div style={{ fontWeight: 700 }}>{party.fullName}</div>
+                          <div className="field-hint" style={{ marginTop: "0.15rem" }}>
+                            {party.role} · {party.tag}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="role-toggle">
+                  <button
+                    type="button"
+                    className={`role-option ${mode === "Direct" ? "active" : ""}`}
+                    onClick={() => {
+                      setMode("Direct");
+                      setSelectedComplaintId("");
+                    }}
+                  >
+                    Direct Penalty (No Complaint)
+                  </button>
+                  <button
+                    type="button"
+                    className={`role-option ${mode === "Complaint" ? "active" : ""}`}
+                    onClick={() => setMode("Complaint")}
+                  >
+                    Complaint-Linked
+                  </button>
+                </div>
+
+                {mode === "Complaint" && (
+                  <label>
+                    Linked Complaint * (Resolved complaints are read-only and excluded)
+                    <select
+                      required
+                      value={selectedComplaintId}
+                      onChange={(e) => {
+                        const cid = e.target.value;
+                        setSelectedComplaintId(cid);
+                        const found = complaints.find((c) => String(c.complaintId) === cid);
+                        if (found) {
+                          const suggested =
+                            found.filedBy === "Tenant" ? found.landlordId : found.tenantId;
+                          setRecipientUserId(String(suggested));
+                        }
+                      }}
+                    >
+                      <option value="">Select an open/active complaint...</option>
+                      {complaints.map((c) => (
+                        <option key={c.complaintId} value={c.complaintId}>
+                          {c.propertyAddress} ({c.status}) — {c.filedByName} vs. {c.againstName}:{" "}
+                          {c.description.length > 55
+                            ? `${c.description.slice(0, 55)}...`
+                            : c.description}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+
+                <label>
+                  Filter Recipient (Name, Username, Email, or Role)
+                  <input
+                    type="text"
+                    placeholder="Filter by full name, username, email, or role..."
+                    value={recipientFilter}
+                    onChange={(e) => setRecipientFilter(e.target.value)}
+                  />
+                </label>
+
+                <label>
+                  Recipient * (Admins cannot be penalized)
+                  <select
+                    required
+                    value={recipientUserId}
+                    onChange={(e) => setRecipientUserId(e.target.value)}
+                  >
+                    <option value="">Select a Tenant or Landlord...</option>
+                    {filteredUsers.map((u) => (
+                      <option key={u.userId} value={u.userId}>
+                        {u.fullName} (@{u.userName}) — [{u.role}] · {u.priorPenaltyCount} prior{" "}
+                        {u.priorPenaltyCount === 1 ? "penalty" : "penalties"}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </>
             )}
-
-            <label>
-              Filter Recipient (Tenant or Landlord)
-              <input
-                type="text"
-                placeholder="Filter by name, email, or role..."
-                value={recipientFilter}
-                onChange={(e) => setRecipientFilter(e.target.value)}
-              />
-            </label>
-
-            <label>
-              Recipient * (Admins cannot be penalized)
-              <select
-                required
-                value={recipientUserId}
-                onChange={(e) => setRecipientUserId(e.target.value)}
-              >
-                <option value="">Select a Tenant or Landlord...</option>
-                {filteredUsers.map((u) => (
-                  <option key={u.userId} value={u.userId}>
-                    {u.fullName} — [{u.role}] ({u.email}) · {u.priorPenaltyCount} prior{" "}
-                    {u.priorPenaltyCount === 1 ? "penalty" : "penalties"}
-                  </option>
-                ))}
-              </select>
-            </label>
 
             <div className="role-toggle">
               <button
@@ -324,14 +494,14 @@ export const IssuePenaltyModal: React.FC<Props> = ({
               />
             </label>
 
-            {selectedUser?.role === "Landlord" && (
+            {selectedParty?.role === "Landlord" && (
               <div className="alert alert-warning" style={{ marginBottom: 0 }}>
                 <strong>Strict Accounting Separation:</strong> Landlord Addition penalties are
                 automatically recorded as <strong>Landlord Expenses</strong> — never Invoices.
               </div>
             )}
 
-            {selectedUser?.role === "Tenant" && (
+            {selectedParty?.role === "Tenant" && (
               <div
                 style={{
                   padding: "0.85rem",
@@ -343,21 +513,42 @@ export const IssuePenaltyModal: React.FC<Props> = ({
                   gap: "0.75rem",
                 }}
               >
-                <strong style={{ fontSize: "0.92rem" }}>Tenant Invoice Handling</strong>
-                {loadingTargets ? (
+                <label className="checkbox-item" style={{ fontWeight: 600 }}>
+                  <input
+                    type="checkbox"
+                    checked={applyToInvoice}
+                    onChange={(e) => {
+                      setApplyToInvoice(e.target.checked);
+                      if (!e.target.checked) {
+                        setSelectedInvoiceId("");
+                      }
+                    }}
+                  />
+                  <span>Apply / Convert Penalty to Tenant Invoice?</span>
+                </label>
+
+                {!applyToInvoice ? (
+                  <span className="field-hint">
+                    Off: Records this penalty in the Penalty ledger only without modifying or
+                    creating any Tenant Invoice.
+                  </span>
+                ) : loadingTargets ? (
                   <span className="field-hint">Loading tenant invoices & leases...</span>
                 ) : (
                   <>
                     <label>
-                      Apply to Existing Tenant Invoice (Optional)
+                      {penaltyType === "Deduction"
+                        ? "Select Existing Tenant Invoice to Decrease *"
+                        : "Apply to Existing Tenant Invoice (or Create New Penalty Invoice)"}
                       <select
+                        required={penaltyType === "Deduction"}
                         value={selectedInvoiceId}
                         onChange={(e) => setSelectedInvoiceId(e.target.value)}
                       >
                         <option value="">
                           {penaltyType === "Addition"
-                            ? "Create new Penalty Adjustment invoice instead"
-                            : "Record as standalone credit (no invoice link)"}
+                            ? "Create new Penalty Adjustment invoice"
+                            : "Select an invoice to decrease..."}
                         </option>
                         {(tenantTargets?.invoices ?? []).map((inv) => (
                           <option key={inv.invoiceId} value={inv.invoiceId}>
@@ -421,7 +612,12 @@ export const IssuePenaltyModal: React.FC<Props> = ({
             </label>
 
             <div className="modal-actions">
-              <button type="button" className="btn btn-outline" disabled={submitting} onClick={onClose}>
+              <button
+                type="button"
+                className="btn btn-outline"
+                disabled={submitting}
+                onClick={onClose}
+              >
                 Cancel
               </button>
               <button

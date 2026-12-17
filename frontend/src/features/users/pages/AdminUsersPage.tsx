@@ -118,7 +118,7 @@ export const AdminUsersPage: React.FC = () => {
         </div>
         <div className="action-row">
           <button type="button" className="btn btn-primary" onClick={() => setCreateOpen(true)}>
-            + Create Admin / Landlord
+            + Create Admin
           </button>
           <Link to="/admin/bans" className="btn btn-outline">
             Bans Management
@@ -334,7 +334,7 @@ export const AdminUsersPage: React.FC = () => {
         open={createOpen}
         onClose={() => setCreateOpen(false)}
         onCreated={() => {
-          setSuccess("New account provisioned successfully.");
+          setSuccess("New Admin account created successfully.");
           fetchUsers(1);
         }}
       />

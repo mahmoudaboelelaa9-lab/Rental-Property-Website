@@ -15,6 +15,6 @@ public interface IUserService
         string? search = null,
         int page = 1,
         int pageSize = 25);
-    Task<UserListItemDto> CreateAdminOrLandlordAsync(CreateAdminDto dto);
+    Task<UserListItemDto> CreateAdminAsync(CreateAdminDto dto);
     Task<UserListItemDto> UpdateUserStatusAsync(int targetUserId, int actingAdminId, UpdateUserStatusDto dto);
 }

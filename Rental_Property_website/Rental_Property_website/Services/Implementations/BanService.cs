@@ -29,8 +29,28 @@ public class BanService : IBanService
         if (cleanedReason.Length < 3 || cleanedReason.Length > 300)
             throw new BadRequestException("Ban reason must be between 3 and 300 characters.");
 
-        if (dto.ComplaintId.HasValue && !await _context.Complaints.AnyAsync(c => c.ComplaintId == dto.ComplaintId.Value))
-            throw new NotFoundException("Referenced complaint was not found.");
+        if (dto.ComplaintId.HasValue)
+        {
+            var complaintInfo = await _context.Complaints
+                .AsNoTracking()
+                .Where(c => c.ComplaintId == dto.ComplaintId.Value)
+                .Select(c => new
+                {
+                    c.Status,
+                    TenantId = c.Lease.Application.TenantId,
+                    LandlordId = c.Lease.Application.Property.LandlordId
+                })
+                .FirstOrDefaultAsync();
+
+            if (complaintInfo == null)
+                throw new NotFoundException("Referenced complaint was not found.");
+
+            if (complaintInfo.Status == "Resolved")
+                throw new BadRequestException("Cannot issue a penalty or ban from a resolved complaint.");
+
+            if (dto.UserId != complaintInfo.TenantId && dto.UserId != complaintInfo.LandlordId)
+                throw new BadRequestException("Complaint-linked bans can only target the Tenant or Landlord of that complaint's lease.");
+        }
 
         var now = AppClock.LocalNowSeconds;
         DateTime? banEndAt = null;
@@ -152,21 +172,26 @@ public class BanService : IBanService
         else if (activeOnly == false)
             query = query.Where(p => p.BanStatus != "Active");
 
-        if (!string.IsNullOrWhiteSpace(search))
+        var searchTokens = SearchQueryHelper.Tokenize(search);
+        foreach (var rawToken in searchTokens)
         {
-            var s = search.Trim().ToLower();
+            var token = rawToken;
             query = query.Where(p =>
-                (p.Reason != null && p.Reason.ToLower().Contains(s)) ||
+                (p.Reason != null && p.Reason.ToLower().Contains(token)) ||
                 (p.Tenant != null && (
-                    p.Tenant.User.Fname.ToLower().Contains(s) ||
-                    p.Tenant.User.Lname.ToLower().Contains(s) ||
-                    p.Tenant.User.UserName.ToLower().Contains(s) ||
-                    p.Tenant.User.Email.ToLower().Contains(s))) ||
+                    (p.Tenant.User.Fname + " " + p.Tenant.User.Lname).ToLower().Contains(token) ||
+                    p.Tenant.User.Fname.ToLower().Contains(token) ||
+                    p.Tenant.User.Lname.ToLower().Contains(token) ||
+                    p.Tenant.User.UserName.ToLower().Contains(token) ||
+                    p.Tenant.User.Email.ToLower().Contains(token))) ||
                 (p.Landlord != null && (
-                    p.Landlord.User.Fname.ToLower().Contains(s) ||
-                    p.Landlord.User.Lname.ToLower().Contains(s) ||
-                    p.Landlord.User.UserName.ToLower().Contains(s) ||
-                    p.Landlord.User.Email.ToLower().Contains(s))));
+                    (p.Landlord.User.Fname + " " + p.Landlord.User.Lname).ToLower().Contains(token) ||
+                    p.Landlord.User.Fname.ToLower().Contains(token) ||
+                    p.Landlord.User.Lname.ToLower().Contains(token) ||
+                    p.Landlord.User.UserName.ToLower().Contains(token) ||
+                    p.Landlord.User.Email.ToLower().Contains(token))) ||
+                (p.Admin.User.Fname + " " + p.Admin.User.Lname).ToLower().Contains(token) ||
+                p.Admin.User.UserName.ToLower().Contains(token));
         }
 
         var totalCount = await query.CountAsync();

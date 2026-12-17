@@ -153,7 +153,9 @@ public class AdminInvoiceItemDto
     public string District { get; set; } = string.Empty;
     public int TenantId { get; set; }
     public string TenantName { get; set; } = string.Empty;
+    public string TenantUserName { get; set; } = string.Empty;
     public string LandlordName { get; set; } = string.Empty;
+    public string LandlordUserName { get; set; } = string.Empty;
     public DateOnly IssueDate { get; set; }
     public DateOnly DueDate { get; set; }
     public string Type { get; set; } = string.Empty;
