@@ -63,7 +63,7 @@ public class BanService : IBanService
                 throw new BadRequestException("Complaint-linked bans can only target the Tenant or Landlord of that complaint's lease.");
         }
 
-        var now = AppClock.LocalNowSeconds;
+        var now = AppClock.UtcNowSeconds;
         DateTime? banEndAt = null;
 
         if (!dto.IsPermanentBan)
@@ -71,7 +71,7 @@ public class BanService : IBanService
             if (!dto.BanEndAt.HasValue)
                 throw new BadRequestException("A future ban end date and time is required for a temporary ban.");
 
-            var normalizedEnd = AppClock.ToLocalTime(dto.BanEndAt.Value);
+            var normalizedEnd = AppClock.ToUtc(dto.BanEndAt.Value);
             if (normalizedEnd <= now)
                 throw new BadRequestException("Temporary ban end date and time must be in the future.");
 
@@ -177,7 +177,7 @@ public class BanService : IBanService
             "Sakan Account Suspension Notice",
             dto.IsPermanentBan
                 ? $"<p>Hi {WebUtility.HtmlEncode(user.Fname)},</p><p>Your Sakan account has been permanently banned.</p><p><strong>Reason:</strong> {WebUtility.HtmlEncode(cleanedReason)}</p>"
-                : $"<p>Hi {WebUtility.HtmlEncode(user.Fname)},</p><p>Your Sakan account has been temporarily banned until <strong>{banEndAt:yyyy-MM-dd HH:mm}</strong>.</p><p><strong>Reason:</strong> {WebUtility.HtmlEncode(cleanedReason)}</p>");
+                : $"<p>Hi {WebUtility.HtmlEncode(user.Fname)},</p><p>Your Sakan account has been temporarily banned until <strong>{AppClock.ToLocalTime(banEndAt!.Value):yyyy-MM-dd HH:mm}</strong>.</p><p><strong>Reason:</strong> {WebUtility.HtmlEncode(cleanedReason)}</p>");
 
         return await LoadBanByPenaltyIdAsync(banPenalty.PenaltyId, ct);
     }
@@ -274,7 +274,7 @@ public class BanService : IBanService
         if (!user.IsBanned && activeBans.Count == 0)
             throw new BadRequestException("This user does not have an active ban.");
 
-        var now = AppClock.LocalNowSeconds;
+        var now = AppClock.UtcNowSeconds;
         foreach (var ban in activeBans)
         {
             ban.BanStatus = "Lifted";
@@ -326,7 +326,7 @@ public class BanService : IBanService
 
     public async Task<int> SyncExpiredBansAsync(CancellationToken ct = default)
     {
-        var now = AppClock.LocalNow;
+        var now = AppClock.UtcNowSeconds;
 
         var expiredUsers = await _context.Users
             .Where(u => u.IsBanned && !u.IsPermanentBan && (u.BanEndAt == null || u.BanEndAt <= now))
@@ -534,12 +534,12 @@ public class BanService : IBanService
             ComplaintSummary = complaintSummary,
             AdminId = r.AdminId,
             AdminName = r.AdminName,
-            IssuedAt = r.IssuedAt,
-            BanStartAt = r.BanStartAt,
-            BanEndAt = r.BanEndAt,
+            IssuedAt = AppClock.AsUtc(r.IssuedAt),
+            BanStartAt = AppClock.AsUtc(r.BanStartAt),
+            BanEndAt = AppClock.AsUtc(r.BanEndAt),
             IsPermanentBan = r.IsPermanentBan,
             BanStatus = r.BanStatus,
-            BanLiftedAt = r.BanLiftedAt,
+            BanLiftedAt = AppClock.AsUtc(r.BanLiftedAt),
             BanLiftedByName = r.BanLiftedByName,
             PriorPenaltyCount = priorCounts.GetValueOrDefault(userId)
         };

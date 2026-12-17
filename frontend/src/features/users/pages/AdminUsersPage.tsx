@@ -95,12 +95,12 @@ export const AdminUsersPage: React.FC = () => {
       <div className="page-header">
         <div>
           <h1>User Management</h1>
-          <p className="muted">
+          <p className="subtitle">
             Manage tenant, landlord, and administrator accounts, statuses, penalties, and bans
             {isFetching && !isPending ? " · Refreshing..." : ""}
           </p>
         </div>
-        <div className="actions-row">
+        <div className="action-row">
           <button
             type="button"
             className="btn btn-primary"
@@ -115,112 +115,114 @@ export const AdminUsersPage: React.FC = () => {
         </div>
       </div>
 
-      <form
-        className="filters-bar card"
-        onSubmit={(e) => {
-          e.preventDefault();
-          setAppliedSearch(searchInput.trim());
-          setPage(1);
-        }}
-      >
-        <input
-          type="search"
-          aria-label="Search users"
-          placeholder="Search name, username, or email..."
-          value={searchInput}
-          onChange={(e) => setSearchInput(e.target.value)}
-        />
-        <select
-          aria-label="Filter by role"
-          value={roleFilter}
-          onChange={(e) => {
-            setRoleFilter(e.target.value);
+      <div className="card">
+        <form
+          className="toolbar"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setAppliedSearch(searchInput.trim());
             setPage(1);
           }}
         >
-          <option value="">All Roles</option>
-          {USER_ROLES.map((r) => (
-            <option key={r} value={r}>
-              {r}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="Filter by status"
-          value={statusFilter}
-          onChange={(e) => {
-            setStatusFilter(e.target.value);
-            setPage(1);
-          }}
-        >
-          <option value="">All Statuses</option>
-          {ACCOUNT_STATUSES.map((s) => (
-            <option key={s} value={s}>
-              {s}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="Filter by ban state"
-          value={banFilter}
-          onChange={(e) => {
-            setBanFilter(e.target.value as "" | "true" | "false");
-            setPage(1);
-          }}
-        >
-          <option value="">All Ban States</option>
-          <option value="true">Banned Only</option>
-          <option value="false">Not Banned</option>
-        </select>
-        <button type="submit" className="btn btn-primary btn-sm">
-          Apply
-        </button>
-      </form>
-
-      {isPending && !data ? (
-        <TableSkeleton showToolbar rows={6} columns={7} label="Loading users..." />
-      ) : isError && !data ? (
-        <ErrorState error={error} fallbackMessage="Failed to load users." onRetry={refetch} />
-      ) : users.length === 0 ? (
-        <EmptyState
-          title="No matching users"
-          description="Try clearing or adjusting your search and filter criteria."
-          actionLabel="Reset Filters"
-          onAction={() => {
-            setRoleFilter("");
-            setStatusFilter("");
-            setBanFilter("");
-            setSearchInput("");
-            setAppliedSearch("");
-            setPage(1);
-          }}
-        />
-      ) : (
-        <>
-          <AdminUsersTable
-            users={users}
-            currentUserId={currentUser?.userId}
-            updatingId={updatingId}
-            onStatusChange={handleStatusChange}
-            onRequestLiftBan={(u) => setLiftBanTarget(u)}
-            onOpenBan={(uid) => setBanTargetUserId(uid)}
-            onOpenPenalty={(uid) => setPenaltyTargetUserId(uid)}
+          <input
+            type="search"
+            aria-label="Search users"
+            placeholder="Search name, username, or email..."
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
           />
-          {data && (
-            <Pagination
-              page={data.page}
-              totalPages={data.totalPages}
-              totalCount={data.totalCount}
-              pageSize={data.pageSize}
-              onPageChange={setPage}
-              onPageSizeChange={(next) => {
-                setPageSize(next);
-                setPage(1);
-              }}
+          <select
+            aria-label="Filter by role"
+            value={roleFilter}
+            onChange={(e) => {
+              setRoleFilter(e.target.value);
+              setPage(1);
+            }}
+          >
+            <option value="">All Roles</option>
+            {USER_ROLES.map((r) => (
+              <option key={r} value={r}>
+                {r}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Filter by status"
+            value={statusFilter}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setPage(1);
+            }}
+          >
+            <option value="">All Statuses</option>
+            {ACCOUNT_STATUSES.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Filter by ban state"
+            value={banFilter}
+            onChange={(e) => {
+              setBanFilter(e.target.value as "" | "true" | "false");
+              setPage(1);
+            }}
+          >
+            <option value="">All Ban States</option>
+            <option value="true">Banned Only</option>
+            <option value="false">Not Banned</option>
+          </select>
+          <button type="submit" className="btn btn-primary btn-sm">
+            Apply
+          </button>
+        </form>
+
+        {isPending && !data ? (
+          <TableSkeleton showToolbar rows={6} columns={7} label="Loading users..." />
+        ) : isError && !data ? (
+          <ErrorState error={error} fallbackMessage="Failed to load users." onRetry={refetch} />
+        ) : users.length === 0 ? (
+          <EmptyState
+            title="No matching users"
+            description="Try clearing or adjusting your search and filter criteria."
+            actionLabel="Reset Filters"
+            onAction={() => {
+              setRoleFilter("");
+              setStatusFilter("");
+              setBanFilter("");
+              setSearchInput("");
+              setAppliedSearch("");
+              setPage(1);
+            }}
+          />
+        ) : (
+          <>
+            <AdminUsersTable
+              users={users}
+              currentUserId={currentUser?.userId}
+              updatingId={updatingId}
+              onStatusChange={handleStatusChange}
+              onRequestLiftBan={(u) => setLiftBanTarget(u)}
+              onOpenBan={(uid) => setBanTargetUserId(uid)}
+              onOpenPenalty={(uid) => setPenaltyTargetUserId(uid)}
             />
-          )}
-        </>
-      )}
+            {data && (
+              <Pagination
+                page={data.page}
+                totalPages={data.totalPages}
+                totalCount={data.totalCount}
+                pageSize={data.pageSize}
+                onPageChange={setPage}
+                onPageSizeChange={(next) => {
+                  setPageSize(next);
+                  setPage(1);
+                }}
+              />
+            )}
+          </>
+        )}
+      </div>
 
       <CreateUserModal
         open={createOpen}

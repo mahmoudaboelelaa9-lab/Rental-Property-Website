@@ -75,7 +75,7 @@ public sealed class BanCheckMiddleware
 
                 if (state != null)
                 {
-                    var now = AppClock.LocalNow;
+                    var now = DateTime.UtcNow;
 
                     if (state.IsBanned && !state.IsPermanentBan && (!state.BanEndAt.HasValue || state.BanEndAt.Value <= now))
                     {
@@ -111,9 +111,12 @@ public sealed class BanCheckMiddleware
 
                     if (state.IsBanned)
                     {
+                        var banEndUtc = state.BanEndAt.HasValue ? AppClock.AsUtc(state.BanEndAt.Value) : (DateTime?)null;
                         var detail = state.IsPermanentBan
                             ? "Your account has been permanently banned."
-                            : $"Your account is banned until {state.BanEndAt:yyyy-MM-dd HH:mm}.";
+                            : banEndUtc.HasValue
+                                ? $"Your account is banned until {AppClock.ToLocalTime(banEndUtc.Value):yyyy-MM-dd HH:mm}."
+                                : "Your account is temporarily banned.";
                         var code = state.IsPermanentBan ? "USER_BANNED_PERMANENT" : "USER_BANNED_TEMPORARY";
 
                         _logger.LogWarning(
@@ -134,7 +137,7 @@ public sealed class BanCheckMiddleware
                             {
                                 ["reason"] = state.BanReason,
                                 ["isPermanent"] = state.IsPermanentBan,
-                                ["banEndAt"] = state.IsPermanentBan ? null : state.BanEndAt
+                                ["banEndAt"] = state.IsPermanentBan ? null : banEndUtc
                             },
                             ct);
                         return;

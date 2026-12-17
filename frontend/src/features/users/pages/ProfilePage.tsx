@@ -74,18 +74,18 @@ const ProfileEditForm: React.FC<ProfileEditFormProps> = ({ profile }) => {
         </div>
       )}
 
-      <form onSubmit={handleSubmit(onSave)} data-testid="profile-form" noValidate>
+      <form onSubmit={handleSubmit(onSave)} className="form" data-testid="profile-form" noValidate>
         <div className="form-group">
           <label htmlFor="profile-username">Username (read-only)</label>
           <input
             id="profile-username"
             type="text"
+            className="input-readonly"
             value={profile.userName}
             readOnly
             disabled
             aria-readonly="true"
             title="Username cannot be changed after registration"
-            style={{ opacity: 0.72, cursor: "not-allowed" }}
           />
         </div>
 
@@ -275,10 +275,12 @@ export const ProfilePage: React.FC = () => {
           <div className="review-list">
             {profile.recentReviews.map((rev, idx) => (
               <div key={`${rev.reviewerId}-${idx}`} className="review-item">
-                <div className="review-meta">
+                <div className="review-top">
                   <strong>{rev.reviewerName}</strong>
-                  <span>{"★".repeat(rev.rate)}</span>
-                  <span className="muted">{formatDate(rev.createdAt)}</span>
+                  <span>
+                    <span className="stars">{"★".repeat(rev.rate)}</span>{" "}
+                    <span className="field-hint">· {formatDate(rev.createdAt)}</span>
+                  </span>
                 </div>
                 {rev.comment && <p>{rev.comment}</p>}
               </div>

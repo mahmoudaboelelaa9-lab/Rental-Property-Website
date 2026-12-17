@@ -124,15 +124,15 @@ export const RegisterPage: React.FC = () => {
   };
 
   return (
-    <div className="auth-page">
+    <div className="auth-container">
       <PageSeo
         title="Create Account"
         description="Register for a Sakan Tenant or Landlord account with Gmail OTP verification."
       />
-      <div className="auth-card card">
+      <div className="card auth-card">
         <div className="auth-header">
           <h1>{step === "form" ? "Create Account" : "Verify Your Gmail"}</h1>
-          <p className="muted">
+          <p className="subtitle">
             {step === "form"
               ? "Join Sakan as a Tenant or Landlord (Gmail address required)"
               : `Enter the 6-digit verification code sent to ${pendingEmail}`}
@@ -153,6 +153,7 @@ export const RegisterPage: React.FC = () => {
         {step === "form" ? (
           <form
             onSubmit={registerForm.handleSubmit(handleRegisterSubmit)}
+            className="form"
             data-testid="register-form"
             noValidate
           >
@@ -161,14 +162,16 @@ export const RegisterPage: React.FC = () => {
               <div className="role-toggle" role="group" aria-label="Account Type">
                 <button
                   type="button"
-                  className={selectedRole === "Tenant" ? "role-btn active" : "role-btn"}
+                  aria-pressed={selectedRole === "Tenant"}
+                  className={selectedRole === "Tenant" ? "role-option active" : "role-option"}
                   onClick={() => registerForm.setValue("role", "Tenant", { shouldValidate: true })}
                 >
                   Tenant
                 </button>
                 <button
                   type="button"
-                  className={selectedRole === "Landlord" ? "role-btn active" : "role-btn"}
+                  aria-pressed={selectedRole === "Landlord"}
+                  className={selectedRole === "Landlord" ? "role-option active" : "role-option"}
                   onClick={() =>
                     registerForm.setValue("role", "Landlord", { shouldValidate: true })
                   }
@@ -289,7 +292,7 @@ export const RegisterPage: React.FC = () => {
 
             <button
               type="submit"
-              className="btn btn-primary btn-block"
+              className="btn btn-primary full-width"
               disabled={registerForm.formState.isSubmitting}
               data-testid="register-submit"
             >
@@ -303,7 +306,12 @@ export const RegisterPage: React.FC = () => {
             </button>
           </form>
         ) : (
-          <form onSubmit={otpForm.handleSubmit(handleVerifyOtp)} data-testid="otp-form" noValidate>
+          <form
+            onSubmit={otpForm.handleSubmit(handleVerifyOtp)}
+            className="form"
+            data-testid="otp-form"
+            noValidate
+          >
             <div className="form-group">
               <label htmlFor="reg-otp">6-Digit OTP Code</label>
               <input
@@ -312,7 +320,7 @@ export const RegisterPage: React.FC = () => {
                 inputMode="numeric"
                 maxLength={6}
                 placeholder="123456"
-                style={{ letterSpacing: "0.35em", textAlign: "center", fontSize: "1.25rem" }}
+                className="otp-input"
                 aria-invalid={Boolean(otpForm.formState.errors.otpCode)}
                 {...otpForm.register("otpCode")}
               />
@@ -325,7 +333,7 @@ export const RegisterPage: React.FC = () => {
 
             <button
               type="submit"
-              className="btn btn-primary btn-block"
+              className="btn btn-primary full-width"
               disabled={otpForm.formState.isSubmitting}
               data-testid="otp-submit"
             >
@@ -338,17 +346,10 @@ export const RegisterPage: React.FC = () => {
               )}
             </button>
 
-            <div
-              className="form-row"
-              style={{
-                marginTop: "0.75rem",
-                justifyContent: "space-between",
-                alignItems: "center",
-              }}
-            >
+            <div className="otp-actions">
               <button
                 type="button"
-                className="btn btn-ghost btn-sm"
+                className="btn btn-outline btn-sm"
                 disabled={cooldown > 0 || resending}
                 onClick={handleResend}
               >
@@ -365,7 +366,7 @@ export const RegisterPage: React.FC = () => {
 
               <button
                 type="button"
-                className="btn btn-ghost btn-sm"
+                className="btn btn-outline btn-sm"
                 onClick={() => {
                   setStep("form");
                   otpForm.reset();

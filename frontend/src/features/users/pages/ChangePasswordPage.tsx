@@ -60,7 +60,12 @@ export const ChangePasswordPage: React.FC = () => {
           </div>
         )}
 
-        <form onSubmit={handleSubmit(onSubmit)} data-testid="change-password-form" noValidate>
+        <form
+          onSubmit={handleSubmit(onSubmit)}
+          className="form"
+          data-testid="change-password-form"
+          noValidate
+        >
           <div className="form-group">
             <label htmlFor="cp-current">Current Password</label>
             <PasswordInput

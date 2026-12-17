@@ -29,6 +29,8 @@ public static class AppClock
 
     public static DateOnly LocalToday => DateOnly.FromDateTime(LocalNow);
 
+    public static DateTime UtcNowSeconds => TruncateToSeconds(DateTime.UtcNow, DateTimeKind.Utc);
+
     public static DateTime ToLocalTime(DateTime value)
     {
         var converted = value.Kind switch
@@ -40,6 +42,25 @@ public static class AppClock
         return TruncateToSeconds(converted);
     }
 
+    public static DateTime ToUtc(DateTime value)
+    {
+        var utc = value.Kind switch
+        {
+            DateTimeKind.Utc => value,
+            DateTimeKind.Local => value.ToUniversalTime(),
+            _ => TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(value, DateTimeKind.Unspecified), EgyptTimeZone)
+        };
+        return TruncateToSeconds(utc, DateTimeKind.Utc);
+    }
+
+    public static DateTime AsUtc(DateTime value) => DateTime.SpecifyKind(value, DateTimeKind.Utc);
+
+    public static DateTime? AsUtc(DateTime? value)
+        => value.HasValue ? DateTime.SpecifyKind(value.Value, DateTimeKind.Utc) : null;
+
     public static DateTime TruncateToSeconds(DateTime value)
-        => new(value.Year, value.Month, value.Day, value.Hour, value.Minute, value.Second, DateTimeKind.Unspecified);
+        => TruncateToSeconds(value, DateTimeKind.Unspecified);
+
+    public static DateTime TruncateToSeconds(DateTime value, DateTimeKind kind)
+        => new(value.Year, value.Month, value.Day, value.Hour, value.Minute, value.Second, kind);
 }

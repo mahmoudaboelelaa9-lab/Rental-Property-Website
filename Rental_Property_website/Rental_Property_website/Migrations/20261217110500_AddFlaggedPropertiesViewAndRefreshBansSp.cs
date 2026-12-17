@@ -23,7 +23,7 @@ SELECT
     CONCAT(lu.[FName], N' ', lu.[LName]) AS LandlordName,
     lu.[UserName] AS LandlordUserName,
     COUNT(c.[Complaint_ID]) AS TotalComplaints,
-    SUM(CASE WHEN c.[Status] IN (N'Open', N'In Progress') THEN 1 ELSE 0 END) AS OpenComplaints,
+    COALESCE(SUM(CASE WHEN c.[Status] IN (N'Open', N'In Progress') THEN 1 ELSE 0 END), 0) AS OpenComplaints,
     MAX(c.[Created_At]) AS LatestComplaintAt
 FROM [dbo].[Rental_Property] rp
 INNER JOIN [dbo].[Users] lu ON lu.[User_ID] = rp.[Landlord_ID]
@@ -50,11 +50,17 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @Now DATETIME2(0) = CAST((SYSDATETIMEOFFSET() AT TIME ZONE 'Egypt Standard Time') AS DATETIME2(0));
+    DECLARE @Now DATETIME2(0) = CAST(SYSUTCDATETIME() AS DATETIME2(0));
     DECLARE @AffectedUsers INT = 0;
+    DECLARE @StartedTran BIT = 0;
+
+    IF @@TRANCOUNT = 0
+    BEGIN
+        SET @StartedTran = 1;
+        BEGIN TRANSACTION;
+    END;
 
     BEGIN TRY
-        BEGIN TRANSACTION;
 
         UPDATE u
         SET u.[Account_Status] = CASE WHEN u.[Account_Status] = N'Banned' THEN N'Active' ELSE u.[Account_Status] END,
@@ -76,7 +82,10 @@ BEGIN
           AND p.[Is_Permanent_Ban] = 0
           AND (p.[Ban_End_At] IS NULL OR p.[Ban_End_At] <= @Now);
 
-        COMMIT TRANSACTION;
+        IF @StartedTran = 1
+        BEGIN
+            COMMIT TRANSACTION;
+        END;
 
         IF COALESCE(@Silent, 1) = 0
         BEGIN
@@ -84,7 +93,7 @@ BEGIN
         END;
     END TRY
     BEGIN CATCH
-        IF @@TRANCOUNT > 0
+        IF @StartedTran = 1 AND @@TRANCOUNT > 0
             ROLLBACK TRANSACTION;
         THROW;
     END CATCH;

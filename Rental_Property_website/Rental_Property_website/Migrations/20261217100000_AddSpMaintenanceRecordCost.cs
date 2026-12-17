@@ -106,7 +106,7 @@ BEGIN
             END;
         END;
 
-        DECLARE @Today DATE = CONVERT(DATE, SYSDATETIMEOFFSET() AT TIME ZONE 'Egypt Standard Time');
+        DECLARE @Today DATE = CONVERT(DATE, GETUTCDATE());
         DECLARE @Category NVARCHAR(20) = CASE
             WHEN @Order_ID IS NOT NULL THEN N'Service Order'
             ELSE N'Maintenance'

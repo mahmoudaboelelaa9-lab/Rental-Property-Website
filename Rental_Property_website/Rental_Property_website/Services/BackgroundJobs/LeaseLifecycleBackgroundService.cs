@@ -189,7 +189,7 @@ public sealed class LeaseLifecycleBackgroundService : BackgroundService
         IUserAuthCache userAuthCache,
         CancellationToken ct)
     {
-        var now = AppClock.LocalNow;
+        var now = DateTime.UtcNow;
         var candidateUserIds = await db.Users
             .AsNoTracking()
             .Where(u => u.IsBanned && !u.IsPermanentBan && (u.BanEndAt == null || u.BanEndAt <= now))

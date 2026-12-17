@@ -114,6 +114,11 @@
   --alert-success-border: rgba(34, 197, 94, 0.4);
 }
 
+html,
+body {
+  overflow-x: clip;
+}
+
 body {
   font-family:
     system-ui,
@@ -129,6 +134,21 @@ body {
   transition:
     background-color 0.2s ease,
     color 0.2s ease;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+button {
+  color: inherit;
+  background: transparent;
+  border: 0;
 }
 
 #root {
@@ -392,7 +412,8 @@ select option {
 }
 
 .app-main .page-container {
-  max-width: 1180px;
+  width: 100%;
+  max-width: var(--max-content-width, 1400px);
   margin: 1.5rem auto;
   padding: 0 1.5rem;
 }
@@ -587,20 +608,50 @@ select option {
 
 /* === Layout & Shared UI === */
 .page-container {
-  max-width: 1050px;
+  width: 100%;
+  max-width: var(--max-content-width, 1400px);
   margin: 2rem auto;
-  padding: 0 1rem;
+  padding: 0 1.5rem;
 }
 
 .auth-container {
   display: flex;
+  align-items: center;
   justify-content: center;
-  padding: 3rem 1rem;
+  min-height: calc(100vh - var(--navbar-height, 64px));
+  width: 100%;
+  padding: 2rem 1rem;
 }
 
 .auth-card {
   width: 100%;
   max-width: 480px;
+  padding: 2rem;
+}
+
+.auth-header {
+  margin-bottom: 1.4rem;
+}
+
+.auth-header h1 {
+  font-size: 1.65rem;
+  font-weight: 700;
+  margin-bottom: 0.35rem;
+  color: var(--text-heading);
+}
+
+.auth-header .subtitle,
+.auth-header .muted {
+  margin: 0;
+}
+
+.auth-card .form {
+  gap: 1.05rem;
+}
+
+.auth-card .btn-primary.full-width {
+  padding: 0.72rem 1.15rem;
+  font-size: 0.96rem;
 }
 
 .card {
@@ -611,10 +662,57 @@ select option {
   box-shadow: var(--shadow-card);
 }
 
+.card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+}
+
+.card-title {
+  font-size: 1.15rem;
+  font-weight: 700;
+  margin: 0;
+  color: var(--text-heading);
+}
+
+.info-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 1rem;
+}
+
+.info-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.rating-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.3rem 0.7rem;
+  border-radius: 999px;
+  background: var(--star-bg);
+  border: 1px solid var(--star-border);
+  color: var(--star-color);
+  font-size: 0.84rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
 .subtitle {
   color: var(--text-muted);
   font-size: 0.92rem;
   margin: 0.25rem 0 1rem;
+}
+
+.muted {
+  color: var(--text-muted);
+  font-size: 0.88rem;
 }
 
 .field-hint {
@@ -623,10 +721,24 @@ select option {
   font-weight: 400;
 }
 
+.field-label {
+  display: block;
+  font-size: 0.88rem;
+  font-weight: 500;
+  color: var(--text-body);
+}
+
 .form {
   display: flex;
   flex-direction: column;
-  gap: 0.9rem;
+  gap: 0.95rem;
+}
+
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
 }
 
 .form-row {
@@ -721,16 +833,27 @@ input[readonly] {
 }
 
 .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
   padding: 0.6rem 1.1rem;
   border-radius: 8px;
+  font-family: inherit;
   font-weight: 600;
+  line-height: 1.25;
   cursor: pointer;
   border: 1px solid transparent;
   font-size: 0.92rem;
+  text-decoration: none;
   transition:
     background-color 0.15s ease,
     border-color 0.15s ease,
     color 0.15s ease;
+}
+
+.btn:hover:not(:disabled) {
+  text-decoration: none;
 }
 
 .btn:disabled {
@@ -757,6 +880,17 @@ input[readonly] {
   background: var(--bg-subtle);
 }
 
+.btn-ghost {
+  background: transparent;
+  color: var(--text-secondary);
+  border-color: transparent;
+}
+
+.btn-ghost:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-heading);
+}
+
 .full-width {
   width: 100%;
 }
@@ -764,23 +898,40 @@ input[readonly] {
 .role-toggle {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 0.5rem;
+  gap: 0.65rem;
+  margin-top: 0.35rem;
 }
 
 .role-option {
-  padding: 0.65rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.68rem 1rem;
   border-radius: 8px;
   border: 1px solid var(--border-input);
   background: var(--bg-subtle);
-  color: var(--text-secondary);
+  color: var(--text-body);
+  font-size: 0.92rem;
   font-weight: 600;
   cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.role-option:hover:not(.active) {
+  background: var(--bg-hover);
+  border-color: var(--primary);
+  color: var(--text-heading);
 }
 
 .role-option.active {
-  background: var(--accent-soft-bg);
+  background: var(--primary);
   border-color: var(--primary);
-  color: var(--accent-soft-text);
+  color: var(--text-on-accent);
+  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.25);
 }
 
 .role-badge {
@@ -909,6 +1060,7 @@ input[readonly] {
 }
 
 .toolbar > input[type="text"],
+.toolbar > input[type="search"],
 .toolbar > input:not([type]) {
   flex: 2 1 220px;
   min-width: 200px;
@@ -974,13 +1126,21 @@ th {
 }
 
 .auth-footer {
-  margin-top: 1rem;
+  margin-top: 1.35rem;
   text-align: center;
   font-size: 0.9rem;
   color: var(--text-muted);
 }
 
 @media (max-width: 768px) {
+  .page-container {
+    padding: 0 1rem;
+  }
+
+  .auth-card {
+    padding: 1.45rem;
+  }
+
   .grid-two,
   .form-row,
   .otp-actions {

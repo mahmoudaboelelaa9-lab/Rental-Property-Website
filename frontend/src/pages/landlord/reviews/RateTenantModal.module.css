@@ -60,6 +60,12 @@
   justify-content: center;
 }
 
+.starBtn:hover:not(.starBtnActive) {
+  background: var(--surface-hover);
+  border-color: var(--star-border);
+  color: var(--star-color);
+}
+
 .starBtnActive {
   background: var(--star-bg);
   color: var(--star-color);

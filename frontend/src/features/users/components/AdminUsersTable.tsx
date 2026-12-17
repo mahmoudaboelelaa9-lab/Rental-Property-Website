@@ -1,5 +1,6 @@
 import React from "react";
 import { Link } from "react-router-dom";
+import { StatusBadge } from "../../../components/StatusBadge";
 import { ROUTES } from "../../../constants/routes";
 import { ACCOUNT_STATUSES } from "../../../constants/statuses";
 import { formatDate } from "../../../utils/Formatter";
@@ -25,8 +26,8 @@ export const AdminUsersTable: React.FC<AdminUsersTableProps> = ({
   onOpenPenalty,
 }) => {
   return (
-    <div className="table-wrapper card" style={{ padding: 0 }}>
-      <table className="data-table" data-testid="admin-users-table">
+    <div className="table-wrap">
+      <table data-testid="admin-users-table">
         <thead>
           <tr>
             <th>User</th>
@@ -47,12 +48,12 @@ export const AdminUsersTable: React.FC<AdminUsersTableProps> = ({
                   <strong>
                     <Link to={ROUTES.USER_PROFILE(u.userId)}>{u.fullName}</Link>
                   </strong>
-                  <div className="muted" style={{ fontSize: "0.82rem" }}>
+                  <div className="field-hint">
                     @{u.userName} · {u.email}
                   </div>
                 </td>
                 <td>
-                  <span className="badge">{u.role}</span>
+                  <span className={`role-badge role-${u.role.toLowerCase()}`}>{u.role}</span>
                 </td>
                 <td>
                   <select
@@ -72,7 +73,7 @@ export const AdminUsersTable: React.FC<AdminUsersTableProps> = ({
                 </td>
                 <td>
                   {u.isBanned ? (
-                    <span className="badge badge-danger">
+                    <span className="status-badge status-banned">
                       {u.isPermanentBan
                         ? "Permanent"
                         : u.banEndAt
@@ -80,28 +81,26 @@ export const AdminUsersTable: React.FC<AdminUsersTableProps> = ({
                           : "Banned"}
                     </span>
                   ) : (
-                    <span className="badge badge-success">Clean</span>
+                    <StatusBadge status="Active" />
                   )}
                 </td>
                 <td>
                   <span>{u.priorPenaltyCount} total</span>
                   {u.nonBanPenaltyCount > 0 && (
-                    <div className="muted" style={{ fontSize: "0.78rem" }}>
-                      {u.nonBanPenaltyCount} non-ban
-                    </div>
+                    <div className="field-hint">{u.nonBanPenaltyCount} non-ban</div>
                   )}
                 </td>
                 <td>
                   {u.reviewCount && u.reviewCount > 0 && u.avgRating != null ? (
                     <span>
-                      ★ {u.avgRating.toFixed(1)} ({u.reviewCount})
+                      <span className="stars">★</span> {u.avgRating.toFixed(1)} ({u.reviewCount})
                     </span>
                   ) : (
-                    <span className="muted">—</span>
+                    <span className="field-hint">—</span>
                   )}
                 </td>
                 <td>
-                  <div className="actions-row">
+                  <div className="action-row">
                     <Link to={ROUTES.USER_PROFILE(u.userId)} className="btn btn-outline btn-sm">
                       View
                     </Link>

@@ -73,8 +73,8 @@
 
 @media (max-width: 640px) {
   .backdrop {
-    padding: 0.65rem;
-    align-items: flex-end;
+    padding: 0.75rem;
+    align-items: center;
   }
 
   .dialog {

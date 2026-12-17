@@ -424,9 +424,16 @@ public class DetailedReportService : IDetailedReportService
         if (to.HasValue) expQuery = expQuery.Where(e => e.ExpenseDate <= to.Value);
         var totalExp = await expQuery.SumAsync(e => (decimal?)e.Amount, ct) ?? 0m;
 
-        var overdueRows = await _context.Invoices
+        var todayUtc = DateOnly.FromDateTime(DateTime.UtcNow);
+        var overdueQuery = _context.Invoices
             .AsNoTracking()
-            .Where(i => i.Lease.Application.Property.LandlordId == landlordId && i.Status == "Overdue")
+            .Where(i =>
+                i.Lease.Application.Property.LandlordId == landlordId &&
+                (i.Status == "Overdue" || ((i.Status == "Unpaid" || i.Status == "Partially Paid") && i.DueDate < todayUtc)));
+        if (from.HasValue) overdueQuery = overdueQuery.Where(i => i.DueDate >= from.Value);
+        if (to.HasValue) overdueQuery = overdueQuery.Where(i => i.DueDate <= to.Value);
+
+        var overdueRows = await overdueQuery
             .Select(i => new
             {
                 i.AmountToPay,

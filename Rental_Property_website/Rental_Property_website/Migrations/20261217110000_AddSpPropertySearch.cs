@@ -21,6 +21,11 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
+    IF @MinPrice IS NOT NULL AND @MaxPrice IS NOT NULL AND @MinPrice > @MaxPrice
+    BEGIN
+        THROW 50059, N'Minimum price cannot be greater than maximum price.', 1;
+    END;
+
     DECLARE @TrimmedDistrict NVARCHAR(100) = NULLIF(LTRIM(RTRIM(@District)), N'');
     DECLARE @TrimmedAmenityIDs NVARCHAR(MAX) = NULLIF(LTRIM(RTRIM(@AmenityIDs)), N'');
 

@@ -81,7 +81,7 @@ BEGIN
         END;
 
         DECLARE @Settlement_Invoice_ID INT = NULL;
-        DECLARE @Today DATE = CONVERT(DATE, SYSDATETIMEOFFSET() AT TIME ZONE 'Egypt Standard Time');
+        DECLARE @Today DATE = CONVERT(DATE, GETUTCDATE());
 
         IF @Balance_Billed_To_Tenant > 0
         BEGIN

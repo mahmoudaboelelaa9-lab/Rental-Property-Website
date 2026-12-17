@@ -69,12 +69,12 @@ export const LoginPage: React.FC = () => {
   };
 
   return (
-    <div className="auth-page">
+    <div className="auth-container">
       <PageSeo title="Sign In" description="Sign in to your Sakan rental management account." />
-      <div className="auth-card card">
+      <div className="card auth-card">
         <div className="auth-header">
           <h1>Welcome Back</h1>
-          <p className="muted">Sign in with your username or email address</p>
+          <p className="subtitle">Sign in with your username or email address</p>
         </div>
 
         {banError && (
@@ -97,14 +97,19 @@ export const LoginPage: React.FC = () => {
           </div>
         )}
 
-        <form onSubmit={handleSubmit(onSubmit)} data-testid="login-form" noValidate>
+        <form
+          onSubmit={handleSubmit(onSubmit)}
+          className="form"
+          data-testid="login-form"
+          noValidate
+        >
           <div className="form-group">
             <label htmlFor="login-identifier">Username or Email</label>
             <input
               id="login-identifier"
               type="text"
               autoComplete="username"
-              placeholder="e.g. johndoe or user@gmail.com"
+              placeholder="Enter your username or email"
               aria-invalid={Boolean(errors.identifier)}
               {...register("identifier")}
             />
@@ -133,7 +138,7 @@ export const LoginPage: React.FC = () => {
 
           <button
             type="submit"
-            className="btn btn-primary btn-block"
+            className="btn btn-primary full-width"
             disabled={isSubmitting}
             data-testid="login-submit"
           >

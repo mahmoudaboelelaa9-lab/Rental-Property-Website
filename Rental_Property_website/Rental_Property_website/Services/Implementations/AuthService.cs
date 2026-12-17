@@ -274,7 +274,7 @@ public class AuthService : IAuthService
         // Step 2: Check Ban Status AFTER password succeeds
         if (user.IsBanned)
         {
-            var now = AppClock.LocalNow;
+            var now = DateTime.UtcNow;
 
             if (user.IsPermanentBan)
             {
@@ -295,9 +295,10 @@ public class AuthService : IAuthService
 
             if (user.BanEndAt.HasValue && user.BanEndAt.Value > now)
             {
+                var banEndUtc = AppClock.AsUtc(user.BanEndAt.Value);
                 var reason = await GetLatestActiveBanReasonAsync(user.UserId, ct);
-                var msg = $"Your account is banned until {user.BanEndAt.Value:yyyy-MM-dd HH:mm}.";
-                _logger.LogWarning("Blocked login for temporarily banned User {UserId} until {BanEndAt}.", user.UserId, user.BanEndAt.Value);
+                var msg = $"Your account is banned until {AppClock.ToLocalTime(banEndUtc):yyyy-MM-dd HH:mm}.";
+                _logger.LogWarning("Blocked login for temporarily banned User {UserId} until {BanEndAt}.", user.UserId, banEndUtc);
                 throw new ForbiddenException(
                     msg,
                     "USER_BANNED_TEMPORARY",
@@ -307,7 +308,7 @@ public class AuthService : IAuthService
                         message = msg,
                         reason,
                         isPermanent = false,
-                        banEndAt = user.BanEndAt.Value
+                        banEndAt = banEndUtc
                     });
             }
 

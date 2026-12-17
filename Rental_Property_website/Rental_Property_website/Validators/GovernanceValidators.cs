@@ -92,7 +92,7 @@ public sealed class IssueBanDtoValidator : AbstractValidator<IssueBanDto>
             .WithMessage("A future ban end date and time is required for a temporary ban.");
 
         RuleFor(x => x.BanEndAt)
-            .Must(endAt => !endAt.HasValue || AppClock.ToLocalTime(endAt.Value) > AppClock.LocalNowSeconds)
+            .Must(endAt => !endAt.HasValue || AppClock.ToUtc(endAt.Value) > AppClock.UtcNowSeconds)
             .When(x => !x.IsPermanentBan)
             .WithMessage("Temporary ban end date and time must be in the future.");
     }

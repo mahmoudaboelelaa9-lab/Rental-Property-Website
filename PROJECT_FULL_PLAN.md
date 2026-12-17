@@ -88,11 +88,14 @@ To satisfy the `DB_Project.pdf` requirement of **at least 5 Stored Procedures (3
 
 | # | Migration Name | Stored Procedure | Complexity | Owner | Inputs → Outputs / Core Behavior |
 |---|---|---|---|---|---|
-| 1 | `AddSpPropertySearch` | `sp_Property_Search` | **Simple** | Member 2 | `@District`, `@MinPrice`, `@MaxPrice`, `@MinRooms`, `@AmenityIDs` → Returns `Available` properties joined with Landlord name & aggregated `Property_Review` ratings, ordered by rating desc / price asc |
-| 2 | `AddSpTenantGetInvoices` | `sp_Tenant_GetInvoices` | **Simple** | Member 3 | `@Tenant_ID`, `@Status`, `@Type` → Returns Tenant-only invoices with Property Address, Landlord Name, `Original_Amount`, `Adjustment_Total`, `Amount_To_Pay`, `Paid_Amount`, and `Balance_Due` |
-| 3 | `AddSpLandlordGetFinancialSummary` | `sp_Landlord_GetFinancialSummary` | **Simple** | Member 4 | `@Landlord_ID`, `@From_Date`, `@To_Date` → Returns `Total_Rent_Collected`, `Total_Overdue_Balance`, `Total_Expenses`, and `Net_Income` |
-| 4 | `AddSpApplicationApprove` | `sp_Application_Approve` | **Complex** | Member 3 | `@Landlord_ID`, `@Application_ID`, `@Start_Date`, `@End_Date`, `@Security_Deposit`, `@Terms_And_Conditions`, `@Lease_ID OUTPUT` → Atomic transaction: validates Landlord/Pending/Available → approves application → auto-rejects competing pending apps → creates `Active` `Lease_Contract` → marks property `Rented` → generates initial `Security Deposit` (if > 0) & `Monthly Rent` `Invoices` |
-| 5 | `AddSpMaintenanceRecordCost` | `sp_Maintenance_RecordCost` | **Complex** | Member 4 | `@Req_ID`, `@Amount`, `@Description`, `@Order_ID`, `@Resolution_Method`, `@Mark_Resolved`, `@Expense_ID OUTPUT` → Atomic transaction: resolves property's `Landlord_ID` via `Lease_Contract` → links optional `Service_Order` → inserts/updates Landlord `Expenses` (`Maintenance` or `Service Order`) → updates `Maintenance_Request` (`Actual_Cost`, `Resolution_Method`, `Status = Resolved`, `Resolved_Date`) |
+| 1 | `AddSpPropertySearch` | `sp_Property_Search` | **Simple** | Member 2 | `@District`, `@MinPrice`, `@MaxPrice`, `@MinRooms`, `@AmenityIDs` → Validates `@MinPrice <= @MaxPrice` (`50059`), returns `Available` properties joined with Landlord name & aggregated `Property_Review` ratings, ordered by rating desc / price asc |
+| 2 | `AddSpTenantGetInvoices` | `sp_Tenant_GetInvoices` | **Simple** | Member 3 | `@Tenant_ID`, `@Status`, `@Type` → Returns Tenant-only invoices with Property Address, Landlord Name, `OriginalAmount`, `AdjustmentTotal`, `AmountToPay`, `PaidAmount`, non-negative `BalanceDue`, and `AdjustmentNotes` |
+| 3 | `AddSpLandlordGetFinancialSummary` | `sp_Landlord_GetFinancialSummary` | **Simple** | Member 4 | `@Landlord_ID`, `@From_Date`, `@To_Date` → Validates date range (`50058`), uses UTC `CONVERT(DATE, GETUTCDATE())`, returns PascalCase DTO aliases `TotalRentCollected`, `TotalOverdueBalance`, `TotalExpenses`, and `NetIncome` |
+| 4 | `AddSpApplicationApprove` | `sp_Application_Approve` | **Complex** | Member 3 | `@Landlord_ID`, `@Application_ID`, `@Start_Date`, `@End_Date`, `@Security_Deposit`, `@Terms_And_Conditions`, `@Lease_ID OUTPUT` → Nested-tran-safe atomic transaction using UTC `GETUTCDATE()`: validates Landlord/Pending/Available → approves application → auto-rejects competing pending apps → cancels scheduled viewings → creates `Active` `Lease_Contract` → marks property `Rented` → generates initial `Security Deposit` (if > 0) & `Monthly Rent` `Invoices` |
+| 5 | `AddSpMaintenanceRecordCost` | `sp_Maintenance_RecordCost` | **Complex** | Member 4 | `@Req_ID`, `@Amount`, `@Description`, `@Order_ID`, `@Resolution_Method`, `@Mark_Resolved`, `@Expense_ID OUTPUT` → Nested-tran-safe atomic transaction using UTC `GETUTCDATE()`: resolves property's `Landlord_ID` via `Lease_Contract` → links optional `Service_Order` → inserts/updates Landlord `Expenses` (`Maintenance` or `Service Order`) → updates `Maintenance_Request` (`Actual_Cost`, `Resolution_Method`, `Status = Resolved`, `Resolved_Date`) |
+| 6 | `AddSpInspectionFinalizeDeposit` | `sp_Inspection_FinalizeDeposit` | **Operational SP** | Member 4 | `@Report_ID`, `@Landlord_ID`, `@Due_Days = 7` → Nested-tran-safe atomic transaction using UTC `GETUTCDATE()`: sums `Damage_Record.Cost` vs `Security_Deposit`, creates `Inspection Settlement` Tenant `Invoice` when shortfall > 0, stamps `Inspection_Report.Invoice_ID`, returns settlement breakdown (`ReportId`, `LeaseId`, `SecurityDeposit`, `TotalDamages`, `DepositToReturnToTenant`, `BalanceBilledToTenant`, `SettlementInvoiceId`) |
+| 7 | `AddFlaggedPropertiesViewAndRefreshBansSp` | `sp_Refresh_Expired_Bans` + `vw_Property_Complaint_Count` | **Operational SP & View** | Member 1 / 2 | `@Silent = 1` → Uses UTC `CAST(SYSUTCDATETIME() AS DATETIME2(0))` and nested-tran guard to auto-expire elapsed temporary bans in `Users` & `Penalty`; `vw_Property_Complaint_Count` aggregates `TotalComplaints`, `OpenComplaints`, and `LatestComplaintAt` per property |
+| 8 | `SyncProgrammabilityUtcAndViews` | All 7 SPs + All 4 Views (`vw_*_Ratings` & `vw_Property_Complaint_Count`) | **Idempotent Sync** | Team | Synchronizes UTC timestamps (`GETUTCDATE()` / `SYSUTCDATETIME()`), nested-tran safety, `COALESCE`/`@MinPrice` hardening, and idempotent `CREATE OR ALTER VIEW` definitions for all 4 views & 7 SPs (plus standalone SSMS script `Rental_Property_website/Database/sync_programmability_utc_and_views.sql`) |
 - **Error Handling & Validation:**
   - Every request DTO has a FluentValidation validator returning HTTP `400 Bad Request` with field-level errors.
   - `ExceptionHandlingMiddleware` catches `KeyNotFoundException` (`404`), `UnauthorizedAccessException` (`403`), `InvalidOperationException` / domain exceptions (`400` or `409`), and SQL Server `SqlException` business errors `50051–50066` from the retained SPs (`400`/`409` with clean ProblemDetails messages).
@@ -187,7 +190,7 @@ Menus are organized strictly around **what users do**, never around database tab
 
 ### 3.3 Senior Staff Frontend Engineering Standards & Dedicated Skeleton Loading System (Part 6 Implemented)
 Every screen, modal, table, chart, and form across `frontend/src/` enforces the following 8 production standards:
-1. **TypeScript Strictness & Automated Tooling:** `strict: true`, `noUnusedLocals`, and `noUnusedParameters` in `tsconfig.app.json`; zero `any`; zero `console.*`; ESLint (`--max-warnings 0` including `react-hooks/exhaustive-deps` & React 19 compiler rules); Prettier formatting (`format:check`); and `Husky` + `lint-staged` pre-commit quality gates.
+1. **TypeScript Strictness & Automated Tooling:** `strict: true`, `noUnusedLocals`, and `noUnusedParameters` in `tsconfig.app.json`; zero `any`; zero `console.*`; ESLint (`--max-warnings 0` including `react-hooks/exhaustive-deps` & React 19 compiler rules); and Prettier formatting (`format:check`).
 2. **Feature Colocation, No God Components & Centralized Constants:** Monolithic pages (`LeaseDetailsPage`, `PropertyDetailsPage`, `AdminPropertiesPage`, `AdminInvoicesAuditPage`, `AdminUsersPage`, `LandlordApplicationsPage`, `LandlordPropertyFormPage`, `LandlordServiceMarketplacePage`, `AdminReports` & `LandlordReports`) are decomposed into single-responsibility hooks and subcomponents. Shared limits, routes, statuses, pagination bounds, chart color CSS variables, and env vars (`import.meta.env`) live in `src/constants/`.
 3. **Four UI States & Dedicated Skeleton System (`src/components/skeleton/`):**
    - `Skeleton` / `SkeletonRegion`, `StatCardSkeleton`, `TableSkeleton`, `DetailPageSkeleton`, `CardGridSkeleton`, `ChartSkeleton`, `FormSkeleton`, and `InlineSpinner` (reserved strictly for inline button pending states).
@@ -280,7 +283,7 @@ Every screen, modal, table, chart, and form across `frontend/src/` enforces the 
 - `PropertyModerationService` (Admin):
   - Lists listings by status (`Pending Approval`, `Available`, `Rented`, `Under Maintenance`, `Inactive`).
   - Approves (`Available`) or rejects (`Inactive`) pending listings and stamps moderating `Admin_ID`.
-  - **Required EF Core LINQ Complaint Aggregation:** Lists properties flagged with multiple complaints by projecting `RentalProperties` with nested `RentalApplications -> LeaseContract -> Complaints` to compute `ComplaintCount` and `OpenComplaints` (ordered descending), supporting **Force-Delist** (atomically sets `Status = "Inactive"` and auto-cancels upcoming `Scheduled` viewings on that unit).
+  - **Flagged Properties Complaint Aggregation:** Lists properties flagged with multiple complaints by querying `dbo.vw_Property_Complaint_Count` (`20261217110500_AddFlaggedPropertiesViewAndRefreshBansSp` + `20261217120000_SyncProgrammabilityUtcAndViews`, with EF Core LINQ fallback) to compute `TotalComplaints`, `OpenComplaints`, and `LatestComplaintAt`, supporting **Force-Delist** (atomically sets `Status = "Inactive"` and auto-cancels upcoming `Scheduled` viewings on that unit).
 - `AmenityService`:
   - Public read of all standardized amenities; Admin CRUD (validates unique name, prevents deletion if currently assigned to any property).
 
@@ -296,7 +299,7 @@ Every screen, modal, table, chart, and form across `frontend/src/` enforces the 
 | `PATCH` | `/api/landlord/properties/{id}/status` | L | Sets `Available`, `Under Maintenance`, or `Inactive` (blocked if `Pending Approval` or `Rented`) |
 | `PUT` | `/api/landlord/properties/{id}/amenities` | L | Assigns/replaces standardized amenities for the property |
 | `GET` | `/api/admin/properties` | A | Lists all listings with status/district/landlord filters |
-| `GET` | `/api/admin/properties/flagged` | A | Lists properties ranked by total & open complaint counts via EF Core LINQ |
+| `GET` | `/api/admin/properties/flagged` | A | Lists properties ranked by total & open complaint counts via `dbo.vw_Property_Complaint_Count` (with EF Core LINQ fallback) |
 | `PATCH` | `/api/admin/properties/{id}/approve` | A | Approves pending listing (`Status = Available`, records `Admin_ID`) |
 | `PATCH` | `/api/admin/properties/{id}/reject` | A | Rejects pending listing (`Status = Inactive`, records `Admin_ID`) |
 | `PATCH` | `/api/admin/properties/{id}/force-delist` | A | Force-delists violating/reported listing (`Inactive`) & cancels upcoming viewings |
@@ -530,12 +533,12 @@ Every screen, modal, table, chart, and form across `frontend/src/` enforces the 
   - `AddDamageRecordAsync` / `UpdateDamageRecordAsync` / `DeleteDamageRecordAsync` (Landlord): manages itemized `Damage_Record` entries (`Item_No`, `Description`, `Cost`) while the report is not yet finalized (`InvoiceId == null`).
   - `ConvertDamageToMaintenanceAsync` (Landlord): converts a specific `Damage_Record` `(Report_ID, Item_No)` into a linked `Maintenance_Request` (1:1 per damage item, auto-setting `TenantId` & `LeaseId` from the inspection's lease) so it can be repaired and logged into Landlord `Expenses`.
 - `DepositSettlementService`:
-  - **Required EF Core Transactional Deposit Settlement (`FinalizeDepositSettlementAsync`):**
-    - Executes inside `Database.BeginTransactionAsync()`.
-    - Verifies Landlord owns the inspection's property and `Inspection_Report.Invoice_ID == null` (`409` if already finalized).
-    - Sums `Damage_Record.Cost` via EF Core LINQ (`SumAsync`) and compares against `Lease_Contract.Security_Deposit`.
-    - Computes `Shortfall = Math.Max(0, TotalDamages - SecurityDeposit)` and `RefundDue = Math.Max(0, SecurityDeposit - TotalDamages)`.
-    - If `Shortfall > 0`: creates an `Inspection Settlement` Tenant `Invoice` (**explicitly initializing `OriginalAmount = Shortfall` and `AdjustmentTotal = 0m`**) and updates `Inspection_Report.Invoice_ID = invoice.InvoiceId`.
+  - **Stored Procedure Deposit Settlement (`FinalizeDepositSettlementAsync` via `dbo.sp_Inspection_FinalizeDeposit`):**
+    - Invokes **`dbo.sp_Inspection_FinalizeDeposit`** via EF Core `SqlQueryRaw<DepositSettlementSpRowDto>` (`20261217100500_AddSpInspectionFinalizeDeposit` + `20261217120000_SyncProgrammabilityUtcAndViews`).
+    - Verifies Landlord owns the inspection's property and `Inspection_Report.Invoice_ID == null` (`409` if already finalized), acquiring `UPDLOCK, HOLDLOCK` row locks.
+    - Sums `Damage_Record.Cost` and compares against `Lease_Contract.Security_Deposit`.
+    - Computes `BalanceBilledToTenant = MAX(0, TotalDamages - SecurityDeposit)` and `DepositToReturnToTenant = MAX(0, SecurityDeposit - TotalDamages)`.
+    - If `BalanceBilledToTenant > 0`: inserts an `Inspection Settlement` Tenant `Invoice` (using UTC `CONVERT(DATE, GETUTCDATE())`, initializing `Original_Amount = BalanceBilledToTenant` and `Adjustment_Total = 0m`) and stamps `Inspection_Report.Invoice_ID`.
     - Returns the complete settlement breakdown DTO (`SecurityDeposit`, `TotalDamages`, `BalanceBilledToTenant`, `DepositToReturnToTenant`, `SettlementInvoiceId`).
 
 **Backend Controllers & API Endpoints (`MaintenanceController`, `InspectionsController`):**
@@ -554,7 +557,7 @@ Every screen, modal, table, chart, and form across `frontend/src/` enforces the 
 | `PUT` | `/api/landlord/inspections/{reportId}/damages/{itemNo}` | L | Updates an itemized damage record (before settlement) |
 | `DELETE` | `/api/landlord/inspections/{reportId}/damages/{itemNo}` | L | Removes a damage record (before settlement / if not converted) |
 | `POST` | `/api/landlord/inspections/{reportId}/damages/{itemNo}/to-maintenance` | L | Converts a damage item into a `Maintenance_Request` |
-| `POST` | `/api/landlord/inspections/{reportId}/finalize` | L | Finalizes move-out deposit settlement via EF Core transaction |
+| `POST` | `/api/landlord/inspections/{reportId}/finalize` | L | Finalizes move-out deposit settlement via **`sp_Inspection_FinalizeDeposit`** |
 
 **Frontend Pages & User Flows:**
 - `Tenant/ReportMaintenanceModal` (T): select active lease (by Property Address) + issue description.

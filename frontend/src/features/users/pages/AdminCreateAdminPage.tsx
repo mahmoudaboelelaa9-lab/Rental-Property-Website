@@ -66,7 +66,7 @@ export const AdminCreateAdminPage: React.FC = () => {
       <div className="page-header">
         <div>
           <h1>Create Admin Account</h1>
-          <p className="muted">Provision a verified administrator account directly</p>
+          <p className="subtitle">Provision a verified administrator account directly</p>
         </div>
         <Link to={ROUTES.ADMIN.USERS} className="btn btn-outline btn-sm">
           ← Back to Users
@@ -80,7 +80,12 @@ export const AdminCreateAdminPage: React.FC = () => {
           </div>
         )}
 
-        <form onSubmit={handleSubmit(onSubmit)} data-testid="create-admin-form" noValidate>
+        <form
+          onSubmit={handleSubmit(onSubmit)}
+          className="form"
+          data-testid="create-admin-form"
+          noValidate
+        >
           <div className="form-row">
             <div className="form-group">
               <label htmlFor="admin-fname">First Name</label>

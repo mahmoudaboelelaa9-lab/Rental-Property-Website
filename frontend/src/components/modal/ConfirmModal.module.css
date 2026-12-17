@@ -41,6 +41,10 @@
 }
 
 .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
   padding: 0.55rem 1.05rem;
   border-radius: 8px;
   font-size: 0.9rem;
@@ -95,4 +99,8 @@
   background: var(--accent-warning-bg);
   color: var(--accent-warning);
   border-color: var(--accent-warning);
+}
+
+.btnWarning:hover:not(:disabled) {
+  filter: brightness(0.95);
 }

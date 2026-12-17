@@ -24,7 +24,7 @@ BEGIN
         THROW 50058, N'From date cannot be after to date.', 1;
     END;
 
-    DECLARE @Today DATE = CONVERT(DATE, SYSDATETIMEOFFSET() AT TIME ZONE 'Egypt Standard Time');
+    DECLARE @Today DATE = CONVERT(DATE, GETUTCDATE());
 
     DECLARE @Total_Rent_Collected DECIMAL(12, 2) = 0;
     DECLARE @Total_Overdue_Balance DECIMAL(12, 2) = 0;

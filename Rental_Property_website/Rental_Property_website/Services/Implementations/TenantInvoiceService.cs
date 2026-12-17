@@ -176,6 +176,9 @@ public class TenantInvoiceService : ITenantInvoiceService
         if (detail == null)
             throw new NotFoundException("Invoice not found.");
 
+        if (detail.BalanceDue < 0m)
+            detail.BalanceDue = 0m;
+
         return detail;
     }
 }

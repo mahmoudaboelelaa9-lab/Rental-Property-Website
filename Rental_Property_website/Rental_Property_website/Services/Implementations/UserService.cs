@@ -167,7 +167,7 @@ public class UserService : IUserService
                     ? "Active"
                     : "Unavailable",
             IsBanned = canViewPrivate && user.IsBanned,
-            BanEndAt = canViewPrivate ? user.BanEndAt : null,
+            BanEndAt = canViewPrivate ? AppClock.AsUtc(user.BanEndAt) : null,
             IsPermanentBan = canViewPrivate && user.IsPermanentBan,
             ReviewCount = reviewCount,
             AvgRating = avgRating,
@@ -364,7 +364,7 @@ public class UserService : IUserService
                 Role = userRole,
                 AccountStatus = u.AccountStatus,
                 IsBanned = u.IsBanned,
-                BanEndAt = u.BanEndAt,
+                BanEndAt = AppClock.AsUtc(u.BanEndAt),
                 IsPermanentBan = u.IsPermanentBan,
                 PriorPenaltyCount = penaltyCount,
                 AvgRating = avg,
@@ -506,7 +506,7 @@ public class UserService : IUserService
             Role = role,
             AccountStatus = user.AccountStatus,
             IsBanned = user.IsBanned,
-            BanEndAt = user.BanEndAt,
+            BanEndAt = AppClock.AsUtc(user.BanEndAt),
             IsPermanentBan = user.IsPermanentBan,
             PriorPenaltyCount = priorPenaltyCount
         };
