@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Rental_Property_website.Exceptions;
 
@@ -46,8 +47,18 @@ public sealed class ExceptionHandlingMiddleware
         {
             await WriteErrorAsync(context, StatusCodes.Status400BadRequest, new { message = ex.Message });
         }
+        catch (SqlException ex) when (ex.Number is >= 50051 and <= 50066)
+        {
+            await WriteSqlBusinessErrorAsync(context, ex);
+        }
         catch (DbUpdateException ex)
         {
+            if (ex.InnerException is SqlException sqlEx && sqlEx.Number is >= 50051 and <= 50066)
+            {
+                await WriteSqlBusinessErrorAsync(context, sqlEx);
+                return;
+            }
+
             _logger.LogWarning(ex, "Database update conflict.");
             await WriteErrorAsync(context, StatusCodes.Status409Conflict, new
             {
@@ -62,6 +73,25 @@ public sealed class ExceptionHandlingMiddleware
                 message = "An unexpected internal server error occurred."
             });
         }
+    }
+
+    private static Task WriteSqlBusinessErrorAsync(HttpContext context, SqlException ex)
+    {
+        var statusCode = ex.Number switch
+        {
+            50053 => StatusCodes.Status404NotFound,
+            50054 => StatusCodes.Status403Forbidden,
+            50055 or 50056 or 50057 => StatusCodes.Status409Conflict,
+            _ => StatusCodes.Status400BadRequest
+        };
+
+        return WriteErrorAsync(context, statusCode, new
+        {
+            title = statusCode == StatusCodes.Status409Conflict ? "Conflict" : "Request Error",
+            status = statusCode,
+            message = ex.Message,
+            code = $"SQL_{ex.Number}"
+        });
     }
 
     private static async Task WriteErrorAsync(HttpContext context, int statusCode, object body)

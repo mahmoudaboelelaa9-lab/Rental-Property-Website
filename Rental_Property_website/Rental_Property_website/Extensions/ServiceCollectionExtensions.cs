@@ -24,6 +24,11 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IApplicationService, ApplicationService>();
         services.AddScoped<ILeaseService, LeaseService>();
 
+        // Tenant Billing, Rent Payments & Admin Invoice Adjustments
+        services.AddScoped<ITenantInvoiceService, TenantInvoiceService>();
+        services.AddScoped<IPaymentService, PaymentService>();
+        services.AddScoped<IAdminInvoiceService, AdminInvoiceService>();
+
         // Background Lifecycle Jobs
         services.AddHostedService<ViewingLifecycleBackgroundService>();
 

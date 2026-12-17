@@ -312,6 +312,11 @@ export const LeaseDetailsPage: React.FC = () => {
               Terminate Lease
             </button>
           )}
+          {isTenant && (
+            <Link to="/tenant/invoices" className="btn btn-primary">
+              Pay Invoices
+            </Link>
+          )}
           <Link to={listPath} className="btn btn-outline">
             ← Back to Leases
           </Link>

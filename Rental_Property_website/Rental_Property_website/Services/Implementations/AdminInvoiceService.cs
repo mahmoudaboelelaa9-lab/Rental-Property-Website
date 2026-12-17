@@ -1,0 +1,306 @@
+using Microsoft.EntityFrameworkCore;
+using Rental_Property_website.Data;
+using Rental_Property_website.DTOs.Billing;
+using Rental_Property_website.DTOs.Common;
+using Rental_Property_website.Exceptions;
+using Rental_Property_website.Models;
+using Rental_Property_website.Services.Interfaces;
+
+namespace Rental_Property_website.Services.Implementations;
+
+public class AdminInvoiceService : IAdminInvoiceService
+{
+    private readonly AppDbContext _context;
+
+    public AdminInvoiceService(AppDbContext context)
+    {
+        _context = context;
+    }
+
+    public async Task<PagedResult<AdminInvoiceItemDto>> GetAllInvoicesAsync(
+        string? status = null,
+        string? type = null,
+        string? district = null,
+        int? tenantId = null,
+        string? search = null,
+        int page = 1,
+        int pageSize = 20)
+    {
+        var normalizedStatus = TenantInvoiceService.NormalizeStatus(status);
+        var normalizedType = TenantInvoiceService.NormalizeType(type);
+
+        var safePage = Math.Max(1, page);
+        var safePageSize = Math.Clamp(pageSize, 1, 100);
+
+        var query = _context.Invoices.AsNoTracking().AsQueryable();
+
+        if (normalizedStatus != null)
+            query = query.Where(i => i.Status == normalizedStatus);
+
+        if (normalizedType != null)
+            query = query.Where(i => i.Type == normalizedType);
+
+        if (!string.IsNullOrWhiteSpace(district))
+        {
+            var d = district.Trim().ToLower();
+            query = query.Where(i => i.Lease.Application.Property.District.ToLower().Contains(d));
+        }
+
+        if (tenantId.HasValue)
+            query = query.Where(i => i.Lease.Application.TenantId == tenantId.Value);
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var s = search.Trim().ToLower();
+            query = query.Where(i =>
+                i.Lease.Application.Property.Address.ToLower().Contains(s) ||
+                i.Lease.Application.Property.District.ToLower().Contains(s) ||
+                i.Lease.Application.Tenant.User.Fname.ToLower().Contains(s) ||
+                i.Lease.Application.Tenant.User.Lname.ToLower().Contains(s) ||
+                i.Lease.Application.Property.Landlord.User.Fname.ToLower().Contains(s) ||
+                i.Lease.Application.Property.Landlord.User.Lname.ToLower().Contains(s));
+        }
+
+        var totalCount = await query.CountAsync();
+
+        var items = await query
+            .OrderByDescending(i => i.DueDate)
+            .ThenByDescending(i => i.InvoiceId)
+            .Skip((safePage - 1) * safePageSize)
+            .Take(safePageSize)
+            .Select(i => new AdminInvoiceItemDto
+            {
+                InvoiceId = i.InvoiceId,
+                LeaseId = i.LeaseId,
+                PropertyId = i.Lease.Application.PropertyId,
+                PropertyAddress = i.Lease.Application.Property.Address,
+                District = i.Lease.Application.Property.District,
+                TenantId = i.Lease.Application.TenantId,
+                TenantName = i.Lease.Application.Tenant.User.Fname + " " + i.Lease.Application.Tenant.User.Lname,
+                LandlordName = i.Lease.Application.Property.Landlord.User.Fname + " " + i.Lease.Application.Property.Landlord.User.Lname,
+                IssueDate = i.IssueDate,
+                DueDate = i.DueDate,
+                Type = i.Type,
+                Status = i.Status,
+                OriginalAmount = i.OriginalAmount ?? i.AmountToPay,
+                AdjustmentTotal = i.AdjustmentTotal,
+                AmountToPay = i.AmountToPay,
+                PaidAmount = i.RentPayments
+                    .Where(p => p.Status == "Completed")
+                    .Sum(p => (decimal?)p.AmountPaid) ?? 0m,
+                BalanceDue = i.AmountToPay - (i.RentPayments
+                    .Where(p => p.Status == "Completed")
+                    .Sum(p => (decimal?)p.AmountPaid) ?? 0m),
+                AdjustmentNotes = i.AdjustmentNotes,
+                LastAdjustedAt = i.LastAdjustedAt,
+                LastAdjustedByName = i.LastAdjustedByNavigation != null
+                    ? i.LastAdjustedByNavigation.User.Fname + " " + i.LastAdjustedByNavigation.User.Lname
+                    : null
+            })
+            .ToListAsync();
+
+        return new PagedResult<AdminInvoiceItemDto>
+        {
+            Items = items,
+            TotalCount = totalCount,
+            Page = safePage,
+            PageSize = safePageSize
+        };
+    }
+
+    public Task<InvoiceDetailDto> AdjustInvoiceAsync(int invoiceId, int adminId, AdjustInvoiceDto dto)
+        => AdjustInvoiceInternalAsync(
+            invoiceId,
+            adminId,
+            dto.AdjustmentAmount,
+            dto.Reason,
+            dto.ComplaintId,
+            recordPenalty: true);
+
+    public async Task<InvoiceDetailDto> AdjustInvoiceInternalAsync(
+        int invoiceId,
+        int adminId,
+        decimal adjustmentAmount,
+        string reason,
+        int? complaintId,
+        bool recordPenalty = true)
+    {
+        if (!await _context.Admins.AnyAsync(a => a.UserId == adminId))
+            throw new ForbiddenException("Access denied. Only admins can adjust tenant invoices.");
+
+        if (adjustmentAmount == 0m)
+            throw new BadRequestException("Adjustment amount cannot be zero.");
+
+        if (Math.Abs(adjustmentAmount) > 1000000m)
+            throw new BadRequestException("Adjustment magnitude cannot exceed 1,000,000 EGP.");
+
+        var cleanedReason = reason?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(cleanedReason))
+            throw new BadRequestException("A reason is required for every invoice adjustment.");
+
+        if (cleanedReason.Length > 300)
+            throw new BadRequestException("Adjustment reason cannot exceed 300 characters.");
+
+        if (complaintId.HasValue && !await _context.Complaints.AnyAsync(c => c.ComplaintId == complaintId.Value))
+            throw new NotFoundException("Referenced complaint was not found.");
+
+        var ownsTransaction = _context.Database.CurrentTransaction == null;
+        await using var tx = ownsTransaction ? await _context.Database.BeginTransactionAsync() : null;
+
+        var invoice = await _context.Invoices
+            .Include(i => i.Lease)
+                .ThenInclude(l => l.Application)
+            .Include(i => i.RentPayments)
+            .FirstOrDefaultAsync(i => i.InvoiceId == invoiceId);
+
+        if (invoice == null)
+            throw new NotFoundException("Invoice not found.");
+
+        if (invoice.Status == "Cancelled")
+            throw new BadRequestException("Cannot adjust a cancelled invoice.");
+
+        var newAmountToPay = invoice.AmountToPay + adjustmentAmount;
+        if (newAmountToPay < 0m)
+            throw new BadRequestException($"Adjustment would make the invoice amount negative (Current: {invoice.AmountToPay:N2} EGP, Adjustment: {adjustmentAmount:N2} EGP).");
+
+        var now = AppClock.LocalNow;
+        var today = AppClock.LocalToday;
+
+        invoice.OriginalAmount ??= invoice.AmountToPay;
+        invoice.AdjustmentTotal += adjustmentAmount;
+        invoice.AmountToPay = newAmountToPay;
+        invoice.LastAdjustedBy = adminId;
+        invoice.LastAdjustedAt = now;
+        invoice.AdjustmentNotes = cleanedReason;
+
+        var completedPaid = invoice.RentPayments
+            .Where(p => p.Status == "Completed")
+            .Sum(p => p.AmountPaid);
+
+        invoice.Status = ComputeInvoiceStatus(invoice.AmountToPay, completedPaid, invoice.DueDate, today);
+
+        if (recordPenalty)
+        {
+            var tenantId = invoice.Lease.Application.TenantId;
+            _context.Penalties.Add(new Penalty
+            {
+                TenantId = tenantId,
+                LandlordId = null,
+                InvoiceId = invoice.InvoiceId,
+                ComplaintId = complaintId,
+                AdminId = adminId,
+                Type = adjustmentAmount > 0m ? "Addition" : "Deduction",
+                Amount = Math.Abs(adjustmentAmount),
+                Reason = cleanedReason,
+                IssuedAt = now,
+                IsPermanentBan = false,
+                BanStartAt = null,
+                BanEndAt = null,
+                BanStatus = null,
+                BanLiftedAt = null,
+                BanLiftedBy = null
+            });
+        }
+
+        await _context.SaveChangesAsync();
+
+        if (tx != null)
+            await tx.CommitAsync();
+
+        return await TenantInvoiceService.LoadInvoiceDetailOrThrowAsync(_context, invoice.InvoiceId);
+    }
+
+    public async Task<InvoiceDetailDto> UpdateInvoiceStatusAsync(
+        int invoiceId,
+        int adminId,
+        UpdateInvoiceStatusDto dto)
+    {
+        if (!await _context.Admins.AnyAsync(a => a.UserId == adminId))
+            throw new ForbiddenException("Access denied. Only admins can update invoice status.");
+
+        var normalizedStatus = TenantInvoiceService.NormalizeStatus(dto.Status)
+            ?? throw new BadRequestException("Invoice status is required.");
+
+        var invoice = await _context.Invoices
+            .Include(i => i.RentPayments)
+            .FirstOrDefaultAsync(i => i.InvoiceId == invoiceId);
+
+        if (invoice == null)
+            throw new NotFoundException("Invoice not found.");
+
+        var completedPaid = invoice.RentPayments
+            .Where(p => p.Status == "Completed")
+            .Sum(p => p.AmountPaid);
+
+        if (normalizedStatus == "Cancelled" && completedPaid > 0m)
+            throw new BadRequestException("Cannot cancel an invoice that has completed payments. Refund the completed payment(s) first.");
+
+        if (normalizedStatus == "Paid" && completedPaid < invoice.AmountToPay)
+            throw new BadRequestException($"Cannot mark invoice as Paid while balance due ({invoice.AmountToPay - completedPaid:N2} EGP) remains unpaid.");
+
+        if (normalizedStatus == "Partially Paid" && (completedPaid <= 0m || completedPaid >= invoice.AmountToPay))
+            throw new BadRequestException("Invoice can only be set to Partially Paid when completed payments cover part of the amount due.");
+
+        invoice.Status = normalizedStatus;
+        await _context.SaveChangesAsync();
+
+        return await TenantInvoiceService.LoadInvoiceDetailOrThrowAsync(_context, invoice.InvoiceId);
+    }
+
+    public async Task<InvoiceDetailDto> MarkPaymentRefundedAsync(int paymentId, int adminId)
+    {
+        if (!await _context.Admins.AnyAsync(a => a.UserId == adminId))
+            throw new ForbiddenException("Access denied. Only admins can mark payments as refunded.");
+
+        await using var tx = await _context.Database.BeginTransactionAsync();
+
+        var payment = await _context.RentPayments
+            .Include(p => p.Invoice)
+                .ThenInclude(i => i.RentPayments)
+            .FirstOrDefaultAsync(p => p.PaymentId == paymentId);
+
+        if (payment == null)
+            throw new NotFoundException("Payment record not found.");
+
+        if (payment.Status != "Completed")
+            throw new BadRequestException($"Only completed payments can be marked as Refunded (Current status: {payment.Status}).");
+
+        payment.Status = "Refunded";
+
+        var invoice = payment.Invoice;
+        var remainingCompletedPaid = invoice.RentPayments
+            .Where(p => p.PaymentId != paymentId && p.Status == "Completed")
+            .Sum(p => p.AmountPaid);
+
+        if (invoice.Status != "Cancelled")
+        {
+            invoice.Status = ComputeInvoiceStatus(
+                invoice.AmountToPay,
+                remainingCompletedPaid,
+                invoice.DueDate,
+                AppClock.LocalToday);
+        }
+
+        await _context.SaveChangesAsync();
+        await tx.CommitAsync();
+
+        return await TenantInvoiceService.LoadInvoiceDetailOrThrowAsync(_context, invoice.InvoiceId);
+    }
+
+    private static string ComputeInvoiceStatus(
+        decimal amountToPay,
+        decimal completedPaid,
+        DateOnly dueDate,
+        DateOnly today)
+    {
+        if (amountToPay == 0m && completedPaid == 0m)
+            return "Cancelled";
+        if (completedPaid >= amountToPay)
+            return "Paid";
+        if (completedPaid > 0m)
+            return "Partially Paid";
+        if (dueDate < today)
+            return "Overdue";
+        return "Unpaid";
+    }
+}

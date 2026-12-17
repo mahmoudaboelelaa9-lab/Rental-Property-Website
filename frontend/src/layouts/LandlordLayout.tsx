@@ -7,6 +7,7 @@ export const LANDLORD_NAV_LINKS: NavItem[] = [
   { to: "/landlord/viewings", label: "Viewing Requests" },
   { to: "/landlord/applications", label: "Applications" },
   { to: "/landlord/leases", label: "My Leases" },
+  { to: "/landlord/payments", label: "Rent Payments & Overdue" },
 ];
 
 export const LandlordLayout: React.FC = () => (

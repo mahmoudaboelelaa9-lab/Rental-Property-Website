@@ -7,6 +7,7 @@ export const ADMIN_NAV_LINKS: NavItem[] = [
   { to: "/admin/amenities", label: "Amenities" },
   { to: "/admin/viewings", label: "Viewings" },
   { to: "/admin/leases", label: "Leases" },
+  { to: "/admin/invoices", label: "Invoices & Payments" },
   { to: "/admin/users", label: "Users" },
 ];
 

@@ -1,3 +1,5 @@
+using System.Data;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Rental_Property_website.Data;
 using Rental_Property_website.DTOs.Applications;
@@ -189,7 +191,7 @@ public class ApplicationService : IApplicationService
             };
         }
 
-        var startDate = dto.StartDate ?? application.MoveInDate ?? DateOnly.FromDateTime(DateTime.Today);
+        var startDate = dto.StartDate ?? application.MoveInDate ?? AppClock.LocalToday;
         if (dto.EndDate == null || dto.EndDate.Value <= startDate)
             throw new BadRequestException("End date must be after start date.");
 
@@ -197,109 +199,74 @@ public class ApplicationService : IApplicationService
         if (deposit < 0m || deposit > 1000000m)
             throw new BadRequestException("Security deposit must be between 0 and 1,000,000 EGP.");
 
-        if (!string.IsNullOrWhiteSpace(dto.TermsAndConditions) && dto.TermsAndConditions.Trim().Length > 1000)
+        var cleanedTerms = string.IsNullOrWhiteSpace(dto.TermsAndConditions)
+            ? null
+            : dto.TermsAndConditions.Trim();
+
+        if (cleanedTerms != null && cleanedTerms.Length > 1000)
             throw new BadRequestException("Terms and conditions cannot exceed 1000 characters.");
 
-        if (application.LeaseContract != null)
-            throw new BadRequestException("A lease contract already exists for this application.");
+        await ViewingLifecycleHelper.SyncElapsedViewingsAsync(_context);
 
-        if (application.Property.Status != "Available")
-            throw new BadRequestException("This property is no longer available.");
+        var scheduledViewingsCount = await _context.PropertyViewings
+            .AsNoTracking()
+            .CountAsync(v => v.PropertyId == application.PropertyId && v.Status == "Scheduled");
 
-        var hasActiveLease = await _context.LeaseContracts
-            .AnyAsync(l =>
-                l.Application.PropertyId == application.PropertyId &&
-                (l.Status == "Active" || l.Status == "Pending Termination"));
-        if (hasActiveLease)
-            throw new BadRequestException("This property already has an active lease contract.");
-
-        await using var tx = await _context.Database.BeginTransactionAsync();
-
-        application.Status = "Approved";
-        application.Property.Status = "Rented";
-        if (cleanedNotes != null)
-            application.Notes = cleanedNotes;
-
-        var otherPendingApps = await _context.RentalApplications
-            .Where(a =>
-                a.PropertyId == application.PropertyId &&
-                a.ApplicationId != application.ApplicationId &&
-                a.Status == "Pending")
-            .ToListAsync();
-
-        foreach (var other in otherPendingApps)
+        var leaseIdParam = new SqlParameter("@Lease_ID", SqlDbType.Int)
         {
-            other.Status = "Rejected";
-            other.Notes = "Property was rented to another applicant.";
-        }
-
-        var scheduledViewings = await _context.PropertyViewings
-            .Where(v =>
-                v.PropertyId == application.PropertyId &&
-                v.Status == "Scheduled")
-            .ToListAsync();
-
-        foreach (var viewing in scheduledViewings)
-        {
-            viewing.Status = "Cancelled";
-            viewing.FeedbackNotes = "Automatically cancelled because the property has been rented.";
-        }
-
-        var lease = new LeaseContract
-        {
-            ApplicationId = application.ApplicationId,
-            StartDate = startDate,
-            EndDate = dto.EndDate.Value,
-            SecurityDeposit = deposit,
-            TermsAndConditions = string.IsNullOrWhiteSpace(dto.TermsAndConditions) ? null : dto.TermsAndConditions.Trim(),
-            Status = "Active"
+            Direction = ParameterDirection.Output
         };
 
-        _context.LeaseContracts.Add(lease);
-        await _context.SaveChangesAsync();
-
-        // Generate initial invoices with OriginalAmount = AmountToPay and AdjustmentTotal = 0
-        var today = DateOnly.FromDateTime(DateTime.Today);
-        var dueDate = startDate > today ? startDate : today.AddDays(7);
-        var monthlyRent = application.MonthlyRent ?? application.Property.Price;
-
-        if (deposit > 0)
+        var depositParam = new SqlParameter("@Security_Deposit", SqlDbType.Decimal)
         {
-            _context.Invoices.Add(new Invoice
+            Precision = 12,
+            Scale = 2,
+            Value = deposit
+        };
+
+        await _context.Database.ExecuteSqlRawAsync(
+            "EXEC [dbo].[sp_Application_Approve] @Landlord_ID, @Application_ID, @Start_Date, @End_Date, @Security_Deposit, @Terms_And_Conditions, @Lease_ID OUTPUT",
+            new SqlParameter("@Landlord_ID", SqlDbType.Int) { Value = landlordId },
+            new SqlParameter("@Application_ID", SqlDbType.Int) { Value = applicationId },
+            new SqlParameter("@Start_Date", SqlDbType.Date) { Value = startDate.ToDateTime(TimeOnly.MinValue) },
+            new SqlParameter("@End_Date", SqlDbType.Date) { Value = dto.EndDate.Value.ToDateTime(TimeOnly.MinValue) },
+            depositParam,
+            new SqlParameter("@Terms_And_Conditions", SqlDbType.NVarChar, 1000)
             {
-                LeaseId = lease.LeaseId,
-                IssueDate = today,
-                DueDate = dueDate,
-                AmountToPay = deposit,
-                OriginalAmount = deposit,
-                AdjustmentTotal = 0m,
-                Type = "Security Deposit",
-                Status = "Unpaid"
-            });
+                Value = (object?)cleanedTerms ?? DBNull.Value
+            },
+            leaseIdParam);
+
+        var createdLeaseId = (int)leaseIdParam.Value;
+        _context.ChangeTracker.Clear();
+
+        if (cleanedNotes != null)
+        {
+            var approvedApp = await _context.RentalApplications.FirstOrDefaultAsync(a => a.ApplicationId == applicationId);
+            if (approvedApp != null)
+            {
+                approvedApp.Notes = cleanedNotes;
+                await _context.SaveChangesAsync();
+            }
         }
 
-        _context.Invoices.Add(new Invoice
-        {
-            LeaseId = lease.LeaseId,
-            IssueDate = today,
-            DueDate = dueDate,
-            AmountToPay = monthlyRent,
-            OriginalAmount = monthlyRent,
-            AdjustmentTotal = 0m,
-            Type = "Monthly Rent",
-            Status = "Unpaid"
-        });
+        var lease = await _context.LeaseContracts
+            .AsNoTracking()
+            .FirstAsync(l => l.LeaseId == createdLeaseId);
 
-        await _context.SaveChangesAsync();
-        await tx.CommitAsync();
+        var updatedNotes = await _context.RentalApplications
+            .AsNoTracking()
+            .Where(a => a.ApplicationId == applicationId)
+            .Select(a => a.Notes)
+            .FirstOrDefaultAsync();
 
         return new DecideApplicationResponseDto
         {
             Message = "Application approved and lease contract created.",
-            ApplicationId = application.ApplicationId,
-            Status = application.Status,
-            Notes = application.Notes,
-            CancelledViewingsCount = scheduledViewings.Count,
+            ApplicationId = applicationId,
+            Status = "Approved",
+            Notes = updatedNotes,
+            CancelledViewingsCount = scheduledViewingsCount,
             Lease = new CreatedLeaseBriefDto
             {
                 LeaseId = lease.LeaseId,
