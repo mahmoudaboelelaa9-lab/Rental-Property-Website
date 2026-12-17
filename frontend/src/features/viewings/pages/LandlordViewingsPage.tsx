@@ -3,6 +3,8 @@ import { Link } from "react-router-dom";
 import { extractErrorMessage } from "../../../api/axiosClient";
 import { StatusBadge } from "../../../components/StatusBadge";
 import { isViewingDateTimeInPastOrNow } from "../../../utils/validation";
+import { propertiesApi } from "../../properties/api";
+import type { PropertyItem } from "../../properties/types";
 import { viewingsApi } from "../api";
 import type { PropertyViewing } from "../types";
 
@@ -21,7 +23,9 @@ function getStatusNote(status: string): string {
 
 export const LandlordViewingsPage: React.FC = () => {
   const [viewings, setViewings] = useState<PropertyViewing[]>([]);
+  const [properties, setProperties] = useState<PropertyItem[]>([]);
   const [statusFilter, setStatusFilter] = useState("");
+  const [propertyIdFilter, setPropertyIdFilter] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -34,7 +38,10 @@ export const LandlordViewingsPage: React.FC = () => {
     setLoading(true);
     setError("");
     try {
-      const data = await viewingsApi.getLandlordViewings(statusFilter || undefined);
+      const data = await viewingsApi.getLandlordViewings(
+        statusFilter || undefined,
+        propertyIdFilter ? Number(propertyIdFilter) : undefined
+      );
       setViewings(data);
     } catch (err) {
       setError(extractErrorMessage(err, "Failed to load viewing requests."));
@@ -44,8 +51,12 @@ export const LandlordViewingsPage: React.FC = () => {
   };
 
   useEffect(() => {
+    propertiesApi.getLandlordProperties().then(setProperties).catch(() => {});
+  }, []);
+
+  useEffect(() => {
     fetchViewings();
-  }, [statusFilter]);
+  }, [statusFilter, propertyIdFilter]);
 
   const openCancelModal = (v: PropertyViewing) => {
     setCancellingViewing(v);
@@ -100,6 +111,18 @@ export const LandlordViewingsPage: React.FC = () => {
 
       <div className="card">
         <div className="toolbar">
+          <select
+            aria-label="Filter viewings by property"
+            value={propertyIdFilter}
+            onChange={(e) => setPropertyIdFilter(e.target.value)}
+          >
+            <option value="">All Properties ({properties.length})</option>
+            {properties.map((p) => (
+              <option key={p.propertyId} value={p.propertyId}>
+                {p.address} ({p.district})
+              </option>
+            ))}
+          </select>
           <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
             <option value="">All Statuses</option>
             <option value="Scheduled">Scheduled</option>

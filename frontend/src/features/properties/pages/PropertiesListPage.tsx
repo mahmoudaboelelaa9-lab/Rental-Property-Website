@@ -66,7 +66,7 @@ export const PropertiesListPage: React.FC = () => {
         minRooms: minRooms.trim() !== "" ? Number(minRooms) : undefined,
         amenityId: amenityId ? Number(amenityId) : undefined,
       });
-      setProperties(data);
+      setProperties(data.items);
     } catch (err) {
       setError(extractErrorMessage(err, "Failed to load available properties."));
     } finally {
@@ -90,7 +90,7 @@ export const PropertiesListPage: React.FC = () => {
     setLoading(true);
     propertiesApi
       .browse()
-      .then(setProperties)
+      .then((res) => setProperties(res.items))
       .catch((err) => setError(extractErrorMessage(err, "Failed to load properties.")))
       .finally(() => setLoading(false));
   };

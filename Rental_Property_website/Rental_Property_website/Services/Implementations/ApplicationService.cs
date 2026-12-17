@@ -13,22 +13,28 @@ public class ApplicationService : IApplicationService
 {
     private readonly AppDbContext _context;
 
+    private static readonly HashSet<string> ValidLandlordFilterStatuses = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Pending", "Approved", "Rejected"
+    };
+
     public ApplicationService(AppDbContext context)
     {
         _context = context;
     }
 
-    public async Task<ApplicationResponseDto> CreateAsync(int tenantId, CreateApplicationDto dto)
+    public async Task<ApplicationResponseDto> CreateAsync(int tenantId, CreateApplicationDto dto, CancellationToken ct = default)
     {
         if (dto.PropertyId <= 0)
             throw new BadRequestException("Invalid PropertyId.");
 
-        if (!await _context.Tenants.AnyAsync(t => t.UserId == tenantId))
+        if (!await _context.Tenants.AnyAsync(t => t.UserId == tenantId, ct))
             throw new ForbiddenException("Access denied. Only tenants can submit rental applications.");
 
-        await LeaseLifecycleHelper.SyncExpiredLeasesAsync(_context);
+        await LeaseLifecycleHelper.SyncExpiredLeasesAsync(_context, ct);
 
-        var property = await _context.RentalProperties.FindAsync(dto.PropertyId);
+        var property = await _context.RentalProperties
+            .FirstOrDefaultAsync(p => p.PropertyId == dto.PropertyId, ct);
         if (property == null)
             throw new NotFoundException("Property not found.");
 
@@ -54,7 +60,7 @@ public class ApplicationService : IApplicationService
             a.TenantId == tenantId &&
             a.PropertyId == dto.PropertyId &&
             (a.Status == "Pending" ||
-             (a.Status == "Approved" && (a.LeaseContract == null || a.LeaseContract.Status == "Active" || a.LeaseContract.Status == "Pending Termination"))));
+             (a.Status == "Approved" && (a.LeaseContract == null || a.LeaseContract.Status == "Active" || a.LeaseContract.Status == "Pending Termination"))), ct);
 
         if (alreadyApplied)
             throw new BadRequestException("You already have a pending application or active lease for this property.");
@@ -71,13 +77,13 @@ public class ApplicationService : IApplicationService
         };
 
         _context.RentalApplications.Add(application);
-        await _context.SaveChangesAsync();
+        await _context.SaveChangesAsync(ct);
 
         var tenantName = await _context.Users
             .AsNoTracking()
             .Where(u => u.UserId == tenantId)
             .Select(u => u.Fname + " " + u.Lname)
-            .FirstAsync();
+            .FirstAsync(ct);
 
         return new ApplicationResponseDto
         {
@@ -96,9 +102,9 @@ public class ApplicationService : IApplicationService
         };
     }
 
-    public async Task<List<ApplicationResponseDto>> GetMyTenantApplicationsAsync(int tenantId)
+    public async Task<List<ApplicationResponseDto>> GetMyTenantApplicationsAsync(int tenantId, CancellationToken ct = default)
     {
-        if (!await _context.Tenants.AnyAsync(t => t.UserId == tenantId))
+        if (!await _context.Tenants.AnyAsync(t => t.UserId == tenantId, ct))
             throw new ForbiddenException("Access denied. Only tenants can view tenant applications.");
 
         return await _context.RentalApplications
@@ -120,17 +126,54 @@ public class ApplicationService : IApplicationService
                 Notes = a.Notes,
                 LeaseId = a.LeaseContract != null ? (int?)a.LeaseContract.LeaseId : null
             })
-            .ToListAsync();
+            .ToListAsync(ct);
     }
 
-    public async Task<List<ApplicationResponseDto>> GetMyLandlordApplicationsAsync(int landlordId)
+    public async Task<List<ApplicationResponseDto>> GetMyLandlordApplicationsAsync(
+        int landlordId,
+        string? status = null,
+        int? propertyId = null,
+        CancellationToken ct = default)
     {
-        if (!await _context.Landlords.AnyAsync(l => l.UserId == landlordId))
+        if (!await _context.Landlords.AnyAsync(l => l.UserId == landlordId, ct))
             throw new ForbiddenException("Access denied. Only landlords can view incoming property applications.");
 
-        return await _context.RentalApplications
+        string? normalizedStatus = null;
+        if (!string.IsNullOrWhiteSpace(status))
+        {
+            normalizedStatus = ValidLandlordFilterStatuses
+                .FirstOrDefault(s => s.Equals(status.Trim(), StringComparison.OrdinalIgnoreCase));
+
+            if (normalizedStatus == null)
+                throw new BadRequestException("Invalid status filter. Allowed: Pending, Approved, Rejected.");
+        }
+
+        if (propertyId.HasValue)
+        {
+            var ownerId = await _context.RentalProperties
+                .AsNoTracking()
+                .Where(p => p.PropertyId == propertyId.Value)
+                .Select(p => (int?)p.LandlordId)
+                .FirstOrDefaultAsync(ct);
+
+            if (ownerId == null)
+                throw new NotFoundException("Property not found.");
+
+            if (ownerId.Value != landlordId)
+                throw new ForbiddenException("Access denied. You can only filter applications for your own properties.");
+        }
+
+        var query = _context.RentalApplications
             .AsNoTracking()
-            .Where(a => a.Property.LandlordId == landlordId && a.Status != "Withdrawn")
+            .Where(a => a.Property.LandlordId == landlordId && a.Status != "Withdrawn");
+
+        if (normalizedStatus != null)
+            query = query.Where(a => a.Status == normalizedStatus);
+
+        if (propertyId.HasValue)
+            query = query.Where(a => a.PropertyId == propertyId.Value);
+
+        var items = await query
             .OrderByDescending(a => a.ApplicationId)
             .Select(a => new ApplicationResponseDto
             {
@@ -147,20 +190,47 @@ public class ApplicationService : IApplicationService
                 Notes = a.Notes,
                 LeaseId = a.LeaseContract != null ? (int?)a.LeaseContract.LeaseId : null
             })
-            .ToListAsync();
+            .ToListAsync(ct);
+
+        var tenantIds = items.Select(i => i.TenantId).Distinct().ToList();
+        if (tenantIds.Count > 0)
+        {
+            var ratingsMap = await _context.VwTenantRatings
+                .AsNoTracking()
+                .Where(r => tenantIds.Contains(r.TenantId))
+                .ToDictionaryAsync(
+                    r => r.TenantId,
+                    r => (Avg: r.AvgRating, Count: r.ReviewCount ?? 0),
+                    ct);
+
+            foreach (var item in items)
+            {
+                if (ratingsMap.TryGetValue(item.TenantId, out var rating))
+                {
+                    item.TenantAvgRating = rating.Avg ?? 0m;
+                    item.TenantReviewCount = rating.Count;
+                }
+            }
+        }
+
+        return items;
     }
 
-    public async Task<DecideApplicationResponseDto> DecideAsync(int landlordId, int applicationId, DecideApplicationDto dto)
+    public async Task<DecideApplicationResponseDto> DecideAsync(
+        int landlordId,
+        int applicationId,
+        DecideApplicationDto dto,
+        CancellationToken ct = default)
     {
-        if (!await _context.Landlords.AnyAsync(l => l.UserId == landlordId))
+        if (!await _context.Landlords.AnyAsync(l => l.UserId == landlordId, ct))
             throw new ForbiddenException("Access denied. Only landlords can decide on applications.");
 
-        await LeaseLifecycleHelper.SyncExpiredLeasesAsync(_context);
+        await LeaseLifecycleHelper.SyncExpiredLeasesAsync(_context, ct);
 
         var application = await _context.RentalApplications
             .Include(a => a.Property)
             .Include(a => a.LeaseContract)
-            .FirstOrDefaultAsync(a => a.ApplicationId == applicationId);
+            .FirstOrDefaultAsync(a => a.ApplicationId == applicationId, ct);
 
         if (application == null)
             throw new NotFoundException("Application not found.");
@@ -181,7 +251,7 @@ public class ApplicationService : IApplicationService
             if (cleanedNotes != null)
                 application.Notes = cleanedNotes;
 
-            await _context.SaveChangesAsync();
+            await _context.SaveChangesAsync(ct);
             return new DecideApplicationResponseDto
             {
                 Message = "Application rejected.",
@@ -206,11 +276,11 @@ public class ApplicationService : IApplicationService
         if (cleanedTerms != null && cleanedTerms.Length > 1000)
             throw new BadRequestException("Terms and conditions cannot exceed 1000 characters.");
 
-        await ViewingLifecycleHelper.SyncElapsedViewingsAsync(_context);
+        await ViewingLifecycleHelper.SyncElapsedViewingsAsync(_context, ct);
 
         var scheduledViewingsCount = await _context.PropertyViewings
             .AsNoTracking()
-            .CountAsync(v => v.PropertyId == application.PropertyId && v.Status == "Scheduled");
+            .CountAsync(v => v.PropertyId == application.PropertyId && v.Status == "Scheduled", ct);
 
         var leaseIdParam = new SqlParameter("@Lease_ID", SqlDbType.Int)
         {
@@ -226,39 +296,43 @@ public class ApplicationService : IApplicationService
 
         await _context.Database.ExecuteSqlRawAsync(
             "EXEC [dbo].[sp_Application_Approve] @Landlord_ID, @Application_ID, @Start_Date, @End_Date, @Security_Deposit, @Terms_And_Conditions, @Lease_ID OUTPUT",
-            new SqlParameter("@Landlord_ID", SqlDbType.Int) { Value = landlordId },
-            new SqlParameter("@Application_ID", SqlDbType.Int) { Value = applicationId },
-            new SqlParameter("@Start_Date", SqlDbType.Date) { Value = startDate.ToDateTime(TimeOnly.MinValue) },
-            new SqlParameter("@End_Date", SqlDbType.Date) { Value = dto.EndDate.Value.ToDateTime(TimeOnly.MinValue) },
-            depositParam,
-            new SqlParameter("@Terms_And_Conditions", SqlDbType.NVarChar, 1000)
+            new object[]
             {
-                Value = (object?)cleanedTerms ?? DBNull.Value
+                new SqlParameter("@Landlord_ID", SqlDbType.Int) { Value = landlordId },
+                new SqlParameter("@Application_ID", SqlDbType.Int) { Value = applicationId },
+                new SqlParameter("@Start_Date", SqlDbType.Date) { Value = startDate.ToDateTime(TimeOnly.MinValue) },
+                new SqlParameter("@End_Date", SqlDbType.Date) { Value = dto.EndDate.Value.ToDateTime(TimeOnly.MinValue) },
+                depositParam,
+                new SqlParameter("@Terms_And_Conditions", SqlDbType.NVarChar, 1000)
+                {
+                    Value = (object?)cleanedTerms ?? DBNull.Value
+                },
+                leaseIdParam
             },
-            leaseIdParam);
+            ct);
 
         var createdLeaseId = (int)leaseIdParam.Value;
         _context.ChangeTracker.Clear();
 
         if (cleanedNotes != null)
         {
-            var approvedApp = await _context.RentalApplications.FirstOrDefaultAsync(a => a.ApplicationId == applicationId);
+            var approvedApp = await _context.RentalApplications.FirstOrDefaultAsync(a => a.ApplicationId == applicationId, ct);
             if (approvedApp != null)
             {
                 approvedApp.Notes = cleanedNotes;
-                await _context.SaveChangesAsync();
+                await _context.SaveChangesAsync(ct);
             }
         }
 
         var lease = await _context.LeaseContracts
             .AsNoTracking()
-            .FirstAsync(l => l.LeaseId == createdLeaseId);
+            .FirstAsync(l => l.LeaseId == createdLeaseId, ct);
 
         var updatedNotes = await _context.RentalApplications
             .AsNoTracking()
             .Where(a => a.ApplicationId == applicationId)
             .Select(a => a.Notes)
-            .FirstOrDefaultAsync();
+            .FirstOrDefaultAsync(ct);
 
         return new DecideApplicationResponseDto
         {
@@ -280,14 +354,18 @@ public class ApplicationService : IApplicationService
         };
     }
 
-    public async Task<CancelApplicationResponseDto> CancelAsync(int tenantId, int applicationId, string? notes)
+    public async Task<CancelApplicationResponseDto> CancelAsync(
+        int tenantId,
+        int applicationId,
+        string? notes,
+        CancellationToken ct = default)
     {
-        if (!await _context.Tenants.AnyAsync(t => t.UserId == tenantId))
+        if (!await _context.Tenants.AnyAsync(t => t.UserId == tenantId, ct))
             throw new ForbiddenException("Access denied. Only tenants can cancel applications.");
 
         var application = await _context.RentalApplications
             .Include(a => a.LeaseContract)
-            .FirstOrDefaultAsync(a => a.ApplicationId == applicationId);
+            .FirstOrDefaultAsync(a => a.ApplicationId == applicationId, ct);
 
         if (application == null)
             throw new NotFoundException("Application not found.");
@@ -310,7 +388,7 @@ public class ApplicationService : IApplicationService
         }
 
         application.Status = "Withdrawn";
-        await _context.SaveChangesAsync();
+        await _context.SaveChangesAsync(ct);
 
         return new CancelApplicationResponseDto
         {

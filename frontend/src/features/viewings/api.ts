@@ -31,9 +31,9 @@ export const viewingsApi = {
     return data;
   },
 
-  async getLandlordViewings(status?: string): Promise<PropertyViewing[]> {
+  async getLandlordViewings(status?: string, propertyId?: number): Promise<PropertyViewing[]> {
     const { data } = await apiClient.get<PropertyViewing[]>("/landlord/viewings", {
-      params: { status: status || undefined },
+      params: { status: status || undefined, propertyId: propertyId ?? undefined },
     });
     return data;
   },

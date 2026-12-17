@@ -4,13 +4,22 @@ import { extractErrorMessage } from "../../../api/axiosClient";
 import { useAuth } from "../../../auth/AuthContext";
 import { ConfirmDialog } from "../../../components/ConfirmDialog";
 import { StatusBadge } from "../../../components/StatusBadge";
+import { RateTenantModal } from "../../../pages/landlord/reviews/RateTenantModal";
+import { SubmitReviewModal } from "../../../pages/tenant/reviews/SubmitReviewModal";
+import { LandlordReviewAPIs } from "../../../services/apis/landlord/LandlordReviewAPIs";
+import { TenantReviewAPIs } from "../../../services/apis/tenant/TenantReviewAPIs";
+import type {
+  LandlordReviewItem,
+  PropertyReviewItem,
+  TenantReviewItem,
+} from "../../../types/dtos/ReviewDtos";
 import {
   blockInvalidNumericKeys,
   MAX_NUMERIC_VALUE,
   validateNumberRange,
 } from "../../../utils/validation";
 import { leasesApi } from "../api";
-import type { LeaseDetail } from "../types";
+import type { LeaseDetail, LeaseOccupant } from "../types";
 
 type LeaseActionKind = "request" | "cancel" | "approve" | "reject" | "terminate";
 
@@ -42,12 +51,20 @@ export const LeaseDetailsPage: React.FC = () => {
   const [editTerms, setEditTerms] = useState("");
   const [savingLease, setSavingLease] = useState(false);
 
-  // Occupant form state
+  // Occupant form state (add or edit)
+  const [editingOccupantNo, setEditingOccupantNo] = useState<number | null>(null);
   const [fname, setFname] = useState("");
   const [lname, setLname] = useState("");
   const [relationship, setRelationship] = useState("");
   const [dateOfBirth, setDateOfBirth] = useState("");
-  const [addingOccupant, setAddingOccupant] = useState(false);
+  const [savingOccupant, setSavingOccupant] = useState(false);
+
+  // Review modals state
+  const [tenantReviewModalOpen, setTenantReviewModalOpen] = useState(false);
+  const [existingPropReview, setExistingPropReview] = useState<PropertyReviewItem | null>(null);
+  const [existingLandlordReview, setExistingLandlordReview] = useState<LandlordReviewItem | null>(null);
+  const [rateTenantModalOpen, setRateTenantModalOpen] = useState(false);
+  const [existingTenantRating, setExistingTenantRating] = useState<TenantReviewItem | null>(null);
 
   const applyLeaseData = (data: LeaseDetail) => {
     setLease(data);
@@ -146,29 +163,55 @@ export const LeaseDetailsPage: React.FC = () => {
     }
   };
 
-  const handleAddOccupant = async (e: React.FormEvent) => {
+  const resetOccupantForm = () => {
+    setEditingOccupantNo(null);
+    setFname("");
+    setLname("");
+    setRelationship("");
+    setDateOfBirth("");
+  };
+
+  const startEditOccupant = (occ: LeaseOccupant) => {
+    setEditingOccupantNo(occ.occupantNo);
+    setFname(occ.fname);
+    setLname(occ.lname);
+    setRelationship(occ.relationship || "");
+    setDateOfBirth(occ.dateOfBirth || "");
+    setError("");
+    setSuccess("");
+  };
+
+  const handleSaveOccupant = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!lease) return;
     setError("");
     setSuccess("");
-    setAddingOccupant(true);
+    setSavingOccupant(true);
     try {
-      await leasesApi.addOccupant(lease.leaseId, {
+      const payload = {
         fname: fname.trim(),
         lname: lname.trim(),
         relationship: relationship.trim() || null,
         dateOfBirth: dateOfBirth || null,
-      });
-      setFname("");
-      setLname("");
-      setRelationship("");
-      setDateOfBirth("");
-      setSuccess("Occupant added successfully.");
+      };
+      if (editingOccupantNo != null) {
+        await leasesApi.updateOccupant(lease.leaseId, editingOccupantNo, payload);
+        setSuccess("Occupant updated successfully.");
+      } else {
+        await leasesApi.addOccupant(lease.leaseId, payload);
+        setSuccess("Occupant added successfully.");
+      }
+      resetOccupantForm();
       await fetchLease();
     } catch (err) {
-      setError(extractErrorMessage(err, "Failed to add occupant."));
+      setError(
+        extractErrorMessage(
+          err,
+          editingOccupantNo != null ? "Failed to update occupant." : "Failed to add occupant."
+        )
+      );
     } finally {
-      setAddingOccupant(false);
+      setSavingOccupant(false);
     }
   };
 
@@ -179,11 +222,45 @@ export const LeaseDetailsPage: React.FC = () => {
     setSuccess("");
     try {
       await leasesApi.removeOccupant(lease.leaseId, occupantNo);
+      if (editingOccupantNo === occupantNo) {
+        resetOccupantForm();
+      }
       setSuccess("Occupant removed.");
       await fetchLease();
     } catch (err) {
       setError(extractErrorMessage(err, "Failed to remove occupant."));
     }
+  };
+
+  const openTenantWriteReview = async () => {
+    if (!lease) return;
+    try {
+      const overview = await TenantReviewAPIs.getMyOverview();
+      setExistingPropReview(
+        overview.propertyReviews.find((r) => r.propertyId === lease.property.propertyId) ?? null
+      );
+      setExistingLandlordReview(
+        overview.landlordReviews.find((r) => r.landlordId === lease.property.landlordId) ?? null
+      );
+    } catch {
+      setExistingPropReview(null);
+      setExistingLandlordReview(null);
+    }
+    setTenantReviewModalOpen(true);
+  };
+
+  const openLandlordRateTenant = async () => {
+    if (!lease) return;
+    try {
+      const summary = await LandlordReviewAPIs.getTenantReviews(lease.tenantId, {
+        page: 1,
+        pageSize: 1,
+      });
+      setExistingTenantRating(summary.myReview ?? null);
+    } catch {
+      setExistingTenantRating(null);
+    }
+    setRateTenantModalOpen(true);
   };
 
   if (loading) {
@@ -208,7 +285,8 @@ export const LeaseDetailsPage: React.FC = () => {
   const isActive = lease.status === "Active";
   const isPendingTermination = lease.status === "Pending Termination";
   const isOngoing = isActive || isPendingTermination;
-  const canEditOccupants = isOngoing && (isLandlord || isAdmin);
+  const canEditOccupants = isOngoing && (isTenant || isLandlord || isAdmin);
+  const totalHeadcount = 1 + lease.occupants.length;
 
   const dialogConfig = (() => {
     switch (pendingAction) {
@@ -334,6 +412,13 @@ export const LeaseDetailsPage: React.FC = () => {
               <Link to={`/tenant/complaints?leaseId=${lease.leaseId}`} className="btn btn-outline">
                 File Complaint
               </Link>
+              <button
+                type="button"
+                className="btn btn-outline"
+                onClick={() => void openTenantWriteReview()}
+              >
+                Write Review
+              </button>
             </>
           )}
           {isLandlord && (
@@ -347,6 +432,13 @@ export const LeaseDetailsPage: React.FC = () => {
               <Link to={`/landlord/complaints?leaseId=${lease.leaseId}`} className="btn btn-outline">
                 File Complaint
               </Link>
+              <button
+                type="button"
+                className="btn btn-outline"
+                onClick={() => void openLandlordRateTenant()}
+              >
+                Rate Tenant
+              </button>
             </>
           )}
           <Link to={listPath} className="btn btn-outline">
@@ -490,10 +582,10 @@ export const LeaseDetailsPage: React.FC = () => {
 
         <div className="card">
           <h3>
-            Additional Occupants ({lease.occupants.length}
+            Additional Occupants ({lease.occupants.length} co-occupants · {totalHeadcount}
             {lease.property.maxOccupants != null
-              ? ` / ${lease.property.maxOccupants} max`
-              : ""}
+              ? ` / ${lease.property.maxOccupants} total max`
+              : " total"}
             )
           </h3>
 
@@ -509,7 +601,8 @@ export const LeaseDetailsPage: React.FC = () => {
                     <th>Name</th>
                     <th>Relationship</th>
                     <th>Date of Birth</th>
-                    {canEditOccupants && <th>Action</th>}
+                    <th>Age</th>
+                    {canEditOccupants && <th>Actions</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -518,14 +611,25 @@ export const LeaseDetailsPage: React.FC = () => {
                       <td>{occ.fullName}</td>
                       <td>{occ.relationship || "—"}</td>
                       <td>{occ.dateOfBirth || "—"}</td>
+                      <td>{occ.age != null ? `${occ.age} yrs` : "—"}</td>
                       {canEditOccupants && (
                         <td>
-                          <button
-                            className="btn btn-danger btn-sm"
-                            onClick={() => handleRemoveOccupant(occ.occupantNo)}
-                          >
-                            Remove
-                          </button>
+                          <div className="action-row">
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-sm"
+                              onClick={() => startEditOccupant(occ)}
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-danger btn-sm"
+                              onClick={() => handleRemoveOccupant(occ.occupantNo)}
+                            >
+                              Remove
+                            </button>
+                          </div>
                         </td>
                       )}
                     </tr>
@@ -538,8 +642,8 @@ export const LeaseDetailsPage: React.FC = () => {
           {canEditOccupants && (
             <>
               <hr className="divider" />
-              <h4>Add Occupant</h4>
-              <form onSubmit={handleAddOccupant} className="form" style={{ marginTop: "0.75rem" }}>
+              <h4>{editingOccupantNo != null ? "Edit Occupant" : "Add Occupant"}</h4>
+              <form onSubmit={handleSaveOccupant} className="form" style={{ marginTop: "0.75rem" }}>
                 <div className="form-row">
                   <label>
                     First Name *
@@ -577,9 +681,24 @@ export const LeaseDetailsPage: React.FC = () => {
                   </label>
                 </div>
 
-                <button type="submit" className="btn btn-primary" disabled={addingOccupant}>
-                  {addingOccupant ? "Adding..." : "Add Occupant"}
-                </button>
+                <div className="action-row">
+                  <button type="submit" className="btn btn-primary" disabled={savingOccupant}>
+                    {savingOccupant
+                      ? "Saving..."
+                      : editingOccupantNo != null
+                      ? "Update Occupant"
+                      : "Add Occupant"}
+                  </button>
+                  {editingOccupantNo != null && (
+                    <button
+                      type="button"
+                      className="btn btn-outline"
+                      onClick={resetOccupantForm}
+                    >
+                      Cancel Edit
+                    </button>
+                  )}
+                </div>
               </form>
             </>
           )}
@@ -595,6 +714,27 @@ export const LeaseDetailsPage: React.FC = () => {
         busy={actionBusy}
         onConfirm={handleConfirmLeaseAction}
         onCancel={() => setPendingAction(null)}
+      />
+
+      <SubmitReviewModal
+        open={tenantReviewModalOpen}
+        propertyId={lease.property.propertyId}
+        propertyAddress={lease.property.address}
+        landlordId={lease.property.landlordId}
+        landlordName={lease.property.landlordName}
+        existingPropertyReview={existingPropReview}
+        existingLandlordReview={existingLandlordReview}
+        onSuccess={(msg) => setSuccess(msg)}
+        onClose={() => setTenantReviewModalOpen(false)}
+      />
+
+      <RateTenantModal
+        open={rateTenantModalOpen}
+        tenantId={lease.tenantId}
+        tenantName={lease.tenantName}
+        existingReview={existingTenantRating}
+        onSuccess={(msg) => setSuccess(msg)}
+        onClose={() => setRateTenantModalOpen(false)}
       />
     </div>
   );

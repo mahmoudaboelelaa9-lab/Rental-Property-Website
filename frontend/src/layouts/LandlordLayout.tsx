@@ -7,6 +7,8 @@ export const LANDLORD_NAV_LINKS: NavItem[] = [
   { to: "/landlord/viewings", label: "Viewing Requests", icon: "calendar", section: "Portfolio" },
   { to: "/landlord/applications", label: "Applications", icon: "file-text", section: "Portfolio" },
   { to: "/landlord/leases", label: "My Leases", icon: "clipboard", section: "Portfolio" },
+  { to: "/landlord/tenants", label: "My Tenants", icon: "users", section: "Portfolio" },
+  { to: "/landlord/reviews", label: "Reviews & Ratings", icon: "star", section: "Portfolio" },
   { to: "/landlord/payments", label: "Rent Payments", icon: "credit-card", section: "Finance" },
   { to: "/landlord/overdue", label: "Overdue Balances", icon: "alert-circle", section: "Finance" },
   { to: "/landlord/expenses", label: "Property Expenses", icon: "wallet", section: "Finance" },

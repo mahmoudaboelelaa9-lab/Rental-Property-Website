@@ -20,38 +20,56 @@ public class LeasesController : ControllerBase
 
     [HttpGet("mine")]
     [Authorize(Roles = "Tenant,Landlord")]
-    public async Task<ActionResult<List<LeaseSummaryDto>>> GetMyLeases([FromQuery] string? status = null)
-        => Ok(await _leaseService.GetMyLeasesAsync(User.GetRequiredUserId(), status));
+    public async Task<ActionResult<List<LeaseSummaryDto>>> GetMyLeases(
+        [FromQuery] string? status = null,
+        CancellationToken ct = default)
+        => Ok(await _leaseService.GetMyLeasesAsync(User.GetRequiredUserId(), status, ct));
 
     [HttpGet("{leaseId:int}")]
-    public async Task<ActionResult<LeaseDetailDto>> GetById(int leaseId)
-        => Ok(await _leaseService.GetByIdAsync(User.GetRequiredUserId(), User.GetRole(), leaseId));
+    public async Task<ActionResult<LeaseDetailDto>> GetById(int leaseId, CancellationToken ct)
+        => Ok(await _leaseService.GetByIdAsync(User.GetRequiredUserId(), User.GetRole(), leaseId, ct));
+
+    [HttpGet("{leaseId:int}/occupants")]
+    public async Task<ActionResult<List<LeaseOccupantDto>>> GetOccupants(int leaseId, CancellationToken ct)
+        => Ok(await _leaseService.GetOccupantsAsync(User.GetRequiredUserId(), User.GetRole(), leaseId, ct));
 
     [HttpPost("{leaseId:int}/occupants")]
-    [Authorize(Roles = "Landlord,Admin")]
-    public async Task<ActionResult<LeaseOccupantDto>> AddOccupant(int leaseId, [FromBody] AddOccupantDto dto)
-        => Ok(await _leaseService.AddOccupantAsync(User.GetRequiredUserId(), User.GetRole(), leaseId, dto));
+    [Authorize(Roles = "Tenant,Landlord,Admin")]
+    public async Task<ActionResult<LeaseOccupantDto>> AddOccupant(
+        int leaseId,
+        [FromBody] AddOccupantDto dto,
+        CancellationToken ct)
+        => Ok(await _leaseService.AddOccupantAsync(User.GetRequiredUserId(), User.GetRole(), leaseId, dto, ct));
+
+    [HttpPut("{leaseId:int}/occupants/{occupantNo:int}")]
+    [Authorize(Roles = "Tenant,Landlord,Admin")]
+    public async Task<ActionResult<LeaseOccupantDto>> UpdateOccupant(
+        int leaseId,
+        int occupantNo,
+        [FromBody] AddOccupantDto dto,
+        CancellationToken ct)
+        => Ok(await _leaseService.UpdateOccupantAsync(User.GetRequiredUserId(), User.GetRole(), leaseId, occupantNo, dto, ct));
 
     [HttpDelete("{leaseId:int}/occupants/{occupantNo:int}")]
-    [Authorize(Roles = "Landlord,Admin")]
-    public async Task<IActionResult> RemoveOccupant(int leaseId, int occupantNo)
+    [Authorize(Roles = "Tenant,Landlord,Admin")]
+    public async Task<IActionResult> RemoveOccupant(int leaseId, int occupantNo, CancellationToken ct)
     {
-        await _leaseService.RemoveOccupantAsync(User.GetRequiredUserId(), User.GetRole(), leaseId, occupantNo);
+        await _leaseService.RemoveOccupantAsync(User.GetRequiredUserId(), User.GetRole(), leaseId, occupantNo, ct);
         return Ok(new { message = "Occupant removed successfully." });
     }
 
     [HttpPatch("{leaseId:int}/request-termination")]
     [Authorize(Roles = "Landlord")]
-    public async Task<ActionResult<LeaseDetailDto>> RequestTermination(int leaseId)
-        => Ok(await _leaseService.RequestTerminationAsync(User.GetRequiredUserId(), leaseId));
+    public async Task<ActionResult<LeaseDetailDto>> RequestTermination(int leaseId, CancellationToken ct)
+        => Ok(await _leaseService.RequestTerminationAsync(User.GetRequiredUserId(), leaseId, ct));
 
     [HttpPatch("{leaseId:int}/cancel-termination-request")]
     [Authorize(Roles = "Landlord")]
-    public async Task<ActionResult<LeaseDetailDto>> CancelTerminationRequest(int leaseId)
-        => Ok(await _leaseService.CancelTerminationRequestAsync(User.GetRequiredUserId(), leaseId));
+    public async Task<ActionResult<LeaseDetailDto>> CancelTerminationRequest(int leaseId, CancellationToken ct)
+        => Ok(await _leaseService.CancelTerminationRequestAsync(User.GetRequiredUserId(), leaseId, ct));
 
     [HttpPatch("{leaseId:int}/terminate")]
     [Authorize(Roles = "Admin")]
-    public async Task<ActionResult<LeaseDetailDto>> Terminate(int leaseId)
-        => Ok(await _leaseService.TerminateByAdminAsync(User.GetRequiredUserId(), leaseId));
+    public async Task<ActionResult<LeaseDetailDto>> Terminate(int leaseId, CancellationToken ct)
+        => Ok(await _leaseService.TerminateByAdminAsync(User.GetRequiredUserId(), leaseId, ct));
 }

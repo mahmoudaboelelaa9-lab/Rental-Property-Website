@@ -27,6 +27,12 @@ public class UpdateViewingStatusDto
     public string? FeedbackNotes { get; set; }
 }
 
+public class CancelViewingDto
+{
+    [MaxLength(500)]
+    public string? FeedbackNotes { get; set; }
+}
+
 public class ViewingResponseDto
 {
     public int TenantId { get; set; }

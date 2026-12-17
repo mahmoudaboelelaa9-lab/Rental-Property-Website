@@ -25,8 +25,16 @@ export const applicationsApi = {
     return data;
   },
 
-  async getLandlordApplications(): Promise<RentalApplicationItem[]> {
-    const { data } = await apiClient.get<RentalApplicationItem[]>("/landlord/applications");
+  async getLandlordApplications(params?: {
+    status?: string;
+    propertyId?: number;
+  }): Promise<RentalApplicationItem[]> {
+    const { data } = await apiClient.get<RentalApplicationItem[]>("/landlord/applications", {
+      params: {
+        status: params?.status || undefined,
+        propertyId: params?.propertyId ?? undefined,
+      },
+    });
     return data;
   },
 

@@ -2,6 +2,8 @@ export interface RentalApplicationItem {
   applicationId: number;
   tenantId: number;
   tenantName: string;
+  tenantAvgRating?: number | null;
+  tenantReviewCount?: number;
   propertyId: number;
   propertyAddress: string;
   propertyDistrict: string;

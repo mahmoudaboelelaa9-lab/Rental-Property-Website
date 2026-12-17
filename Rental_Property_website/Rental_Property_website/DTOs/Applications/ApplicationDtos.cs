@@ -39,6 +39,8 @@ public class ApplicationResponseDto
     public int ApplicationId { get; set; }
     public int TenantId { get; set; }
     public string TenantName { get; set; } = string.Empty;
+    public decimal? TenantAvgRating { get; set; }
+    public int TenantReviewCount { get; set; }
     public int PropertyId { get; set; }
     public string PropertyAddress { get; set; } = string.Empty;
     public string PropertyDistrict { get; set; } = string.Empty;

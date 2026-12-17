@@ -6,6 +6,8 @@ import {
   MAX_NUMERIC_VALUE,
   validateNumberRange,
 } from "../../../utils/validation";
+import { propertiesApi } from "../../properties/api";
+import type { PropertyItem } from "../../properties/types";
 import { applicationsApi } from "../api";
 import type { RentalApplicationItem } from "../types";
 
@@ -32,6 +34,9 @@ function getOneYearLaterStr(start: string): string {
 
 export const LandlordApplicationsPage: React.FC = () => {
   const [applications, setApplications] = useState<RentalApplicationItem[]>([]);
+  const [properties, setProperties] = useState<PropertyItem[]>([]);
+  const [statusFilter, setStatusFilter] = useState("");
+  const [propertyIdFilter, setPropertyIdFilter] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -49,7 +54,10 @@ export const LandlordApplicationsPage: React.FC = () => {
     setLoading(true);
     setError("");
     try {
-      const data = await applicationsApi.getLandlordApplications();
+      const data = await applicationsApi.getLandlordApplications({
+        status: statusFilter || undefined,
+        propertyId: propertyIdFilter ? Number(propertyIdFilter) : undefined,
+      });
       setApplications(data);
     } catch (err) {
       setError(extractErrorMessage(err, "Failed to load incoming applications."));
@@ -59,8 +67,12 @@ export const LandlordApplicationsPage: React.FC = () => {
   };
 
   useEffect(() => {
-    fetchApplications();
+    propertiesApi.getLandlordProperties().then(setProperties).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    void fetchApplications();
+  }, [statusFilter, propertyIdFilter]);
 
   const openDecisionForm = (app: RentalApplicationItem, mode: "approve" | "reject") => {
     const defaultStart = app.moveInDate || getLocalTodayStr();
@@ -233,7 +245,41 @@ export const LandlordApplicationsPage: React.FC = () => {
 
       <div className="card">
         <div className="toolbar">
-          <button className="btn btn-outline" onClick={fetchApplications}>
+          <select
+            aria-label="Filter applications by property"
+            value={propertyIdFilter}
+            onChange={(e) => setPropertyIdFilter(e.target.value)}
+          >
+            <option value="">All Properties ({properties.length})</option>
+            {properties.map((p) => (
+              <option key={p.propertyId} value={p.propertyId}>
+                {p.address} ({p.district})
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Filter applications by status"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+          >
+            <option value="">All Statuses</option>
+            <option value="Pending">Pending</option>
+            <option value="Approved">Approved</option>
+            <option value="Rejected">Rejected</option>
+          </select>
+          {(statusFilter || propertyIdFilter) && (
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={() => {
+                setStatusFilter("");
+                setPropertyIdFilter("");
+              }}
+            >
+              Clear Filters
+            </button>
+          )}
+          <button type="button" className="btn btn-outline" onClick={() => void fetchApplications()}>
             Refresh
           </button>
         </div>
@@ -261,7 +307,12 @@ export const LandlordApplicationsPage: React.FC = () => {
                 {applications.map((app) => (
                   <tr key={app.applicationId}>
                     <td>
-                      <Link to={`/users/${app.tenantId}`}>{app.tenantName}</Link>
+                      <Link to={`/landlord/tenants/${app.tenantId}`}>{app.tenantName}</Link>
+                      <div className="field-hint">
+                        {(app.tenantReviewCount ?? 0) > 0
+                          ? `★ ${(app.tenantAvgRating ?? 0).toFixed(1)} (${app.tenantReviewCount} reviews)`
+                          : "No tenant reviews yet"}
+                      </div>
                     </td>
                     <td>
                       <Link to={`/properties/${app.propertyId}`}>{app.propertyAddress}</Link>

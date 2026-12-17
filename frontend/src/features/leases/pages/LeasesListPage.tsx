@@ -4,6 +4,7 @@ import { extractErrorMessage } from "../../../api/axiosClient";
 import { useAuth } from "../../../auth/AuthContext";
 import { ConfirmDialog } from "../../../components/ConfirmDialog";
 import { StatusBadge } from "../../../components/StatusBadge";
+import { PropertyAPIs } from "../../../services/apis/shared/PropertyAPIs";
 import { leasesApi } from "../api";
 import { LEASE_STATUS_OPTIONS, type LeaseSummary } from "../types";
 
@@ -26,7 +27,11 @@ export const LeasesListPage: React.FC = () => {
     : "/leases";
 
   const [leases, setLeases] = useState<LeaseSummary[]>([]);
+  const [districts, setDistricts] = useState<string[]>([]);
   const [statusFilter, setStatusFilter] = useState("");
+  const [districtFilter, setDistrictFilter] = useState("");
+  const [searchInput, setSearchInput] = useState("");
+  const [appliedSearch, setAppliedSearch] = useState("");
   const [pendingTerminationCount, setPendingTerminationCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -34,24 +39,34 @@ export const LeasesListPage: React.FC = () => {
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
 
-  const fetchLeases = async (activeStatus = statusFilter) => {
+  const fetchLeases = async (
+    activeStatus = statusFilter,
+    activeDistrict = districtFilter,
+    activeSearch = appliedSearch
+  ) => {
     setLoading(true);
     setError("");
     try {
       const data = isAdmin
-        ? await leasesApi.getAllAdminLeases(activeStatus || undefined)
+        ? await leasesApi.getAllAdminLeases({
+            status: activeStatus || undefined,
+            district: activeDistrict || undefined,
+            q: activeSearch || undefined,
+          })
         : await leasesApi.getMyLeases(activeStatus || undefined);
       setLeases(data);
 
       if (isAdmin) {
-        if (!activeStatus) {
+        if (!activeStatus && !activeDistrict && !activeSearch) {
           setPendingTerminationCount(
             data.filter((l) => l.status === "Pending Termination").length
           );
-        } else if (activeStatus === "Pending Termination") {
+        } else if (activeStatus === "Pending Termination" && !activeDistrict && !activeSearch) {
           setPendingTerminationCount(data.length);
         } else {
-          const pendingList = await leasesApi.getAllAdminLeases("Pending Termination");
+          const pendingList = await leasesApi.getAllAdminLeases({
+            status: "Pending Termination",
+          });
           setPendingTerminationCount(pendingList.length);
         }
       }
@@ -63,8 +78,15 @@ export const LeasesListPage: React.FC = () => {
   };
 
   useEffect(() => {
-    fetchLeases(statusFilter);
-  }, [isAdmin, statusFilter]);
+    if (!isAdmin) return;
+    const controller = new AbortController();
+    PropertyAPIs.getDistricts(controller.signal).then(setDistricts).catch(() => {});
+    return () => controller.abort();
+  }, [isAdmin]);
+
+  useEffect(() => {
+    void fetchLeases(statusFilter, districtFilter, appliedSearch);
+  }, [isAdmin, statusFilter, districtFilter, appliedSearch]);
 
   const handleConfirmAction = async () => {
     if (!pendingAction) return;
@@ -202,7 +224,36 @@ export const LeasesListPage: React.FC = () => {
       {success && <div className="alert alert-success">{success}</div>}
 
       <div className="card">
-        <div className="toolbar">
+        <form
+          className="toolbar"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setAppliedSearch(searchInput.trim());
+          }}
+        >
+          {isAdmin && (
+            <>
+              <input
+                type="text"
+                aria-label="Search leases"
+                placeholder="Search property address, district, tenant, or landlord..."
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+              />
+              <select
+                aria-label="Filter leases by district"
+                value={districtFilter}
+                onChange={(e) => setDistrictFilter(e.target.value)}
+              >
+                <option value="">All Districts</option>
+                {districts.map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
           <select
             aria-label="Filter leases by status"
             value={statusFilter}
@@ -218,16 +269,26 @@ export const LeasesListPage: React.FC = () => {
               </option>
             ))}
           </select>
-          {statusFilter && (
+          {isAdmin && (
+            <button type="submit" className="btn btn-primary">
+              Search
+            </button>
+          )}
+          {(statusFilter || districtFilter || appliedSearch) && (
             <button
               type="button"
               className="btn btn-outline"
-              onClick={() => setStatusFilter("")}
+              onClick={() => {
+                setStatusFilter("");
+                setDistrictFilter("");
+                setSearchInput("");
+                setAppliedSearch("");
+              }}
             >
-              Clear Filter
+              Clear Filters
             </button>
           )}
-        </div>
+        </form>
 
         {loading ? (
           <p>Loading lease contracts...</p>

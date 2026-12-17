@@ -1,6 +1,5 @@
 import type { RouteObject } from "react-router-dom";
 import { ProtectedRoute } from "../auth/ProtectedRoute";
-import { AdminAmenitiesPage } from "../features/amenities/pages/AdminAmenitiesPage";
 import { AdminInvoicesAuditPage } from "../features/billing/pages/AdminInvoicesAuditPage";
 import { AdminBansPage } from "../features/governance/pages/AdminBansPage";
 import { AdminComplaintsQueuePage } from "../features/governance/pages/AdminComplaintsQueuePage";
@@ -13,7 +12,9 @@ import { AdminCreateAdminPage } from "../features/users/pages/AdminCreateAdminPa
 import { AdminUsersPage } from "../features/users/pages/AdminUsersPage";
 import { AdminViewingsPage } from "../features/viewings/pages/AdminViewingsPage";
 import { AdminLayout } from "../layouts/AdminLayout";
+import { AdminAmenitiesPage } from "../pages/admin/amenities/AdminAmenitiesPage";
 import { AdminMaintenanceListPage } from "../pages/admin/maintenance/AdminMaintenanceListPage";
+import { FlaggedPropertiesPage } from "../pages/admin/properties/FlaggedPropertiesPage";
 
 export const adminRoutes: RouteObject[] = [
   {
@@ -23,6 +24,7 @@ export const adminRoutes: RouteObject[] = [
         element: <AdminLayout />,
         children: [
           { path: "/admin/properties", element: <AdminPropertiesPage /> },
+          { path: "/admin/properties/flagged", element: <FlaggedPropertiesPage /> },
           { path: "/admin/amenities", element: <AdminAmenitiesPage /> },
           { path: "/admin/catalog", element: <AdminServiceCatalogPage /> },
           { path: "/admin/viewings", element: <AdminViewingsPage /> },

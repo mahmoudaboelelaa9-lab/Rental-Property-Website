@@ -1,6 +1,7 @@
 ﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Rental_Property_website.DTOs.Amenities;
+using Rental_Property_website.DTOs.Common;
 using Rental_Property_website.Services.Interfaces;
 
 namespace Rental_Property_website.Controllers;
@@ -18,27 +19,38 @@ public class AmenitiesController : ControllerBase
 
     [HttpGet]
     [AllowAnonymous]
-    public async Task<ActionResult<List<AmenityDto>>> GetAll()
-        => Ok(await _amenityService.GetAllAsync());
+    public async Task<ActionResult<List<AmenityDto>>> GetAll(CancellationToken ct)
+        => Ok(await _amenityService.GetAllAsync(ct));
+
+    [HttpGet("/api/admin/amenities")]
+    [Authorize(Roles = "Admin")]
+    public async Task<ActionResult<PagedResult<AmenityDto>>> GetAdminPaged(
+        [FromQuery] string? search,
+        [FromQuery] PaginationParams pagination,
+        CancellationToken ct)
+        => Ok(await _amenityService.GetPagedAsync(search, pagination, ct));
 
     [HttpPost]
+    [HttpPost("/api/admin/amenities")]
     [Authorize(Roles = "Admin")]
-    public async Task<ActionResult<AmenityDto>> Create([FromBody] CreateAmenityDto dto)
+    public async Task<ActionResult<AmenityDto>> Create([FromBody] CreateAmenityDto dto, CancellationToken ct)
     {
-        var created = await _amenityService.CreateAsync(dto);
+        var created = await _amenityService.CreateAsync(dto, ct);
         return Created($"/api/amenities/{created.AmenityId}", created);
     }
 
     [HttpPut("{id:int}")]
+    [HttpPut("/api/admin/amenities/{id:int}")]
     [Authorize(Roles = "Admin")]
-    public async Task<ActionResult<AmenityDto>> Update(int id, [FromBody] CreateAmenityDto dto)
-        => Ok(await _amenityService.UpdateAsync(id, dto));
+    public async Task<ActionResult<AmenityDto>> Update(int id, [FromBody] CreateAmenityDto dto, CancellationToken ct)
+        => Ok(await _amenityService.UpdateAsync(id, dto, ct));
 
     [HttpDelete("{id:int}")]
+    [HttpDelete("/api/admin/amenities/{id:int}")]
     [Authorize(Roles = "Admin")]
-    public async Task<IActionResult> Delete(int id)
+    public async Task<IActionResult> Delete(int id, CancellationToken ct)
     {
-        await _amenityService.DeleteAsync(id);
+        await _amenityService.DeleteAsync(id, ct);
         return Ok(new { message = "Amenity deleted successfully." });
     }
 }

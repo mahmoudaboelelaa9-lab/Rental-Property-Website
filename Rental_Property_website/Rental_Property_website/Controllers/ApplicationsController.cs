@@ -19,14 +19,18 @@ public class ApplicationsController : ControllerBase
     }
 
     [HttpPost]
-    public async Task<ActionResult<ApplicationResponseDto>> Create([FromBody] CreateApplicationDto dto)
-        => Ok(await _applicationService.CreateAsync(User.GetRequiredUserId(), dto));
+    public async Task<ActionResult<ApplicationResponseDto>> Create([FromBody] CreateApplicationDto dto, CancellationToken ct)
+        => Ok(await _applicationService.CreateAsync(User.GetRequiredUserId(), dto, ct));
 
     [HttpGet("mine")]
-    public async Task<ActionResult<List<ApplicationResponseDto>>> GetMyApplications()
-        => Ok(await _applicationService.GetMyTenantApplicationsAsync(User.GetRequiredUserId()));
+    public async Task<ActionResult<List<ApplicationResponseDto>>> GetMyApplications(CancellationToken ct)
+        => Ok(await _applicationService.GetMyTenantApplicationsAsync(User.GetRequiredUserId(), ct));
 
     [HttpPut("{id:int}/cancel")]
-    public async Task<ActionResult<CancelApplicationResponseDto>> Cancel(int id, [FromQuery] string? notes = null)
-        => Ok(await _applicationService.CancelAsync(User.GetRequiredUserId(), id, notes));
+    [HttpPatch("{id:int}/cancel")]
+    public async Task<ActionResult<CancelApplicationResponseDto>> Cancel(
+        int id,
+        [FromQuery] string? notes = null,
+        CancellationToken ct = default)
+        => Ok(await _applicationService.CancelAsync(User.GetRequiredUserId(), id, notes, ct));
 }

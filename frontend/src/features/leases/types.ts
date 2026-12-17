@@ -46,6 +46,7 @@ export interface LeaseOccupant {
   fullName: string;
   relationship?: string | null;
   dateOfBirth?: string | null;
+  age?: number | null;
 }
 
 export interface LeaseDetail {

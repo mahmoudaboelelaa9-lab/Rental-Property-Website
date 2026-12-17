@@ -4,15 +4,21 @@ namespace Rental_Property_website.Services.Interfaces;
 
 public interface ILeaseService
 {
-    Task<List<LeaseSummaryDto>> GetAllForAdminAsync(string? status = null);
-    Task<List<LeaseSummaryDto>> GetMyLeasesAsync(int userId, string? status = null);
-    Task<LeaseDetailDto> GetByIdAsync(int currentUserId, string currentRole, int leaseId);
-    Task<UpdateLeaseResponseDto> UpdateByAdminAsync(int adminId, int leaseId, UpdateLeaseDto dto);
-    Task<LeaseOccupantDto> AddOccupantAsync(int currentUserId, string currentRole, int leaseId, AddOccupantDto dto);
-    Task RemoveOccupantAsync(int currentUserId, string currentRole, int leaseId, int occupantNo);
-    Task<LeaseDetailDto> RequestTerminationAsync(int landlordId, int leaseId);
-    Task<LeaseDetailDto> CancelTerminationRequestAsync(int landlordId, int leaseId);
-    Task<LeaseDetailDto> ApproveTerminationAsync(int adminId, int leaseId);
-    Task<LeaseDetailDto> RejectTerminationAsync(int adminId, int leaseId);
-    Task<LeaseDetailDto> TerminateByAdminAsync(int adminId, int leaseId);
+    Task<List<LeaseSummaryDto>> GetAllForAdminAsync(
+        string? status = null,
+        string? district = null,
+        string? q = null,
+        CancellationToken ct = default);
+    Task<List<LeaseSummaryDto>> GetMyLeasesAsync(int userId, string? status = null, CancellationToken ct = default);
+    Task<LeaseDetailDto> GetByIdAsync(int currentUserId, string currentRole, int leaseId, CancellationToken ct = default);
+    Task<UpdateLeaseResponseDto> UpdateByAdminAsync(int adminId, int leaseId, UpdateLeaseDto dto, CancellationToken ct = default);
+    Task<List<LeaseOccupantDto>> GetOccupantsAsync(int currentUserId, string currentRole, int leaseId, CancellationToken ct = default);
+    Task<LeaseOccupantDto> AddOccupantAsync(int currentUserId, string currentRole, int leaseId, AddOccupantDto dto, CancellationToken ct = default);
+    Task<LeaseOccupantDto> UpdateOccupantAsync(int currentUserId, string currentRole, int leaseId, int occupantNo, AddOccupantDto dto, CancellationToken ct = default);
+    Task RemoveOccupantAsync(int currentUserId, string currentRole, int leaseId, int occupantNo, CancellationToken ct = default);
+    Task<LeaseDetailDto> RequestTerminationAsync(int landlordId, int leaseId, CancellationToken ct = default);
+    Task<LeaseDetailDto> CancelTerminationRequestAsync(int landlordId, int leaseId, CancellationToken ct = default);
+    Task<LeaseDetailDto> ApproveTerminationAsync(int adminId, int leaseId, CancellationToken ct = default);
+    Task<LeaseDetailDto> RejectTerminationAsync(int adminId, int leaseId, CancellationToken ct = default);
+    Task<LeaseDetailDto> TerminateByAdminAsync(int adminId, int leaseId, CancellationToken ct = default);
 }

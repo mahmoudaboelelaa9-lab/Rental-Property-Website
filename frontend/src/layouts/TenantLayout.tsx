@@ -7,6 +7,7 @@ export const TENANT_NAV_LINKS: NavItem[] = [
   { to: "/applications", label: "My Applications", icon: "file-text", section: "Rentals" },
   { to: "/viewings", label: "My Viewings", icon: "calendar", section: "Rentals" },
   { to: "/leases", label: "My Leases", icon: "clipboard", section: "Rentals" },
+  { to: "/tenant/reviews", label: "My Reviews", icon: "star", section: "Rentals" },
   { to: "/tenant/invoices", label: "Pay Rent & Invoices", icon: "credit-card", section: "Billing" },
   { to: "/tenant/maintenance", label: "Report & Track Maintenance", icon: "wrench", section: "Services" },
   { to: "/tenant/inspections", label: "Move-Out Settlements", icon: "shield-check", section: "Services" },

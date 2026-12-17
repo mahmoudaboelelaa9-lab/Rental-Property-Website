@@ -19,15 +19,19 @@ public class LandlordViewingsController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<ActionResult<List<ViewingResponseDto>>> GetLandlordViewings([FromQuery] string? status)
-        => Ok(await _viewingService.GetLandlordViewingsAsync(User.GetRequiredUserId(), status));
+    public async Task<ActionResult<List<ViewingResponseDto>>> GetLandlordViewings(
+        [FromQuery] string? status,
+        [FromQuery] int? propertyId,
+        CancellationToken ct)
+        => Ok(await _viewingService.GetLandlordViewingsAsync(User.GetRequiredUserId(), status, propertyId, ct));
 
     [HttpPut("{propertyId:int}/{tenantId:int}/{viewingDate}")]
     public async Task<ActionResult<ViewingResponseDto>> UpdateStatus(
         int propertyId,
         int tenantId,
         DateOnly viewingDate,
-        [FromBody] UpdateViewingStatusDto dto)
+        [FromBody] UpdateViewingStatusDto dto,
+        CancellationToken ct)
         => Ok(await _viewingService.UpdateStatusAsync(
-            User.GetRequiredUserId(), User.GetRole(), propertyId, tenantId, viewingDate, dto));
+            User.GetRequiredUserId(), User.GetRole(), propertyId, tenantId, viewingDate, dto, ct));
 }

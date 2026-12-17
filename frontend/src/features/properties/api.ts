@@ -1,4 +1,5 @@
 import { apiClient } from "../../api/axiosClient";
+import type { PagedResponse } from "../../types/responses/PagedResponse";
 import type {
   CreatePropertyPayload,
   PropertyFilters,
@@ -8,8 +9,8 @@ import type {
 } from "./types";
 
 export const propertiesApi = {
-  async browse(filters?: PropertyFilters): Promise<PropertyItem[]> {
-    const { data } = await apiClient.get<PropertyItem[]>("/properties", { params: filters });
+  async browse(filters?: PropertyFilters): Promise<PagedResponse<PropertyItem>> {
+    const { data } = await apiClient.get<PagedResponse<PropertyItem>>("/properties", { params: filters });
     return data;
   },
 

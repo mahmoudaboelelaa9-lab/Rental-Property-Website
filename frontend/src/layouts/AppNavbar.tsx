@@ -21,7 +21,9 @@ export type NavIconName =
   | "wallet"
   | "pie-chart"
   | "wrench"
-  | "shield-check";
+  | "shield-check"
+  | "star"
+  | "flag";
 
 export interface NavItem {
   to: string;

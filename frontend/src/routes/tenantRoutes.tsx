@@ -13,6 +13,7 @@ import { TenantInspectionsListPage } from "../pages/tenant/inspections/TenantIns
 import { TenantMaintenanceCreatePage } from "../pages/tenant/maintenance/TenantMaintenanceCreatePage";
 import { TenantMaintenanceDetailPage } from "../pages/tenant/maintenance/TenantMaintenanceDetailPage";
 import { TenantMaintenanceListPage } from "../pages/tenant/maintenance/TenantMaintenanceListPage";
+import { TenantReviewsPage } from "../pages/tenant/reviews/TenantReviewsPage";
 
 export const tenantRoutes: RouteObject[] = [
   {
@@ -33,6 +34,7 @@ export const tenantRoutes: RouteObject[] = [
           { path: "/tenant/inspections/lease/:leaseId", element: <TenantInspectionDetailPage lookupBy="lease" /> },
           { path: "/tenant/inspections/:reportId", element: <TenantInspectionDetailPage /> },
           { path: "/tenant/services", element: <TenantBrowseServicesPage /> },
+          { path: "/tenant/reviews", element: <TenantReviewsPage /> },
           {
             path: "/tenant/complaints",
             element: <MyComplaintsAndPenaltiesPage role="Tenant" view="complaints" />,

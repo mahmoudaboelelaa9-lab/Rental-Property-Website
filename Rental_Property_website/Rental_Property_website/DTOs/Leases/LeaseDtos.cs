@@ -66,6 +66,7 @@ public class LeaseOccupantDto
     public string FullName { get; set; } = string.Empty;
     public string? Relationship { get; set; }
     public DateOnly? DateOfBirth { get; set; }
+    public int? Age { get; set; }
 }
 
 public class LeaseDetailDto

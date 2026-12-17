@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using Rental_Property_website.DTOs.Amenities;
+using Rental_Property_website.DTOs.Common;
 
 namespace Rental_Property_website.DTOs.Properties;
 
@@ -19,7 +20,19 @@ public class PropertyFilterDto
     [Range(1, int.MaxValue, ErrorMessage = "Invalid amenity ID.")]
     public int? AmenityId { get; set; }
 
+    public string? AmenityIds { get; set; }
+
     public string? Search { get; set; }
+
+    public string? SortBy { get; set; }
+
+    public int Page { get; set; } = 1;
+
+    public int PageSize { get; set; } = 12;
+
+    public int SafePage => Math.Max(1, Page);
+
+    public int SafePageSize => Math.Clamp(PageSize, 1, PaginationParams.MaxPageSize);
 }
 
 public class CreatePropertyDto
@@ -59,8 +72,19 @@ public class UpdatePropertyDto : CreatePropertyDto
 
 public class UpdatePropertyStatusDto
 {
-    [Required]
+    [Required, MaxLength(30)]
     public string Status { get; set; } = string.Empty;
+}
+
+public class UpdatePropertyAmenitiesDto
+{
+    public List<int> AmenityIds { get; set; } = new();
+}
+
+public class ForceDelistPropertyDto
+{
+    [MaxLength(300)]
+    public string? Reason { get; set; }
 }
 
 public class PropertyResponseDto
@@ -83,4 +107,26 @@ public class PropertyResponseDto
     public decimal AvgRating { get; set; }
     public int ReviewCount { get; set; }
     public List<AmenityDto> Amenities { get; set; } = new();
+}
+
+public class ForceDelistResponseDto
+{
+    public string Message { get; set; } = string.Empty;
+    public int CancelledViewingsCount { get; set; }
+    public PropertyResponseDto Property { get; set; } = new();
+}
+
+public class FlaggedPropertyDto
+{
+    public int PropertyId { get; set; }
+    public string Address { get; set; } = string.Empty;
+    public string District { get; set; } = string.Empty;
+    public decimal Price { get; set; }
+    public string Status { get; set; } = string.Empty;
+    public int LandlordId { get; set; }
+    public string LandlordName { get; set; } = string.Empty;
+    public string LandlordUserName { get; set; } = string.Empty;
+    public int TotalComplaints { get; set; }
+    public int OpenComplaints { get; set; }
+    public DateTime? LatestComplaintAt { get; set; }
 }

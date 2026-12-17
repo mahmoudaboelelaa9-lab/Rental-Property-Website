@@ -2,7 +2,11 @@ import React, { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { extractErrorMessage } from "../../../api/axiosClient";
 import { useAuth } from "../../../auth/AuthContext";
+import { Pagination } from "../../../components/common/Pagination";
 import { StatusBadge } from "../../../components/StatusBadge";
+import { PropertyAPIs } from "../../../services/apis/shared/PropertyAPIs";
+import type { PropertyReviewsSummary } from "../../../types/dtos/ReviewDtos";
+import { formatDateTime } from "../../../utils/Formatter";
 import {
   blockInvalidNumericKeys,
   getLocalTodayStr,
@@ -30,6 +34,11 @@ export const PropertyDetailsPage: React.FC = () => {
   const [property, setProperty] = useState<PropertyItem | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+
+  // Reviews state
+  const [reviewsSummary, setReviewsSummary] = useState<PropertyReviewsSummary | null>(null);
+  const [reviewsPage, setReviewsPage] = useState(1);
+  const [reviewsLoading, setReviewsLoading] = useState(false);
 
   // Viewing state
   const [viewingDate, setViewingDate] = useState("");
@@ -60,10 +69,26 @@ export const PropertyDetailsPage: React.FC = () => {
       .then((data) => {
         setProperty(data);
         setMonthlyRent(String(data.price));
+        setReviewsPage(1);
       })
       .catch((err) => setError(extractErrorMessage(err, "Failed to load property details.")))
       .finally(() => setLoading(false));
   }, [id]);
+
+  useEffect(() => {
+    if (!id) return;
+    const numericId = Number(id);
+    if (!Number.isFinite(numericId) || numericId <= 0) return;
+
+    const controller = new AbortController();
+    setReviewsLoading(true);
+    PropertyAPIs.getPropertyReviews(numericId, { page: reviewsPage, pageSize: 5 }, controller.signal)
+      .then(setReviewsSummary)
+      .catch(() => {})
+      .finally(() => setReviewsLoading(false));
+
+    return () => controller.abort();
+  }, [id, reviewsPage]);
 
   const handleBookViewing = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -245,6 +270,82 @@ export const PropertyDetailsPage: React.FC = () => {
               <div className="rating-count">{property.reviewCount} property reviews</div>
             </div>
           </div>
+
+          <hr className="divider" />
+
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: "0.5rem",
+              marginBottom: "0.75rem",
+            }}
+          >
+            <h3 style={{ margin: 0 }}>
+              Verified Tenant Reviews ({reviewsSummary?.reviewCount ?? property.reviewCount})
+            </h3>
+            {user?.role === "Tenant" && (
+              <Link to="/tenant/reviews" className="btn btn-outline btn-sm">
+                Manage My Reviews →
+              </Link>
+            )}
+          </div>
+
+          {reviewsLoading ? (
+            <p className="subtitle">Loading property reviews...</p>
+          ) : !reviewsSummary || reviewsSummary.reviews.items.length === 0 ? (
+            <p className="subtitle" style={{ margin: 0 }}>
+              No tenant reviews have been submitted for this property yet.
+            </p>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }}>
+              {reviewsSummary.reviews.items.map((rev) => (
+                <div
+                  key={`${rev.propertyId}-${rev.tenantId}`}
+                  style={{
+                    padding: "0.85rem 1rem",
+                    border: "1px solid var(--border-color)",
+                    borderRadius: "10px",
+                    background: "var(--surface-muted-color)",
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: "0.5rem",
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <strong>{rev.tenantName}</strong>
+                    <span style={{ color: "#d97706", fontWeight: 700 }}>
+                      ★ {rev.rate} / 5{" "}
+                      <span className="field-hint" style={{ fontWeight: 400 }}>
+                        · {formatDateTime(rev.createdAt)}
+                      </span>
+                    </span>
+                  </div>
+                  {rev.comment && (
+                    <p style={{ margin: "0.4rem 0 0", fontSize: "0.92rem" }}>{rev.comment}</p>
+                  )}
+                </div>
+              ))}
+
+              {reviewsSummary.reviews.totalPages > 1 && (
+                <Pagination
+                  page={reviewsSummary.reviews.page}
+                  totalPages={reviewsSummary.reviews.totalPages}
+                  totalCount={reviewsSummary.reviews.totalCount}
+                  pageSize={reviewsSummary.reviews.pageSize}
+                  pageSizeOptions={[5]}
+                  onPageChange={setReviewsPage}
+                />
+              )}
+            </div>
+          )}
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem", alignSelf: "start" }}>

@@ -1,0 +1,276 @@
+using Microsoft.EntityFrameworkCore;
+using Rental_Property_website.Data;
+using Rental_Property_website.DTOs.Common;
+using Rental_Property_website.DTOs.Leases;
+using Rental_Property_website.DTOs.Reviews;
+using Rental_Property_website.DTOs.Tenants;
+using Rental_Property_website.Exceptions;
+using Rental_Property_website.Services.Interfaces;
+
+namespace Rental_Property_website.Services.Implementations;
+
+public class LandlordTenantDirectoryService : ILandlordTenantDirectoryService
+{
+    private readonly AppDbContext _context;
+
+    private static readonly HashSet<string> ValidFilters = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "all", "current", "past"
+    };
+
+    public LandlordTenantDirectoryService(AppDbContext context)
+    {
+        _context = context;
+    }
+
+    public async Task<PagedResult<LandlordTenantDirectoryItemDto>> GetTenantsAsync(
+        int landlordId,
+        string? filter,
+        string? search,
+        PaginationParams pagination,
+        CancellationToken ct = default)
+    {
+        if (!await _context.Landlords.AnyAsync(l => l.UserId == landlordId, ct))
+            throw new ForbiddenException("Access denied. Only landlords can view the tenant directory.");
+
+        var normalizedFilter = string.IsNullOrWhiteSpace(filter) ? "all" : filter.Trim().ToLowerInvariant();
+        if (!ValidFilters.Contains(normalizedFilter))
+            throw new BadRequestException("Invalid filter value. Allowed: all, current, past.");
+
+        await LeaseLifecycleHelper.SyncExpiredLeasesAsync(_context, ct);
+
+        var leases = await _context.LeaseContracts
+            .AsNoTracking()
+            .Where(l => l.Application.Property.LandlordId == landlordId)
+            .OrderByDescending(l => l.LeaseId)
+            .Select(l => new
+            {
+                l.LeaseId,
+                l.StartDate,
+                l.EndDate,
+                l.Status,
+                PropertyAddress = l.Application.Property.Address,
+                PropertyDistrict = l.Application.Property.District,
+                TenantId = l.Application.TenantId,
+                TenantFullName = l.Application.Tenant.User.Fname + " " + l.Application.Tenant.User.Lname,
+                TenantUserName = l.Application.Tenant.User.UserName,
+                TenantEmail = l.Application.Tenant.User.Email,
+                TenantPhone = l.Application.Tenant.User.Phone
+            })
+            .ToListAsync(ct);
+
+        var grouped = leases
+            .GroupBy(l => l.TenantId)
+            .Select(g =>
+            {
+                var ordered = g.OrderByDescending(x => x.LeaseId).ToList();
+                var latest = ordered[0];
+                var activeCount = ordered.Count(x => x.Status == "Active" || x.Status == "Pending Termination");
+
+                return new LandlordTenantDirectoryItemDto
+                {
+                    TenantId = g.Key,
+                    FullName = latest.TenantFullName,
+                    UserName = latest.TenantUserName,
+                    Email = latest.TenantEmail,
+                    Phone = latest.TenantPhone,
+                    IsCurrentTenant = activeCount > 0,
+                    TotalLeases = ordered.Count,
+                    ActiveLeases = activeCount,
+                    LatestPropertyAddress = latest.PropertyAddress,
+                    LatestPropertyDistrict = latest.PropertyDistrict,
+                    LatestLeaseStartDate = latest.StartDate,
+                    LatestLeaseEndDate = latest.EndDate
+                };
+            });
+
+        if (normalizedFilter == "current")
+            grouped = grouped.Where(t => t.IsCurrentTenant);
+        else if (normalizedFilter == "past")
+            grouped = grouped.Where(t => !t.IsCurrentTenant);
+
+        var searchTokens = SearchQueryHelper.Tokenize(search);
+        if (searchTokens.Length > 0)
+        {
+            grouped = grouped.Where(t => searchTokens.All(token =>
+                t.FullName.Contains(token, StringComparison.OrdinalIgnoreCase) ||
+                t.UserName.Contains(token, StringComparison.OrdinalIgnoreCase) ||
+                t.Email.Contains(token, StringComparison.OrdinalIgnoreCase) ||
+                (t.LatestPropertyAddress != null && t.LatestPropertyAddress.Contains(token, StringComparison.OrdinalIgnoreCase)) ||
+                (t.LatestPropertyDistrict != null && t.LatestPropertyDistrict.Contains(token, StringComparison.OrdinalIgnoreCase))));
+        }
+
+        var orderedList = grouped
+            .OrderByDescending(t => t.IsCurrentTenant)
+            .ThenByDescending(t => t.LatestLeaseStartDate)
+            .ThenBy(t => t.FullName)
+            .ToList();
+
+        var totalCount = orderedList.Count;
+        var pageItems = orderedList
+            .Skip(pagination.Skip)
+            .Take(pagination.PageSize)
+            .ToList();
+
+        var pageTenantIds = pageItems.Select(t => t.TenantId).ToList();
+        if (pageTenantIds.Count > 0)
+        {
+            var ratingsMap = await _context.VwTenantRatings
+                .AsNoTracking()
+                .Where(r => pageTenantIds.Contains(r.TenantId))
+                .ToDictionaryAsync(
+                    r => r.TenantId,
+                    r => (Avg: r.AvgRating ?? 0m, Count: r.ReviewCount ?? 0),
+                    ct);
+
+            var myRatingsMap = await _context.TenantReviews
+                .AsNoTracking()
+                .Where(r => r.LandlordId == landlordId && pageTenantIds.Contains(r.TenantId))
+                .ToDictionaryAsync(r => r.TenantId, r => r.Rate, ct);
+
+            foreach (var item in pageItems)
+            {
+                if (ratingsMap.TryGetValue(item.TenantId, out var rating))
+                {
+                    item.AvgRating = rating.Avg;
+                    item.ReviewCount = rating.Count;
+                }
+
+                if (myRatingsMap.TryGetValue(item.TenantId, out var myRate))
+                {
+                    item.MyRating = myRate;
+                }
+            }
+        }
+
+        return PagedResult<LandlordTenantDirectoryItemDto>.Create(
+            pageItems, totalCount, pagination.PageNumber, pagination.PageSize);
+    }
+
+    public async Task<LandlordTenantDetailDto> GetTenantDetailAsync(
+        int landlordId,
+        int tenantId,
+        CancellationToken ct = default)
+    {
+        if (!await _context.Landlords.AnyAsync(l => l.UserId == landlordId, ct))
+            throw new ForbiddenException("Access denied. Only landlords can inspect tenant profiles.");
+
+        await LeaseLifecycleHelper.SyncExpiredLeasesAsync(_context, ct);
+
+        var tenant = await _context.Tenants
+            .AsNoTracking()
+            .Where(t => t.UserId == tenantId)
+            .Select(t => new
+            {
+                t.UserId,
+                FullName = t.User.Fname + " " + t.User.Lname,
+                t.User.UserName,
+                t.User.Email,
+                t.User.Phone,
+                t.User.DateOfBirth,
+                t.User.AccountStatus
+            })
+            .FirstOrDefaultAsync(ct);
+
+        if (tenant == null)
+            throw new NotFoundException("Tenant not found.");
+
+        var leaseRows = await _context.LeaseContracts
+            .AsNoTracking()
+            .Where(l =>
+                l.Application.TenantId == tenantId &&
+                l.Application.Property.LandlordId == landlordId)
+            .OrderByDescending(l => l.LeaseId)
+            .Select(l => new LandlordTenantLeaseHistoryItemDto
+            {
+                LeaseId = l.LeaseId,
+                PropertyId = l.Application.PropertyId,
+                PropertyAddress = l.Application.Property.Address,
+                District = l.Application.Property.District,
+                StartDate = l.StartDate,
+                EndDate = l.EndDate,
+                MonthlyRent = l.Application.MonthlyRent,
+                SecurityDeposit = l.SecurityDeposit,
+                Status = l.Status,
+                TotalBilled = l.Invoices
+                    .Where(i => i.Status != "Cancelled")
+                    .Sum(i => (decimal?)i.AmountToPay) ?? 0m,
+                TotalPaid = l.Invoices
+                    .SelectMany(i => i.RentPayments)
+                    .Where(p => p.Status == "Completed")
+                    .Sum(p => (decimal?)p.AmountPaid) ?? 0m,
+                OverdueBalance = l.Invoices
+                    .Where(i => i.Status == "Overdue")
+                    .Sum(i => (decimal?)(i.AmountToPay - (i.RentPayments
+                        .Where(p => p.Status == "Completed")
+                        .Sum(p => (decimal?)p.AmountPaid) ?? 0m))) ?? 0m,
+                Occupants = l.LeaseOccupants
+                    .OrderBy(o => o.OccupantNo)
+                    .Select(o => new LeaseOccupantDto
+                    {
+                        OccupantNo = o.OccupantNo,
+                        Fname = o.Fname,
+                        Lname = o.Lname,
+                        FullName = o.Fname + " " + o.Lname,
+                        Relationship = o.Relationship,
+                        DateOfBirth = o.DateOfBirth
+                    })
+                    .ToList()
+            })
+            .ToListAsync(ct);
+
+        if (leaseRows.Count == 0)
+            throw new ForbiddenException("Access denied. You can only view details for tenants who have leased one of your properties.");
+
+        foreach (var lease in leaseRows)
+        {
+            if (lease.OverdueBalance < 0m)
+                lease.OverdueBalance = 0m;
+
+            foreach (var occ in lease.Occupants)
+                occ.Age = LeaseService.ComputeAge(occ.DateOfBirth);
+        }
+
+        var ratingRow = await _context.VwTenantRatings
+            .AsNoTracking()
+            .Where(r => r.TenantId == tenantId)
+            .Select(r => new { AvgRating = r.AvgRating ?? 0m, ReviewCount = r.ReviewCount ?? 0 })
+            .FirstOrDefaultAsync(ct);
+
+        var reviews = await _context.TenantReviews
+            .AsNoTracking()
+            .Where(r => r.TenantId == tenantId)
+            .OrderByDescending(r => r.CreatedAt)
+            .Select(r => new TenantReviewItemDto
+            {
+                LandlordId = r.LandlordId,
+                LandlordName = r.Landlord.User.Fname + " " + r.Landlord.User.Lname,
+                TenantId = r.TenantId,
+                TenantName = tenant.FullName,
+                Rate = r.Rate,
+                Comment = r.Comment,
+                CreatedAt = r.CreatedAt
+            })
+            .ToListAsync(ct);
+
+        var myReview = reviews.FirstOrDefault(r => r.LandlordId == landlordId);
+
+        return new LandlordTenantDetailDto
+        {
+            TenantId = tenant.UserId,
+            FullName = tenant.FullName,
+            UserName = tenant.UserName,
+            Email = tenant.Email,
+            Phone = tenant.Phone,
+            DateOfBirth = tenant.DateOfBirth,
+            Age = LeaseService.ComputeAge(tenant.DateOfBirth),
+            AccountStatus = tenant.AccountStatus,
+            AvgRating = ratingRow?.AvgRating ?? 0m,
+            ReviewCount = ratingRow?.ReviewCount ?? reviews.Count,
+            CanRate = true,
+            MyReview = myReview,
+            Reviews = reviews,
+            Leases = leaseRows
+        };
+    }
+}

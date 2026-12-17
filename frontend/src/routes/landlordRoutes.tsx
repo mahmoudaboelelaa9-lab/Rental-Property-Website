@@ -18,6 +18,9 @@ import { LandlordInspectionDetailPage } from "../pages/landlord/inspections/Land
 import { LandlordInspectionsListPage } from "../pages/landlord/inspections/LandlordInspectionsListPage";
 import { LandlordMaintenanceDetailPage } from "../pages/landlord/maintenance/LandlordMaintenanceDetailPage";
 import { LandlordMaintenanceListPage } from "../pages/landlord/maintenance/LandlordMaintenanceListPage";
+import { LandlordReviewsPage } from "../pages/landlord/reviews/LandlordReviewsPage";
+import { LandlordTenantHistoryPage } from "../pages/landlord/tenants/LandlordTenantHistoryPage";
+import { LandlordTenantsDirectoryPage } from "../pages/landlord/tenants/LandlordTenantsDirectoryPage";
 
 export const landlordRoutes: RouteObject[] = [
   {
@@ -33,6 +36,9 @@ export const landlordRoutes: RouteObject[] = [
           { path: "/landlord/applications", element: <LandlordApplicationsPage /> },
           { path: "/landlord/leases", element: <LeasesListPage /> },
           { path: "/landlord/leases/:leaseId", element: <LeaseDetailsPage /> },
+          { path: "/landlord/tenants", element: <LandlordTenantsDirectoryPage /> },
+          { path: "/landlord/tenants/:tenantId", element: <LandlordTenantHistoryPage /> },
+          { path: "/landlord/reviews", element: <LandlordReviewsPage /> },
           { path: "/landlord/payments", element: <LandlordPaymentsPage view="payments" /> },
           { path: "/landlord/overdue", element: <LandlordPaymentsPage view="overdue" /> },
           { path: "/landlord/expenses", element: <LandlordExpensesPage /> },

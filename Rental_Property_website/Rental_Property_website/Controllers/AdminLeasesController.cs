@@ -19,18 +19,25 @@ public class AdminLeasesController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<ActionResult<List<LeaseSummaryDto>>> GetAll([FromQuery] string? status = null)
-        => Ok(await _leaseService.GetAllForAdminAsync(status));
+    public async Task<ActionResult<List<LeaseSummaryDto>>> GetAll(
+        [FromQuery] string? status = null,
+        [FromQuery] string? district = null,
+        [FromQuery] string? q = null,
+        CancellationToken ct = default)
+        => Ok(await _leaseService.GetAllForAdminAsync(status, district, q, ct));
 
     [HttpPut("{leaseId:int}")]
-    public async Task<ActionResult<UpdateLeaseResponseDto>> Update(int leaseId, [FromBody] UpdateLeaseDto dto)
-        => Ok(await _leaseService.UpdateByAdminAsync(User.GetRequiredUserId(), leaseId, dto));
+    public async Task<ActionResult<UpdateLeaseResponseDto>> Update(
+        int leaseId,
+        [FromBody] UpdateLeaseDto dto,
+        CancellationToken ct)
+        => Ok(await _leaseService.UpdateByAdminAsync(User.GetRequiredUserId(), leaseId, dto, ct));
 
     [HttpPatch("{leaseId:int}/approve-termination")]
-    public async Task<ActionResult<LeaseDetailDto>> ApproveTermination(int leaseId)
-        => Ok(await _leaseService.ApproveTerminationAsync(User.GetRequiredUserId(), leaseId));
+    public async Task<ActionResult<LeaseDetailDto>> ApproveTermination(int leaseId, CancellationToken ct)
+        => Ok(await _leaseService.ApproveTerminationAsync(User.GetRequiredUserId(), leaseId, ct));
 
     [HttpPatch("{leaseId:int}/reject-termination")]
-    public async Task<ActionResult<LeaseDetailDto>> RejectTermination(int leaseId)
-        => Ok(await _leaseService.RejectTerminationAsync(User.GetRequiredUserId(), leaseId));
+    public async Task<ActionResult<LeaseDetailDto>> RejectTermination(int leaseId, CancellationToken ct)
+        => Ok(await _leaseService.RejectTerminationAsync(User.GetRequiredUserId(), leaseId, ct));
 }

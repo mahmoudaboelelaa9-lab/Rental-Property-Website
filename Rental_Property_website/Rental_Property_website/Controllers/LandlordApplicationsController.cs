@@ -19,10 +19,16 @@ public class LandlordApplicationsController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<ActionResult<List<ApplicationResponseDto>>> GetIncomingApplications()
-        => Ok(await _applicationService.GetMyLandlordApplicationsAsync(User.GetRequiredUserId()));
+    public async Task<ActionResult<List<ApplicationResponseDto>>> GetIncomingApplications(
+        [FromQuery] string? status = null,
+        [FromQuery] int? propertyId = null,
+        CancellationToken ct = default)
+        => Ok(await _applicationService.GetMyLandlordApplicationsAsync(User.GetRequiredUserId(), status, propertyId, ct));
 
     [HttpPut("{id:int}/decide")]
-    public async Task<ActionResult<DecideApplicationResponseDto>> Decide(int id, [FromBody] DecideApplicationDto dto)
-        => Ok(await _applicationService.DecideAsync(User.GetRequiredUserId(), id, dto));
+    public async Task<ActionResult<DecideApplicationResponseDto>> Decide(
+        int id,
+        [FromBody] DecideApplicationDto dto,
+        CancellationToken ct)
+        => Ok(await _applicationService.DecideAsync(User.GetRequiredUserId(), id, dto, ct));
 }

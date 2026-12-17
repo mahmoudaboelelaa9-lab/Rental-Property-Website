@@ -14,20 +14,25 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ITokenRevocationStore, TokenRevocationStore>();
         services.AddSingleton<IUserAuthCache, UserAuthCache>();
 
+        // File Storage & Core Infrastructure
+        services.AddScoped<IFileStorageService, LocalFileStorageService>();
+
         // Auth, Security & User Management
         services.AddScoped<ITokenService, TokenService>();
         services.AddScoped<EmailService>();
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IUserService, UserService>();
 
-        // Properties, Amenities & Viewings
+        // Properties, Amenities, Viewings & Three-Way Reviews
         services.AddScoped<IPropertyService, PropertyService>();
         services.AddScoped<IAmenityService, AmenityService>();
         services.AddScoped<IViewingService, ViewingService>();
+        services.AddScoped<IReviewService, ReviewService>();
 
-        // Rental Applications & Lease Contracts
+        // Rental Applications, Lease Contracts & Landlord Tenant Directory
         services.AddScoped<IApplicationService, ApplicationService>();
         services.AddScoped<ILeaseService, LeaseService>();
+        services.AddScoped<ILandlordTenantDirectoryService, LandlordTenantDirectoryService>();
 
         // Tenant Billing, Rent Payments & Admin Invoice Adjustments
         services.AddScoped<ITenantInvoiceService, TenantInvoiceService>();
@@ -52,6 +57,7 @@ public static class ServiceCollectionExtensions
         // Background Lifecycle Jobs
         services.AddHostedService<ViewingLifecycleBackgroundService>();
         services.AddHostedService<BanExpiryBackgroundService>();
+        services.AddHostedService<LeaseLifecycleBackgroundService>();
 
         return services;
     }
