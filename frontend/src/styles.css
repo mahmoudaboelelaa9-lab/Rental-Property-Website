@@ -1205,6 +1205,7 @@ textarea:focus {
 .status-approved,
 .status-paid,
 .status-resolved,
+.status-closed,
 .status-lifted,
 .status-deduction,
 .status-other,

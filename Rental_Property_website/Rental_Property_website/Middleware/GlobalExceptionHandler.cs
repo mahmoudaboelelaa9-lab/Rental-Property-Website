@@ -192,7 +192,7 @@ public sealed class GlobalExceptionHandler : IExceptionHandler
         {
             50053 => StatusCodes.Status404NotFound,
             50054 => StatusCodes.Status403Forbidden,
-            50055 or 50056 or 50057 => StatusCodes.Status409Conflict,
+            50055 or 50056 or 50057 or 50062 or 50063 or 50064 => StatusCodes.Status409Conflict,
             _ => StatusCodes.Status400BadRequest
         };
 

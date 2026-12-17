@@ -13,6 +13,11 @@ import { LandlordPropertiesPage } from "../features/properties/pages/LandlordPro
 import { LandlordPropertyFormPage } from "../features/properties/pages/LandlordPropertyFormPage";
 import { LandlordViewingsPage } from "../features/viewings/pages/LandlordViewingsPage";
 import { LandlordLayout } from "../layouts/LandlordLayout";
+import { LandlordInspectionCreatePage } from "../pages/landlord/inspections/LandlordInspectionCreatePage";
+import { LandlordInspectionDetailPage } from "../pages/landlord/inspections/LandlordInspectionDetailPage";
+import { LandlordInspectionsListPage } from "../pages/landlord/inspections/LandlordInspectionsListPage";
+import { LandlordMaintenanceDetailPage } from "../pages/landlord/maintenance/LandlordMaintenanceDetailPage";
+import { LandlordMaintenanceListPage } from "../pages/landlord/maintenance/LandlordMaintenanceListPage";
 
 export const landlordRoutes: RouteObject[] = [
   {
@@ -34,6 +39,11 @@ export const landlordRoutes: RouteObject[] = [
           { path: "/landlord/finance", element: <LandlordFinancialSummaryPage /> },
           { path: "/landlord/marketplace", element: <LandlordServiceMarketplacePage /> },
           { path: "/landlord/orders", element: <LandlordServiceOrdersPage /> },
+          { path: "/landlord/maintenance", element: <LandlordMaintenanceListPage /> },
+          { path: "/landlord/maintenance/:reqId", element: <LandlordMaintenanceDetailPage /> },
+          { path: "/landlord/inspections", element: <LandlordInspectionsListPage /> },
+          { path: "/landlord/inspections/new", element: <LandlordInspectionCreatePage /> },
+          { path: "/landlord/inspections/:reportId", element: <LandlordInspectionDetailPage /> },
           {
             path: "/landlord/complaints",
             element: <MyComplaintsAndPenaltiesPage role="Landlord" view="complaints" />,

@@ -1,0 +1,12 @@
+.formCard {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.actionsRow {
+  display: flex;
+  gap: 0.75rem;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}

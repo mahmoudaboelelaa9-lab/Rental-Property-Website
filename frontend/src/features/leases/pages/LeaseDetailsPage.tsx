@@ -317,15 +317,37 @@ export const LeaseDetailsPage: React.FC = () => {
               <Link to="/tenant/invoices" className="btn btn-primary">
                 Pay Invoices
               </Link>
+              {isOngoing && (
+                <Link
+                  to={`/tenant/maintenance/new?leaseId=${lease.leaseId}`}
+                  className="btn btn-outline"
+                >
+                  Report Maintenance Issue
+                </Link>
+              )}
+              <Link
+                to={`/tenant/inspections/lease/${lease.leaseId}`}
+                className="btn btn-outline"
+              >
+                Move-Out Settlement
+              </Link>
               <Link to={`/tenant/complaints?leaseId=${lease.leaseId}`} className="btn btn-outline">
                 File Complaint
               </Link>
             </>
           )}
           {isLandlord && (
-            <Link to={`/landlord/complaints?leaseId=${lease.leaseId}`} className="btn btn-outline">
-              File Complaint
-            </Link>
+            <>
+              <Link
+                to={`/landlord/inspections/new?leaseId=${lease.leaseId}`}
+                className="btn btn-outline"
+              >
+                Move-Out Inspection
+              </Link>
+              <Link to={`/landlord/complaints?leaseId=${lease.leaseId}`} className="btn btn-outline">
+                File Complaint
+              </Link>
+            </>
           )}
           <Link to={listPath} className="btn btn-outline">
             ← Back to Leases

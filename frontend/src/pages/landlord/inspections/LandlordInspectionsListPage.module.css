@@ -1,0 +1,31 @@
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: flex-end;
+  margin-bottom: 1rem;
+}
+
+.searchInput {
+  flex: 2 1 240px;
+}
+
+.selectField {
+  flex: 1 1 180px;
+  max-width: 240px;
+}
+
+.tableWrap {
+  overflow-x: auto;
+}
+
+.emptyText {
+  color: var(--text-muted-color);
+  margin: 0.5rem 0;
+}
+
+@media (max-width: 768px) {
+  .selectField {
+    max-width: none;
+  }
+}

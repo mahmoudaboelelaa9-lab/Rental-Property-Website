@@ -13,6 +13,7 @@ import { AdminCreateAdminPage } from "../features/users/pages/AdminCreateAdminPa
 import { AdminUsersPage } from "../features/users/pages/AdminUsersPage";
 import { AdminViewingsPage } from "../features/viewings/pages/AdminViewingsPage";
 import { AdminLayout } from "../layouts/AdminLayout";
+import { AdminMaintenanceListPage } from "../pages/admin/maintenance/AdminMaintenanceListPage";
 
 export const adminRoutes: RouteObject[] = [
   {
@@ -27,6 +28,7 @@ export const adminRoutes: RouteObject[] = [
           { path: "/admin/viewings", element: <AdminViewingsPage /> },
           { path: "/admin/leases", element: <LeasesListPage /> },
           { path: "/admin/leases/:leaseId", element: <LeaseDetailsPage /> },
+          { path: "/admin/maintenance", element: <AdminMaintenanceListPage /> },
           { path: "/admin/invoices", element: <AdminInvoicesAuditPage /> },
           { path: "/admin/complaints", element: <AdminComplaintsQueuePage /> },
           { path: "/admin/penalties", element: <AdminPenaltiesPage /> },

@@ -39,6 +39,11 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IPenaltyService, PenaltyService>();
         services.AddScoped<IBanService, BanService>();
 
+        // Module 7: Maintenance Requests, Move-Out Inspections & Deposit Settlements
+        services.AddScoped<IMaintenanceService, MaintenanceService>();
+        services.AddScoped<IInspectionService, InspectionService>();
+        services.AddScoped<IDepositSettlementService, DepositSettlementService>();
+
         // Module 8: Service Catalog, Service Orders & Landlord Expenses
         services.AddScoped<IServiceCatalogService, ServiceCatalogService>();
         services.AddScoped<IServiceOrderService, ServiceOrderService>();

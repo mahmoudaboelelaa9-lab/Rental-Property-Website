@@ -8,6 +8,7 @@ export const ADMIN_NAV_LINKS: NavItem[] = [
   { to: "/admin/catalog", label: "Service Catalog", icon: "package", section: "Operations" },
   { to: "/admin/viewings", label: "Viewings", icon: "calendar", section: "Operations" },
   { to: "/admin/leases", label: "Leases", icon: "clipboard", section: "Operations" },
+  { to: "/admin/maintenance", label: "Maintenance Oversight", icon: "wrench", section: "Operations" },
   { to: "/admin/invoices", label: "Invoices & Payments", icon: "credit-card", section: "Billing" },
   { to: "/admin/complaints", label: "Complaints Queue", icon: "message-square", section: "Governance" },
   { to: "/admin/penalties", label: "Penalties", icon: "gavel", section: "Governance" },

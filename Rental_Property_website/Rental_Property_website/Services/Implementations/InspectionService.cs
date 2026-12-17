@@ -1,0 +1,472 @@
+using Microsoft.EntityFrameworkCore;
+using Rental_Property_website.Data;
+using Rental_Property_website.DTOs.Common;
+using Rental_Property_website.DTOs.Inspections;
+using Rental_Property_website.Exceptions;
+using Rental_Property_website.Models;
+using Rental_Property_website.Services.Interfaces;
+
+namespace Rental_Property_website.Services.Implementations;
+
+public class InspectionService : IInspectionService
+{
+    private readonly AppDbContext _context;
+    private readonly ILogger<InspectionService> _logger;
+
+    public InspectionService(AppDbContext context, ILogger<InspectionService> logger)
+    {
+        _context = context;
+        _logger = logger;
+    }
+
+    public async Task<List<EligibleInspectionLeaseDto>> GetLandlordEligibleLeasesAsync(
+        int landlordId,
+        CancellationToken ct = default)
+    {
+        if (!await _context.Landlords.AsNoTracking().AnyAsync(l => l.UserId == landlordId, ct))
+            throw new ForbiddenException("Access denied. Only landlords can manage move-out inspections.");
+
+        return await _context.LeaseContracts
+            .AsNoTracking()
+            .Where(l =>
+                l.Application.Property.LandlordId == landlordId &&
+                l.InspectionReport == null)
+            .OrderByDescending(l => l.EndDate)
+            .ThenByDescending(l => l.LeaseId)
+            .Select(l => new EligibleInspectionLeaseDto
+            {
+                LeaseId = l.LeaseId,
+                PropertyId = l.Application.PropertyId,
+                PropertyAddress = l.Application.Property.Address,
+                District = l.Application.Property.District,
+                TenantId = l.Application.TenantId,
+                TenantName = l.Application.Tenant.User.Fname + " " + l.Application.Tenant.User.Lname,
+                StartDate = l.StartDate,
+                EndDate = l.EndDate,
+                SecurityDeposit = l.SecurityDeposit ?? 0m,
+                Status = l.Status
+            })
+            .ToListAsync(ct);
+    }
+
+    public async Task<PagedResult<InspectionReportListItemDto>> GetLandlordInspectionsAsync(
+        int landlordId,
+        bool? finalized,
+        string? search,
+        PaginationParams paging,
+        CancellationToken ct = default)
+    {
+        if (!await _context.Landlords.AsNoTracking().AnyAsync(l => l.UserId == landlordId, ct))
+            throw new ForbiddenException("Access denied. Only landlords can view landlord inspection reports.");
+
+        var query = _context.InspectionReports
+            .AsNoTracking()
+            .Where(r => r.Lease.Application.Property.LandlordId == landlordId);
+
+        if (finalized.HasValue)
+        {
+            query = finalized.Value
+                ? query.Where(r => r.InvoiceId != null)
+                : query.Where(r => r.InvoiceId == null);
+        }
+
+        foreach (var rawToken in SearchQueryHelper.Tokenize(search))
+        {
+            var token = rawToken;
+            query = query.Where(r =>
+                r.Lease.Application.Property.Address.ToLower().Contains(token) ||
+                r.Lease.Application.Property.District.ToLower().Contains(token) ||
+                (r.Lease.Application.Tenant.User.Fname + " " + r.Lease.Application.Tenant.User.Lname).ToLower().Contains(token) ||
+                (r.Description != null && r.Description.ToLower().Contains(token)));
+        }
+
+        var totalCount = await query.CountAsync(ct);
+        var items = await ProjectReports(query)
+            .OrderByDescending(r => r.InspectionDate)
+            .ThenByDescending(r => r.ReportId)
+            .Skip(paging.Skip)
+            .Take(paging.PageSize)
+            .ToListAsync(ct);
+
+        return PagedResult<InspectionReportListItemDto>.Create(items, totalCount, paging.PageNumber, paging.PageSize);
+    }
+
+    public async Task<PagedResult<InspectionReportListItemDto>> GetTenantInspectionsAsync(
+        int tenantId,
+        PaginationParams paging,
+        CancellationToken ct = default)
+    {
+        if (!await _context.Tenants.AsNoTracking().AnyAsync(t => t.UserId == tenantId, ct))
+            throw new ForbiddenException("Access denied. Only tenants can view tenant inspection settlements.");
+
+        var query = _context.InspectionReports
+            .AsNoTracking()
+            .Where(r => r.Lease.Application.TenantId == tenantId);
+
+        var totalCount = await query.CountAsync(ct);
+        var items = await ProjectReports(query)
+            .OrderByDescending(r => r.InspectionDate)
+            .ThenByDescending(r => r.ReportId)
+            .Skip(paging.Skip)
+            .Take(paging.PageSize)
+            .ToListAsync(ct);
+
+        return PagedResult<InspectionReportListItemDto>.Create(items, totalCount, paging.PageNumber, paging.PageSize);
+    }
+
+    public async Task<InspectionReportDetailDto> GetByReportIdAsync(
+        int reportId,
+        int callerUserId,
+        string callerRole,
+        CancellationToken ct = default)
+    {
+        var detail = await LoadDetailOrThrowAsync(r => r.ReportId == reportId, ct);
+        EnforceReadAccess(detail, callerUserId, callerRole);
+        return detail;
+    }
+
+    public async Task<InspectionReportDetailDto> GetByLeaseIdAsync(
+        int leaseId,
+        int callerUserId,
+        string callerRole,
+        CancellationToken ct = default)
+    {
+        var detail = await LoadDetailOrThrowAsync(r => r.LeaseId == leaseId, ct);
+        EnforceReadAccess(detail, callerUserId, callerRole);
+        return detail;
+    }
+
+    public async Task<InspectionReportDetailDto> CreateReportAsync(
+        int landlordId,
+        CreateInspectionReportDto dto,
+        CancellationToken ct = default)
+    {
+        if (!await _context.Landlords.AsNoTracking().AnyAsync(l => l.UserId == landlordId, ct))
+            throw new ForbiddenException("Access denied. Only landlords can create inspection reports.");
+
+        var lease = await _context.LeaseContracts
+            .AsNoTracking()
+            .Where(l => l.LeaseId == dto.LeaseId)
+            .Select(l => new
+            {
+                l.LeaseId,
+                OwnerLandlordId = l.Application.Property.LandlordId,
+                HasReport = l.InspectionReport != null
+            })
+            .FirstOrDefaultAsync(ct);
+
+        if (lease == null)
+            throw new NotFoundException("Lease contract not found.");
+
+        if (lease.OwnerLandlordId != landlordId)
+            throw new ForbiddenException("Access denied. You can only create inspection reports for your own properties.");
+
+        if (lease.HasReport)
+            throw new ConflictException("A move-out inspection report already exists for this lease.");
+
+        var today = AppClock.LocalToday;
+        var inspectionDate = dto.InspectionDate ?? today;
+        if (inspectionDate < new DateOnly(2000, 1, 1) || inspectionDate > today.AddDays(7))
+            throw new BadRequestException($"Inspection date must be between 2000-01-01 and {today.AddDays(7):yyyy-MM-dd}.");
+
+        var description = string.IsNullOrWhiteSpace(dto.Description) ? null : dto.Description.Trim();
+        if (description != null && description.Length > 500)
+            throw new BadRequestException("Inspection description cannot exceed 500 characters.");
+
+        var report = new InspectionReport
+        {
+            LeaseId = lease.LeaseId,
+            InvoiceId = null,
+            InspectionDate = inspectionDate,
+            Description = description
+        };
+
+        _context.InspectionReports.Add(report);
+        await _context.SaveChangesAsync(ct);
+
+        _logger.LogInformation(
+            "Landlord {LandlordId} created inspection report {ReportId} for lease {LeaseId}",
+            landlordId, report.ReportId, lease.LeaseId);
+
+        return await LoadDetailOrThrowAsync(r => r.ReportId == report.ReportId, ct);
+    }
+
+    public async Task<DamageRecordDto> AddDamageAsync(
+        int landlordId,
+        int reportId,
+        DamageRecordInputDto dto,
+        CancellationToken ct = default)
+    {
+        await using var tx = await _context.Database.BeginTransactionAsync(ct);
+
+        var report = await LoadOwnedEditableReportAsync(landlordId, reportId, ct);
+
+        var desc = dto.Description.Trim();
+        if (desc.Length < 3 || desc.Length > 300)
+            throw new BadRequestException("Damage description must be between 3 and 300 characters.");
+
+        if (dto.Cost <= 0m || dto.Cost > 1_000_000m)
+            throw new BadRequestException("Damage cost must be between 0.01 and 1,000,000 EGP.");
+
+        var nextItemNo = (await _context.DamageRecords
+            .Where(d => d.ReportId == report.ReportId)
+            .MaxAsync(d => (int?)d.ItemNo, ct) ?? 0) + 1;
+
+        var record = new DamageRecord
+        {
+            ReportId = report.ReportId,
+            ItemNo = nextItemNo,
+            Description = desc,
+            Cost = dto.Cost
+        };
+
+        _context.DamageRecords.Add(record);
+        await _context.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+
+        return new DamageRecordDto
+        {
+            ReportId = record.ReportId,
+            ItemNo = record.ItemNo,
+            Description = record.Description,
+            Cost = record.Cost ?? 0m
+        };
+    }
+
+    public async Task<DamageRecordDto> UpdateDamageAsync(
+        int landlordId,
+        int reportId,
+        int itemNo,
+        DamageRecordInputDto dto,
+        CancellationToken ct = default)
+    {
+        var report = await LoadOwnedEditableReportAsync(landlordId, reportId, ct);
+
+        var record = await _context.DamageRecords
+            .Include(d => d.MaintenanceRequest)
+            .FirstOrDefaultAsync(d => d.ReportId == report.ReportId && d.ItemNo == itemNo, ct);
+
+        if (record == null)
+            throw new NotFoundException("Damage record not found.");
+
+        var desc = dto.Description.Trim();
+        if (desc.Length < 3 || desc.Length > 300)
+            throw new BadRequestException("Damage description must be between 3 and 300 characters.");
+
+        if (dto.Cost <= 0m || dto.Cost > 1_000_000m)
+            throw new BadRequestException("Damage cost must be between 0.01 and 1,000,000 EGP.");
+
+        record.Description = desc;
+        record.Cost = dto.Cost;
+        await _context.SaveChangesAsync(ct);
+
+        return new DamageRecordDto
+        {
+            ReportId = record.ReportId,
+            ItemNo = record.ItemNo,
+            Description = record.Description,
+            Cost = record.Cost ?? 0m,
+            MaintenanceReqId = record.MaintenanceRequest?.ReqId,
+            MaintenanceStatus = record.MaintenanceRequest?.Status
+        };
+    }
+
+    public async Task DeleteDamageAsync(
+        int landlordId,
+        int reportId,
+        int itemNo,
+        CancellationToken ct = default)
+    {
+        var report = await LoadOwnedEditableReportAsync(landlordId, reportId, ct);
+
+        var record = await _context.DamageRecords
+            .Include(d => d.MaintenanceRequest)
+            .FirstOrDefaultAsync(d => d.ReportId == report.ReportId && d.ItemNo == itemNo, ct);
+
+        if (record == null)
+            throw new NotFoundException("Damage record not found.");
+
+        if (record.MaintenanceRequest != null)
+            throw new ConflictException("Cannot delete a damage item that has already been converted into a maintenance request.");
+
+        _context.DamageRecords.Remove(record);
+        await _context.SaveChangesAsync(ct);
+    }
+
+    public async Task<DamageRecordDto> ConvertDamageToMaintenanceAsync(
+        int landlordId,
+        int reportId,
+        int itemNo,
+        CancellationToken ct = default)
+    {
+        await using var tx = await _context.Database.BeginTransactionAsync(ct);
+
+        var report = await _context.InspectionReports
+            .Include(r => r.Lease)
+                .ThenInclude(l => l.Application)
+                    .ThenInclude(a => a.Property)
+            .FirstOrDefaultAsync(r => r.ReportId == reportId, ct);
+
+        if (report == null)
+            throw new NotFoundException("Inspection report not found.");
+
+        if (report.Lease.Application.Property.LandlordId != landlordId)
+            throw new ForbiddenException("Access denied. You can only manage inspections for your own properties.");
+
+        var damage = await _context.DamageRecords
+            .Include(d => d.MaintenanceRequest)
+            .FirstOrDefaultAsync(d => d.ReportId == reportId && d.ItemNo == itemNo, ct);
+
+        if (damage == null)
+            throw new NotFoundException("Damage record not found.");
+
+        if (damage.MaintenanceRequest != null)
+            throw new ConflictException("This damage item has already been converted into a maintenance request.");
+
+        var maintDesc = $"Move-out damage repair: {damage.Description}";
+        if (maintDesc.Length > 500) maintDesc = maintDesc[..500];
+
+        var req = new MaintenanceRequest
+        {
+            TenantId = report.Lease.Application.TenantId,
+            LeaseId = report.LeaseId,
+            ReportId = damage.ReportId,
+            ItemNo = damage.ItemNo,
+            RequestDate = AppClock.LocalToday,
+            Description = maintDesc,
+            EstimatedCost = damage.Cost,
+            Status = "Open"
+        };
+
+        _context.MaintenanceRequests.Add(req);
+        await _context.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+
+        _logger.LogInformation(
+            "Landlord {LandlordId} converted damage ({ReportId}, #{ItemNo}) into maintenance request {ReqId}",
+            landlordId, reportId, itemNo, req.ReqId);
+
+        return new DamageRecordDto
+        {
+            ReportId = damage.ReportId,
+            ItemNo = damage.ItemNo,
+            Description = damage.Description,
+            Cost = damage.Cost ?? 0m,
+            MaintenanceReqId = req.ReqId,
+            MaintenanceStatus = req.Status
+        };
+    }
+
+    private async Task<InspectionReport> LoadOwnedEditableReportAsync(int landlordId, int reportId, CancellationToken ct)
+    {
+        var report = await _context.InspectionReports
+            .Include(r => r.Lease)
+                .ThenInclude(l => l.Application)
+                    .ThenInclude(a => a.Property)
+            .FirstOrDefaultAsync(r => r.ReportId == reportId, ct);
+
+        if (report == null)
+            throw new NotFoundException("Inspection report not found.");
+
+        if (report.Lease.Application.Property.LandlordId != landlordId)
+            throw new ForbiddenException("Access denied. You can only edit inspections for your own properties.");
+
+        if (report.InvoiceId.HasValue)
+            throw new ConflictException("This inspection deposit settlement is already finalized and can no longer be modified.");
+
+        return report;
+    }
+
+    private static void EnforceReadAccess(InspectionReportDetailDto detail, int callerUserId, string callerRole)
+    {
+        var isAdmin = callerRole.Equals("Admin", StringComparison.OrdinalIgnoreCase);
+        var isTenant = callerRole.Equals("Tenant", StringComparison.OrdinalIgnoreCase) && detail.TenantId == callerUserId;
+        var isLandlord = callerRole.Equals("Landlord", StringComparison.OrdinalIgnoreCase) && detail.LandlordId == callerUserId;
+
+        if (!isAdmin && !isTenant && !isLandlord)
+            throw new ForbiddenException("Access denied. You do not have permission to view this inspection report.");
+    }
+
+    private static IQueryable<InspectionReportListItemDto> ProjectReports(IQueryable<InspectionReport> query)
+    {
+        return query.Select(r => new InspectionReportListItemDto
+        {
+            ReportId = r.ReportId,
+            LeaseId = r.LeaseId,
+            PropertyId = r.Lease.Application.PropertyId,
+            PropertyAddress = r.Lease.Application.Property.Address,
+            District = r.Lease.Application.Property.District,
+            TenantId = r.Lease.Application.TenantId,
+            TenantName = r.Lease.Application.Tenant.User.Fname + " " + r.Lease.Application.Tenant.User.Lname,
+            LandlordId = r.Lease.Application.Property.LandlordId,
+            LandlordName = r.Lease.Application.Property.Landlord.User.Fname + " " + r.Lease.Application.Property.Landlord.User.Lname,
+            InspectionDate = r.InspectionDate,
+            Description = r.Description,
+            SecurityDeposit = r.Lease.SecurityDeposit ?? 0m,
+            DamageCount = r.DamageRecords.Count(),
+            TotalDamages = r.DamageRecords.Sum(d => (decimal?)(d.Cost ?? 0m)) ?? 0m,
+            DepositToReturnToTenant = (r.Lease.SecurityDeposit ?? 0m) > (r.DamageRecords.Sum(d => (decimal?)(d.Cost ?? 0m)) ?? 0m)
+                ? (r.Lease.SecurityDeposit ?? 0m) - (r.DamageRecords.Sum(d => (decimal?)(d.Cost ?? 0m)) ?? 0m)
+                : 0m,
+            BalanceBilledToTenant = (r.DamageRecords.Sum(d => (decimal?)(d.Cost ?? 0m)) ?? 0m) > (r.Lease.SecurityDeposit ?? 0m)
+                ? (r.DamageRecords.Sum(d => (decimal?)(d.Cost ?? 0m)) ?? 0m) - (r.Lease.SecurityDeposit ?? 0m)
+                : 0m,
+            SettlementInvoiceId = r.InvoiceId,
+            SettlementInvoiceStatus = r.Invoice != null ? r.Invoice.Status : null,
+            IsFinalized = r.InvoiceId != null
+        });
+    }
+
+    private async Task<InspectionReportDetailDto> LoadDetailOrThrowAsync(
+        System.Linq.Expressions.Expression<Func<InspectionReport, bool>> predicate,
+        CancellationToken ct)
+    {
+        var detail = await _context.InspectionReports
+            .AsNoTracking()
+            .Where(predicate)
+            .Select(r => new InspectionReportDetailDto
+            {
+                ReportId = r.ReportId,
+                LeaseId = r.LeaseId,
+                PropertyId = r.Lease.Application.PropertyId,
+                PropertyAddress = r.Lease.Application.Property.Address,
+                District = r.Lease.Application.Property.District,
+                TenantId = r.Lease.Application.TenantId,
+                TenantName = r.Lease.Application.Tenant.User.Fname + " " + r.Lease.Application.Tenant.User.Lname,
+                LandlordId = r.Lease.Application.Property.LandlordId,
+                LandlordName = r.Lease.Application.Property.Landlord.User.Fname + " " + r.Lease.Application.Property.Landlord.User.Lname,
+                InspectionDate = r.InspectionDate,
+                Description = r.Description,
+                LeaseStatus = r.Lease.Status,
+                LeaseStartDate = r.Lease.StartDate,
+                LeaseEndDate = r.Lease.EndDate,
+                SecurityDeposit = r.Lease.SecurityDeposit ?? 0m,
+                DamageCount = r.DamageRecords.Count(),
+                TotalDamages = r.DamageRecords.Sum(d => (decimal?)(d.Cost ?? 0m)) ?? 0m,
+                DepositToReturnToTenant = (r.Lease.SecurityDeposit ?? 0m) > (r.DamageRecords.Sum(d => (decimal?)(d.Cost ?? 0m)) ?? 0m)
+                    ? (r.Lease.SecurityDeposit ?? 0m) - (r.DamageRecords.Sum(d => (decimal?)(d.Cost ?? 0m)) ?? 0m)
+                    : 0m,
+                BalanceBilledToTenant = (r.DamageRecords.Sum(d => (decimal?)(d.Cost ?? 0m)) ?? 0m) > (r.Lease.SecurityDeposit ?? 0m)
+                    ? (r.DamageRecords.Sum(d => (decimal?)(d.Cost ?? 0m)) ?? 0m) - (r.Lease.SecurityDeposit ?? 0m)
+                    : 0m,
+                SettlementInvoiceId = r.InvoiceId,
+                SettlementInvoiceStatus = r.Invoice != null ? r.Invoice.Status : null,
+                IsFinalized = r.InvoiceId != null,
+                Damages = r.DamageRecords
+                    .OrderBy(d => d.ItemNo)
+                    .Select(d => new DamageRecordDto
+                    {
+                        ReportId = d.ReportId,
+                        ItemNo = d.ItemNo,
+                        Description = d.Description,
+                        Cost = d.Cost ?? 0m,
+                        MaintenanceReqId = d.MaintenanceRequest != null ? (int?)d.MaintenanceRequest.ReqId : null,
+                        MaintenanceStatus = d.MaintenanceRequest != null ? d.MaintenanceRequest.Status : null
+                    })
+                    .ToList()
+            })
+            .FirstOrDefaultAsync(ct);
+
+        return detail ?? throw new NotFoundException("Inspection report not found.");
+    }
+}

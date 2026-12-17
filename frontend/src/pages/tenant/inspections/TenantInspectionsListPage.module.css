@@ -1,0 +1,8 @@
+.tableWrap {
+  overflow-x: auto;
+}
+
+.emptyText {
+  color: var(--text-muted-color);
+  margin: 0.5rem 0;
+}

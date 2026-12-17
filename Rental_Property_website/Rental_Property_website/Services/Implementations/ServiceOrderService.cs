@@ -1,3 +1,5 @@
+using System.Data;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Rental_Property_website.Data;
 using Rental_Property_website.DTOs.Marketplace;
@@ -241,48 +243,34 @@ public class ServiceOrderService : IServiceOrderService
                     if (propLandlordId.HasValue && propLandlordId.Value != order.LandlordId)
                         throw new ForbiddenException("Linked maintenance request does not belong to this landlord.");
 
-                    // Note: once Module 7 deploys sp_Maintenance_RecordCost, this branch can delegate to that SP.
-                    var existingMaintExpense = await _context.Expenses
-                        .FirstOrDefaultAsync(e => e.MaintenanceReqId == order.MaintenanceReqId.Value);
-
+                    // Delegate maintenance-linked service order completion to sp_Maintenance_RecordCost.
                     var desc = string.IsNullOrWhiteSpace(packageNames)
                         ? $"Service order for maintenance: {order.MaintenanceReq.Description}"
                         : $"Service order ({packageNames}) for maintenance: {order.MaintenanceReq.Description}";
                     if (desc.Length > 500) desc = desc[..500];
 
-                    if (existingMaintExpense != null)
-                    {
-                        if (existingMaintExpense.LandlordId != order.LandlordId)
-                            throw new ForbiddenException("Linked maintenance expense belongs to a different landlord.");
+                    await _context.SaveChangesAsync();
 
-                        existingMaintExpense.OrderId = order.OrderId;
-                        existingMaintExpense.Category = "Service Order";
-                        existingMaintExpense.Amount = totalAmount;
-                        existingMaintExpense.ExpenseDate = today;
-                        existingMaintExpense.Description = desc;
-                    }
-                    else
+                    var spAmountParam = new SqlParameter("@Amount", SqlDbType.Decimal)
                     {
-                        _context.Expenses.Add(new Expense
-                        {
-                            LandlordId = order.LandlordId,
-                            OrderId = order.OrderId,
-                            MaintenanceReqId = order.MaintenanceReqId,
-                            PenaltyId = null,
-                            Category = "Service Order",
-                            ExpenseDate = today,
-                            Amount = totalAmount,
-                            Description = desc
-                        });
-                    }
+                        Precision = 12,
+                        Scale = 2,
+                        Value = totalAmount
+                    };
+                    var spExpenseIdParam = new SqlParameter("@Expense_ID", SqlDbType.Int)
+                    {
+                        Direction = ParameterDirection.Output
+                    };
 
-                    if (order.MaintenanceReq.Status != "Resolved" && order.MaintenanceReq.Status != "Closed")
-                    {
-                        order.MaintenanceReq.ActualCost = totalAmount;
-                        order.MaintenanceReq.ResolutionMethod = "Internal Service Order";
-                        order.MaintenanceReq.Status = "Resolved";
-                        order.MaintenanceReq.ResolvedDate = today;
-                    }
+                    await _context.Database.ExecuteSqlRawAsync(
+                        "EXEC [dbo].[sp_Maintenance_RecordCost] @Req_ID, @Amount, @Description, @Order_ID, @Resolution_Method, @Mark_Resolved, @Expense_ID OUTPUT",
+                        new SqlParameter("@Req_ID", SqlDbType.Int) { Value = order.MaintenanceReqId.Value },
+                        spAmountParam,
+                        new SqlParameter("@Description", SqlDbType.NVarChar, 500) { Value = desc },
+                        new SqlParameter("@Order_ID", SqlDbType.Int) { Value = order.OrderId },
+                        new SqlParameter("@Resolution_Method", SqlDbType.NVarChar, 200) { Value = "Internal Service Order" },
+                        new SqlParameter("@Mark_Resolved", SqlDbType.Bit) { Value = true },
+                        spExpenseIdParam);
                 }
                 else
                 {

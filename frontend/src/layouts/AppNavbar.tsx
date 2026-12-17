@@ -19,7 +19,9 @@ export type NavIconName =
   | "package"
   | "shopping-bag"
   | "wallet"
-  | "pie-chart";
+  | "pie-chart"
+  | "wrench"
+  | "shield-check";
 
 export interface NavItem {
   to: string;
