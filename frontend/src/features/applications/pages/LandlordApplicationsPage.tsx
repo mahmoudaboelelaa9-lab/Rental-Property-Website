@@ -1,6 +1,11 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { extractErrorMessage } from "../../../api/axiosClient";
+import {
+  blockInvalidNumericKeys,
+  MAX_NUMERIC_VALUE,
+  validateNumberRange,
+} from "../../../utils/validation";
 import { applicationsApi } from "../api";
 import type { RentalApplicationItem } from "../types";
 
@@ -77,6 +82,20 @@ export const LandlordApplicationsPage: React.FC = () => {
 
     setError("");
     setSuccess("");
+
+    if (decisionMode === "approve") {
+      const depositErr = validateNumberRange(
+        securityDeposit,
+        "Security deposit",
+        0,
+        MAX_NUMERIC_VALUE
+      );
+      if (depositErr) {
+        setError(depositErr);
+        return;
+      }
+    }
+
     setSubmitting(true);
     try {
       const res = await applicationsApi.decide(decidingApp.applicationId, {
@@ -120,7 +139,7 @@ export const LandlordApplicationsPage: React.FC = () => {
             <strong>{decidingApp.propertyAddress}</strong>
           </p>
 
-          <form onSubmit={handleDecisionSubmit} className="form">
+          <form onSubmit={handleDecisionSubmit} className="form" noValidate>
             {decisionMode === "approve" && (
               <>
                 <div className="form-row">
@@ -150,11 +169,15 @@ export const LandlordApplicationsPage: React.FC = () => {
                   <input
                     type="number"
                     min={0}
-                    max={100000000}
+                    max={MAX_NUMERIC_VALUE}
                     step="0.01"
                     value={securityDeposit}
+                    onKeyDown={(e) => blockInvalidNumericKeys(e, true)}
                     onChange={(e) => setSecurityDeposit(e.target.value)}
                   />
+                  <span className="field-hint">
+                    Allowed range: 0 to {MAX_NUMERIC_VALUE.toLocaleString()} EGP.
+                  </span>
                 </label>
 
                 <label>

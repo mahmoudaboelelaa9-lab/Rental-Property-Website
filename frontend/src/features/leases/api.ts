@@ -8,13 +8,17 @@ import type {
 } from "./types";
 
 export const leasesApi = {
-  async getMyLeases(): Promise<LeaseSummary[]> {
-    const { data } = await apiClient.get<LeaseSummary[]>("/leases/mine");
+  async getMyLeases(status?: string): Promise<LeaseSummary[]> {
+    const { data } = await apiClient.get<LeaseSummary[]>("/leases/mine", {
+      params: { status: status || undefined },
+    });
     return data;
   },
 
-  async getAllAdminLeases(): Promise<LeaseSummary[]> {
-    const { data } = await apiClient.get<LeaseSummary[]>("/admin/leases");
+  async getAllAdminLeases(status?: string): Promise<LeaseSummary[]> {
+    const { data } = await apiClient.get<LeaseSummary[]>("/admin/leases", {
+      params: { status: status || undefined },
+    });
     return data;
   },
 
@@ -40,10 +44,34 @@ export const leasesApi = {
     return data;
   },
 
-  async terminate(leaseId: number): Promise<{ message: string; status: string; propertyStatus: string }> {
-    const { data } = await apiClient.put<{ message: string; status: string; propertyStatus: string }>(
-      `/leases/${leaseId}/terminate`
+  async requestLeaseTermination(leaseId: number): Promise<LeaseDetail> {
+    const { data } = await apiClient.patch<LeaseDetail>(`/leases/${leaseId}/request-termination`);
+    return data;
+  },
+
+  async cancelLeaseTerminationRequest(leaseId: number): Promise<LeaseDetail> {
+    const { data } = await apiClient.patch<LeaseDetail>(
+      `/leases/${leaseId}/cancel-termination-request`
     );
+    return data;
+  },
+
+  async approveLeaseTermination(leaseId: number): Promise<LeaseDetail> {
+    const { data } = await apiClient.patch<LeaseDetail>(
+      `/admin/leases/${leaseId}/approve-termination`
+    );
+    return data;
+  },
+
+  async rejectLeaseTermination(leaseId: number): Promise<LeaseDetail> {
+    const { data } = await apiClient.patch<LeaseDetail>(
+      `/admin/leases/${leaseId}/reject-termination`
+    );
+    return data;
+  },
+
+  async terminate(leaseId: number): Promise<LeaseDetail> {
+    const { data } = await apiClient.patch<LeaseDetail>(`/leases/${leaseId}/terminate`);
     return data;
   },
 };

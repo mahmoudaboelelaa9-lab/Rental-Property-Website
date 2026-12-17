@@ -7,13 +7,13 @@ public class PropertyFilterDto
 {
     public string? District { get; set; }
 
-    [Range(0, 100000000, ErrorMessage = "Minimum price must be between 0 and 100,000,000.")]
+    [Range(0, 1000000, ErrorMessage = "Minimum price must be between 0 and 1,000,000 EGP.")]
     public decimal? MinPrice { get; set; }
 
-    [Range(0, 100000000, ErrorMessage = "Maximum price must be between 0 and 100,000,000.")]
+    [Range(0, 1000000, ErrorMessage = "Maximum price must be between 0 and 1,000,000 EGP.")]
     public decimal? MaxPrice { get; set; }
 
-    [Range(1, 50, ErrorMessage = "Minimum rooms must be between 1 and 50.")]
+    [Range(0, 20, ErrorMessage = "Minimum rooms must be between 0 and 20.")]
     public int? MinRooms { get; set; }
 
     [Range(1, int.MaxValue, ErrorMessage = "Invalid amenity ID.")]
@@ -30,19 +30,19 @@ public class CreatePropertyDto
     [Required, MaxLength(100)]
     public string District { get; set; } = string.Empty;
 
-    [Range(1, 50)]
+    [Range(1, 20, ErrorMessage = "Rooms count must be between 1 and 20.")]
     public int RoomsCount { get; set; }
 
-    [Range(1, 30)]
+    [Range(1, 20, ErrorMessage = "Bathrooms count must be between 1 and 20.")]
     public int BathroomsCount { get; set; }
 
-    [Range(1, 100000)]
+    [Range(1, 1000000, ErrorMessage = "Size must be between 1 and 1,000,000 m².")]
     public decimal Size { get; set; }
 
-    [Range(1, 100000000)]
+    [Range(1, 1000000, ErrorMessage = "Price must be between 1 and 1,000,000 EGP.")]
     public decimal Price { get; set; }
 
-    [Range(1, 100)]
+    [Range(1, 20, ErrorMessage = "Max occupants must be between 1 and 20.")]
     public int? MaxOccupants { get; set; }
 
     [MaxLength(500)]

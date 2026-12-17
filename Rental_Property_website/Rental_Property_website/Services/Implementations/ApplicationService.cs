@@ -37,10 +37,10 @@ public class ApplicationService : IApplicationService
             throw new BadRequestException("This property is not currently available for rent.");
 
         var finalRent = dto.MonthlyRent ?? property.Price;
-        if (finalRent <= 0 || finalRent > 100000000m)
-            throw new BadRequestException("Monthly rent must be between 1 and 100,000,000 EGP.");
+        if (finalRent < 1m || finalRent > 1000000m)
+            throw new BadRequestException("Monthly rent must be between 1 and 1,000,000 EGP.");
 
-        var today = DateOnly.FromDateTime(DateTime.Today);
+        var today = AppClock.LocalToday;
         if (dto.MoveInDate.HasValue && dto.MoveInDate.Value < today)
             throw new BadRequestException("Move-in date cannot be in the past.");
 
@@ -52,7 +52,7 @@ public class ApplicationService : IApplicationService
             a.TenantId == tenantId &&
             a.PropertyId == dto.PropertyId &&
             (a.Status == "Pending" ||
-             (a.Status == "Approved" && (a.LeaseContract == null || a.LeaseContract.Status == "Active"))));
+             (a.Status == "Approved" && (a.LeaseContract == null || a.LeaseContract.Status == "Active" || a.LeaseContract.Status == "Pending Termination"))));
 
         if (alreadyApplied)
             throw new BadRequestException("You already have a pending application or active lease for this property.");
@@ -194,8 +194,8 @@ public class ApplicationService : IApplicationService
             throw new BadRequestException("End date must be after start date.");
 
         var deposit = dto.SecurityDeposit ?? 0m;
-        if (deposit < 0 || deposit > 100000000m)
-            throw new BadRequestException("Security deposit must be between 0 and 100,000,000 EGP.");
+        if (deposit < 0m || deposit > 1000000m)
+            throw new BadRequestException("Security deposit must be between 0 and 1,000,000 EGP.");
 
         if (!string.IsNullOrWhiteSpace(dto.TermsAndConditions) && dto.TermsAndConditions.Trim().Length > 1000)
             throw new BadRequestException("Terms and conditions cannot exceed 1000 characters.");
@@ -207,7 +207,9 @@ public class ApplicationService : IApplicationService
             throw new BadRequestException("This property is no longer available.");
 
         var hasActiveLease = await _context.LeaseContracts
-            .AnyAsync(l => l.Application.PropertyId == application.PropertyId && l.Status == "Active");
+            .AnyAsync(l =>
+                l.Application.PropertyId == application.PropertyId &&
+                (l.Status == "Active" || l.Status == "Pending Termination"));
         if (hasActiveLease)
             throw new BadRequestException("This property already has an active lease contract.");
 

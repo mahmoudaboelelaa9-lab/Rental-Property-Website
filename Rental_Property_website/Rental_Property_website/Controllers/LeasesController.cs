@@ -20,8 +20,8 @@ public class LeasesController : ControllerBase
 
     [HttpGet("mine")]
     [Authorize(Roles = "Tenant,Landlord")]
-    public async Task<ActionResult<List<LeaseSummaryDto>>> GetMyLeases()
-        => Ok(await _leaseService.GetMyLeasesAsync(User.GetRequiredUserId()));
+    public async Task<ActionResult<List<LeaseSummaryDto>>> GetMyLeases([FromQuery] string? status = null)
+        => Ok(await _leaseService.GetMyLeasesAsync(User.GetRequiredUserId(), status));
 
     [HttpGet("{leaseId:int}")]
     public async Task<ActionResult<LeaseDetailDto>> GetById(int leaseId)
@@ -40,8 +40,18 @@ public class LeasesController : ControllerBase
         return Ok(new { message = "Occupant removed successfully." });
     }
 
-    [HttpPut("{leaseId:int}/terminate")]
-    [Authorize(Roles = "Landlord,Admin")]
-    public async Task<ActionResult<TerminateLeaseResponseDto>> Terminate(int leaseId)
-        => Ok(await _leaseService.TerminateAsync(User.GetRequiredUserId(), User.GetRole(), leaseId));
+    [HttpPatch("{leaseId:int}/request-termination")]
+    [Authorize(Roles = "Landlord")]
+    public async Task<ActionResult<LeaseDetailDto>> RequestTermination(int leaseId)
+        => Ok(await _leaseService.RequestTerminationAsync(User.GetRequiredUserId(), leaseId));
+
+    [HttpPatch("{leaseId:int}/cancel-termination-request")]
+    [Authorize(Roles = "Landlord")]
+    public async Task<ActionResult<LeaseDetailDto>> CancelTerminationRequest(int leaseId)
+        => Ok(await _leaseService.CancelTerminationRequestAsync(User.GetRequiredUserId(), leaseId));
+
+    [HttpPatch("{leaseId:int}/terminate")]
+    [Authorize(Roles = "Admin")]
+    public async Task<ActionResult<LeaseDetailDto>> Terminate(int leaseId)
+        => Ok(await _leaseService.TerminateByAdminAsync(User.GetRequiredUserId(), leaseId));
 }

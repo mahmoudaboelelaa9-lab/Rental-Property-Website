@@ -1,0 +1,314 @@
+# Rental Property Management Platform — Implementation Checklist & Progress Tracker
+
+- **Audit Date:** 2026-12-17
+- **Active Git Branch:** `feat/lease-termination-approval`
+- **Reference Plan:** `project_docs/PROJECT_FULL_PLAN.md`
+- **Audit Mode:** 100% code-verified against actual files in `Rental_Property_website/` and `frontend/src/` (read-only audit; zero code or DB changes performed).
+
+### Status Legend
+- `[x]` **Done:** Fully implemented in code AND matches the plan's business rules & schema constraints.
+- `[~]` **Partial / Needs Alignment:** Implemented in code, but has a specific gap (missing SP call, route/role difference, missing filter/validation, or incomplete UI piece).
+- `[ ]` **Missing:** Not implemented yet.
+
+---
+
+## 1. Executive Progress Summary
+
+| Area / Module | Done `[x]` | Partial `[~]` | Missing `[ ]` | Total Tracked | Status Snapshot |
+|---|---:|---:|---:|---:|---|
+| **Non-Negotiable Business Rules (Sec 1.2)** | 1 | 4 | 2 | 7 | Auth/Ban read-enforcement & Zero-ID GUI done; Penalty/Ban write, Invoice +/- & Maintenance-to-Expenses pending |
+| **EF Core Baseline + 5 Required SP Migrations (Sec 2.3)** | 1 | 0 | 5 | 6 | `InitialBaseline` applied; **0 / 5** SP migrations authored |
+| **Module 0 — Foundation & Shared Infrastructure** | 8 | 2 | 8 | 18 | Clean layered API, `AppDbContext`, 4 role layouts & modular routes done; `DataTable`, `ChartCard`, `TokenRevocationStore`, pagination & FluentValidation pending |
+| **Module 1 — Auth, Profile & Admin Users** | 10 | 4 | 3 | 17 | OTP Signup, 3-step Login, Password Change, Profile & Admin Users largely done; Logout revocation & Admin user status/Landlord creation pending |
+| **Module 2 — Properties, Amenities & Moderation** | 7 | 7 | 3 | 17 | Full Landlord/Admin Property & Amenity CRUD done; `sp_Property_Search`, districts endpoint, flagged properties queue & amenity 409 guard pending |
+| **Module 3 — Viewings & Three-Way Reviews** | 6 | 2 | 8 | 16 | Viewings + auto-lifecycle complete; entire Three-Way Reviews write/management suite missing |
+| **Module 4 — Applications, Leases & Co-Occupants** | 8 | 6 | 4 | 18 | Applications, Lease Termination Approval flow & Leases UI strong; `sp_Application_Approve`, occupant role/edit/age alignment, Tenant Directory & daily lease job pending |
+| **Module 5 — Tenant Billing, Payments & Adjustments** | 0 | 0 | 7 | 7 | Models mapped & initial invoices created on lease approval; Billing/Payments/Admin Invoice +/- module not yet built |
+| **Module 6 — Complaints, Penalties & User Bans** | 1 | 0 | 7 | 8 | Login & middleware ban enforcement done; Complaints, Penalties, Ban Issuance/Lift & `BanExpiryBackgroundService` missing |
+| **Module 7 — Maintenance, Inspections & Deposits** | 0 | 0 | 7 | 7 | Models mapped; Maintenance, Move-Out Inspections & Deposit Settlement module not yet built |
+| **Module 8 — Service Catalog, Orders & Expenses** | 0 | 0 | 7 | 7 | Models mapped; Service Catalog, Marketplace Orders & Landlord Expenses module not yet built |
+| **Module 9 — 14 GUI Reports (M1–M10, D1–D4) + 3 Pages** | 0 | 0 | 17 | 17 | **0 / 10** Managerial Reports and **0 / 4** Detailed Reports implemented |
+| **Pre-Submission & `DB_Project.pdf` Deliverables (Sec 6)** | 3 | 4 | 10 | 17 | PBKDF2 security & Zero-ID GUI verified; `ID.txt`, Workload Doc, Schema Report PDF, full `README.md` & Demo Script pending |
+| **GRAND TOTAL** | **45** | **29** | **88** | **162** | **~28% Fully Done · ~18% Partial · ~54% Remaining** |
+
+> **Implemented Code Footprint Today:**
+> - **Backend:** 14 thin Controllers, 9 Services (7 interface+impl pairs + `EmailService` + `LeaseLifecycleHelper`/`ViewingLifecycleHelper`/`AppClock`), 1 Background Job (`ViewingLifecycleBackgroundService`), 2 Middleware (`ExceptionHandlingMiddleware`, `BanCheckMiddleware`), 2 EF Core Migrations (`InitialBaseline`, `AddLeasePendingTerminationStatus`).
+> - **Frontend:** 20 standalone multi-page route components across 7 feature folders (`auth`, `users`, `properties`, `amenities`, `viewings`, `applications`, `leases`), 4 role layouts, 5 modular route files under `src/routes/`.
+
+---
+
+## 2. Non-Negotiable Business Rules Audit (Section 1.2)
+
+- [ ] **Rule 1 — Direct & Complaint-Based Penalties (Tenant vs. Landlord):** `Penalty` model & `AppDbContext` columns (`AdminId`, nullable `ComplaintId`, computed `Source`) are mapped, but `PenaltyService`, `PenaltiesController`, and Admin Penalty UI are not implemented yet.
+- [~] **Rule 2 — Ban as a Penalty (Strict Ban-Requires-Penalty + Dual Auto-Unban):**
+  - **Done:** `Users` strictly maps the 3 ban columns (`IsBanned`, `BanEndAt`, `IsPermanentBan`) + `AccountStatus`; `Penalty` maps full ban audit metadata; `AuthService.LoginAsync` implements the exact 3-step credential → ban → status flow with on-demand auto-unban; `BanCheckMiddleware` blocks active bans and auto-unbans expired temporary bans; `LoginPage` & `BannedAccountPage` render permanent vs. `banEndAt` notices.
+  - **Gap:** `BanService` (with mandatory `Type != "Ban"` prior-penalty check & Admin-cannot-be-banned guard), `BansController`, `BanExpiryBackgroundService` (5-min scheduled job), `Admin/BansManagementPage` / `IssueBanModal`, and `BanCheckMiddleware` 30s `IMemoryCache` eviction are missing.
+- [~] **Rule 3 — Admin Tenant Invoice Increase / Decrease (+/-):**
+  - **Done:** `Invoices` model & `AppDbContext` map `OriginalAmount`, `AdjustmentTotal`, `LastAdjustedBy`, `LastAdjustedAt`, `AdjustmentNotes`; `ApplicationService.DecideAsync` initializes `OriginalAmount = AmountToPay` and `AdjustmentTotal = 0m` on new invoices.
+  - **Gap:** `AdminInvoiceService.AdjustInvoiceAsync`, `POST /api/admin/invoices/{id}/adjust`, `Penalty` audit row creation on adjustment, and `Admin/AdjustInvoiceModal` are missing.
+- [~] **Rule 4 — Strict Separation (Invoices = Tenant-Only, Expenses = Landlord-Only):**
+  - **Done:** Finalized EF Core models & `ApplicationService` enforce Tenant-only invoices; zero Landlord invoice or Tenant expense code exists.
+  - **Gap:** Full enforcement cannot be verified end-to-end until Module 5 (Tenant Invoices), Module 6 (Landlord Penalty → Expense), and Module 8 (Landlord Expenses) are implemented.
+- [ ] **Rule 5 — Maintenance-to-Expenses Integration:** `MaintenanceRequest` (`LeaseId`, `EstimatedCost`, `ActualCost`, `ResolvedDate`) and `Expense` (`LandlordId`, `Category`, `PenaltyId`) are mapped in `AppDbContext`, but `MaintenanceService`, `sp_Maintenance_RecordCost`, and Landlord Maintenance/Expenses screens are missing.
+- [~] **Rule 6 — PBKDF2-Only Auth + Logout Token Revocation:**
+  - **Done:** `TokenService` uses `PasswordHasher<User>` (Identity V3 PBKDF2-HMAC-SHA512) with legacy plaintext fallback completely removed (verified live: raw DB hashes return `401`).
+  - **Gap:** `TokenService.GenerateToken` does not emit a `jti` claim, `TokenRevocationStore` does not exist, and `POST /api/auth/logout` is missing (logout currently clears `localStorage` client-side only).
+- [x] **Rule 7 — Human-Readable Operation-Oriented GUI & Zero Direct DB Access:** Verified across all 20 currently implemented pages — zero raw database IDs are rendered to users (all tables/cards/links display Names, Addresses, Districts, Dates), navigation menus are role- and operation-oriented, and all operations go through the ASP.NET Core API.
+
+---
+
+## 3. 5 Required Stored Procedures via EF Core Migrations (Section 2.3)
+
+| # | Migration / SP Name | Type | Owner | Migration Exists & Applied | Service Invokes SP | Status & Gap |
+|---|---|---|---|---|---|---|
+| 0 | `InitialBaseline` | Baseline | M1 | Yes (`20261216220922_InitialBaseline.cs`, applied on MonsterASP.NET) | N/A | `[x]` Empty `Up`/`Down` baseline recorded in `__EFMigrationsHistory` |
+| 1 | `AddSpPropertySearch` → `sp_Property_Search` | Simple #1 | M2 | No | No | `[ ]` `PropertyService.GetAvailableAsync` currently uses EF Core LINQ |
+| 2 | `AddSpTenantGetInvoices` → `sp_Tenant_GetInvoices` | Simple #2 | M3 | No | No | `[ ]` Module 5 (`TenantInvoiceService`) not implemented yet |
+| 3 | `AddSpLandlordGetFinancialSummary` → `sp_Landlord_GetFinancialSummary` | Simple #3 | M4 | No | No | `[ ]` Module 8 (`LandlordExpenseService`) not implemented yet |
+| 4 | `AddSpApplicationApprove` → `sp_Application_Approve` | Complex #1 | M3 | No | No | `[ ]` `ApplicationService.DecideAsync` currently executes transactional approval in C# EF Core instead of invoking `sp_Application_Approve` |
+| 5 | `AddSpMaintenanceRecordCost` → `sp_Maintenance_RecordCost` | Complex #2 | M4 | No | No | `[ ]` Module 7 (`MaintenanceService`) not implemented yet |
+
+---
+
+## 4. Module-by-Module Audit (Modules 0 to 9)
+
+### Module 0 — Foundation & Shared Infrastructure
+
+**Backend:**
+- [x] `Program.cs` DI, JWT Bearer Auth, Swagger Bearer Auth, and CORS (`UseCors("AllowAll")` placed before `ExceptionHandlingMiddleware`).
+- [x] `Data/AppDbContext.cs` synced 100% with all 25 EER tables, finalized columns (`Users`, `Penalty`, `Invoices`, `Maintenance_Request`, `Expenses`), `CK_Lease_Contract_Status` (with `'Pending Termination'`), and 3 active rating views (`vw_Rental_Property_Ratings`, `vw_Landlord_Ratings`, `vw_Tenant_Ratings`).
+- [x] Empty EF Core `InitialBaseline` migration created and applied (`__EFMigrationsHistory` active on MonsterASP.NET).
+- [x] `Services/Implementations/TokenService.cs` — strict PBKDF2 hashing/verification (zero plaintext fallback).
+- [ ] `Security/TokenRevocationStore.cs` — server-side JWT `jti` revocation blacklist via `IMemoryCache`.
+- [ ] `Security/AuthPolicies.cs` — named authorization policies (`AdminOnly`, `LandlordOnly`, etc.); controllers currently use inline `[Authorize(Roles = "...")]`.
+- [~] `Middleware/ExceptionHandlingMiddleware.cs` — maps `ApiException` (`400`/`401`/`403`/`404`/`409`/`429`) & `DbUpdateException` cleanly; **Gap:** outputs `{ message, code }` instead of RFC 7807 `ProblemDetails` and does not yet map SQL Server SP `SqlException` error numbers `50051–50066`.
+- [~] `Middleware/BanCheckMiddleware.cs` — enforces live `Users` 3-column ban state, on-demand auto-unban of expired temp bans, and `AccountStatus`; **Gap:** queries DB on every authenticated request without 30s `IMemoryCache` caching + explicit eviction hooks.
+- [ ] `Validators/` (FluentValidation) — currently using DataAnnotations (`[Range]`, `[Required]`, `[MaxLength]`) + service checks; FluentValidation package not installed.
+- [ ] `DTOs/Common/` (`PagedResult<T>`, `ApiError`, `LookupItemDto`) & universal `?page=&pageSize=&sortBy=&sortDir=` pagination on list endpoints.
+
+**Frontend:**
+- [x] `src/api/axiosClient.ts` — base URL, JWT interceptor, 401 redirect, 403 `USER_BANNED_*` / `ACCOUNT_INACTIVE` handling, error extractors.
+- [x] `src/auth/AuthContext.tsx` & `src/auth/ProtectedRoute.tsx` — role-aware guards.
+- [x] Role Layouts (`PublicLayout`, `TenantLayout`, `LandlordLayout`, `AdminLayout`), `AppNavbar`, and modular route files (`src/routes/AppRoutes.tsx`, `publicRoutes.tsx`, `tenantRoutes.tsx`, `landlordRoutes.tsx`, `adminRoutes.tsx`).
+- [x] Shared UI utilities implemented: `StatusBadge.tsx`, `ConfirmDialog.tsx`, `PasswordInput.tsx`, `ApplyNowBanner.tsx`, `ThemeContext.tsx`, `src/utils/validation.ts`.
+- [ ] TanStack Query (`@tanstack/react-query` & `src/api/queryClient.ts`) — not installed; pages use `useState`/`useEffect`.
+- [ ] `src/auth/BanBannerContext.tsx` — currently uses `sessionStorage` (`BAN_STORAGE_KEY`) + `/banned` route instead of React context.
+- [ ] Shared `DataTable.tsx` (sorting, filtering, group-by, pagination, CSV export) & `src/utils/csvExport.ts`.
+- [ ] Shared `EntitySelect.tsx`, `FormModal.tsx`, `ToastProvider.tsx`, `KpiCard.tsx`, `ChartCard.tsx` (and `recharts` package not yet installed in `frontend/package.json`).
+
+---
+
+### Module 1 — Authentication, Profile & Admin User Management
+
+**Backend (`AuthController`, `UsersController`, `AdminUsersController`, `AuthService`, `UserService`):**
+- [x] `POST /api/auth/register` (+ Gmail OTP `verify-otp`, `resend-otp`) — hashes password via PBKDF2 and atomically inserts `Users` + `Tenant`/`Landlord`.
+- [x] `POST /api/auth/login` — exact 3-step check: PBKDF2 password first (`401`) → Permanent/Active Temp Ban block (`403`) or atomic on-demand auto-unban of expired temp ban → `AccountStatus` check (`403`) → JWT.
+- [ ] `POST /api/auth/logout` — server-side JWT token revocation.
+- [x] `PUT /api/users/me/password` — verifies old password hash and stores new PBKDF2 hash.
+- [x] `GET /api/users/me` & `GET /api/users/{id}` — EF Core projection returning `FullName`, computed `Age`, role, `AccountStatus`, ban flags, ratings, and recent reviews.
+- [x] `PUT /api/users/me` — updates personal info with username uniqueness & DOB bounds validation.
+- [~] `GET /api/admin/users` *(plan route: `/api/users`)* — returns full directory with `AccountStatus`, ban flags, `NonBanPenaltyCount`, ratings, `?role=`, `?search=`; **Gap:** missing `?status=`, `?isBanned=`, and `?page=` pagination parameters.
+- [~] `POST /api/admin/users/admin` *(plan route: `/api/users/admin`)* — creates new `Admin` accounts with hashed password; **Gap:** no Admin endpoint/option to create a `Landlord` account (Landlords currently register via public OTP flow).
+- [ ] `PATCH /api/admin/users/{id}/status` — Admin updating non-admin `AccountStatus` (`Active` / `Suspended` / `Deactivated`) with self-deactivation guard.
+- [ ] Cache eviction hook on status change (paired with `BanCheckMiddleware` cache).
+
+**Frontend (`features/auth/`, `features/users/`):**
+- [x] `LoginPage` (`/login`) — role-based redirect + explicit `USER_BANNED_PERMANENT` / `USER_BANNED_TEMPORARY` (`banEndAt` + reason) / `ACCOUNT_INACTIVE` messages.
+- [x] `RegisterPage` (`/register`) — 2-step Gmail OTP registration with Tenant/Landlord selector.
+- [x] `ChangePasswordPage` (`/profile/change-password`) — standalone route & password update form.
+- [x] `ProfilePage` (`/profile`, `/users/:id`) — personal info editor + reviews/rating panel.
+- [x] `BannedAccountPage` (`/banned`) — clear permanent/temporary ban display + reason + return to login.
+- [~] `AdminUsersPage` (`/admin/users`) — displays Full Name, Username, Email, Role, Account Status, Ban badge, Prior Penalty count; **Gap:** missing status/ban filters, inline Change Account Status action, and Ban/Lift Ban shortcut.
+- [~] `AdminCreateAdminPage` (`/admin/users/new`) — standalone Create Admin form works; **Gap:** missing role selector to also provision `Landlord` accounts from Admin UI.
+
+---
+
+### Module 2 — Property Listings, Amenities & Admin Moderation
+
+**Backend (`PropertiesController`, `LandlordPropertiesController`, `AdminPropertiesController`, `AmenitiesController`, `PropertyService`, `AmenityService`):**
+- [~] `GET /api/properties` — filters `Available` properties with numeric bounds (`minPrice`, `maxPrice`, `minRooms`, `district`, `amenityId`, `search`) and ratings; **Gap:** uses EF Core LINQ instead of invoking **`sp_Property_Search`**, and accepts single `amenityId` instead of comma-separated `amenityIds`.
+- [ ] `GET /api/properties/districts` — distinct district list endpoint for dropdown filters.
+- [x] `GET /api/properties/{id}` — returns full specs, amenities, Landlord display fields, and `vw_Rental_Property_Ratings` summary.
+- [x] Landlord Property CRUD (`GET`, `POST`, `PUT /{id}`, `DELETE /{id}` under `/api/landlord/properties`) — enforces `Pending Approval` initial status, rented-property spec lock, strict numeric bounds (`Rooms`/`Baths`/`MaxOccupants` `1..20`, `Price`/`Size` `1..1,000,000`), and transactional auto-cancel of `Scheduled` viewings when set `Inactive`.
+- [~] Dedicated `PATCH /api/landlord/properties/{id}/status` & `PUT /api/landlord/properties/{id}/amenities` — both actions work via `PUT /api/landlord/properties/{id}`, not as separate granular endpoints.
+- [x] `GET /api/admin/properties` & `DELETE /api/admin/properties/{id}` — platform-wide listing query with `?status=&search=`.
+- [~] Admin Moderation (`approve` / `reject` / `force-delist`) — handled cleanly through unified `PATCH /api/admin/properties/{id}/status` (stamps `AdminId`, respects active leases, atomically cancels `Scheduled` viewings on `Inactive`); **Gap:** not split into dedicated `/approve`, `/reject`, `/force-delist` routes and not linked to a flagged-complaints queue.
+- [ ] `GET /api/admin/properties/flagged` — EF Core LINQ complaint-count aggregation ranking properties by total & open complaints.
+- [x] `GET`, `POST`, `PUT /{id}` on `/api/amenities` *(plan admin route: `/api/admin/amenities`)* — public read + Admin create/update with unique name check.
+- [~] `DELETE /api/amenities/{id}` — implemented for Admin; **Gap:** currently detaches properties (`amenity.Properties.Clear()`) and deletes rather than rejecting with `409 Conflict` when linked to existing properties.
+
+**Frontend (`features/properties/`, `features/amenities/`):**
+- [~] `PropertiesListPage` (`/properties`) — card grid with numeric-bounded filters; **Gap:** District is free-text instead of dropdown, Amenity filter is single-select instead of multi-checkbox, and sort selector (rating/price) is missing.
+- [~] `PropertyDetailsPage` (`/properties/:id`) — specs, amenities, Landlord info/rating, Apply form & Viewing form; **Gap:** Property review comments list is not yet rendered (depends on Module 3 Reviews).
+- [x] `LandlordPropertiesPage` (`/landlord/properties`) — owned listings table with status badges, Edit & Delete actions.
+- [x] `LandlordPropertyFormPage` (`/landlord/properties/new`, `/:id/edit`) — full create/edit form with rented spec lock, strict min/max validation, status transitions, and multi-select amenities.
+- [~] `AdminPropertiesPage` (`/admin/properties`) — searchable moderation table with Approve / Deactivate / Restore / Delete; **Gap:** no tabbed Pending queue or detail inspection side-drawer.
+- [ ] `Admin/FlaggedPropertiesPage` — complaint-ranked properties table with Force-Delist CTA.
+- [x] `AdminAmenitiesPage` (`/admin/amenities`) — full standardized amenities CRUD UI.
+
+---
+
+### Module 3 — Property Viewings & Three-Way Reviews
+
+**Viewings (`ViewingsController`, `LandlordViewingsController`, `AdminViewingsController`, `ViewingService`, `ViewingLifecycleHelper`, `ViewingLifecycleBackgroundService`):**
+- [~] `POST /api/viewings` — enforces `Available` property, strictly future local Egypt date+time (`AppClock.LocalNow` rejecting same-day past times), and per-tenant `(Tenant, Property, Date)` uniqueness; **Gap:** does not check cross-tenant overlapping `Scheduled` slot at the exact same `(Property, Date, Time)`.
+- [x] `GET /api/viewings/mine` — supports `?status=` filtering, Property Address & Landlord Name, and automatic elapsed-viewing sync.
+- [x] `PUT /api/viewings/{propertyId}/{tenantId}/{viewingDate}` *(plan: `PATCH .../cancel`)* — Tenant cancels own upcoming `Scheduled` viewing only.
+- [x] `GET` / `PUT` on `/api/landlord/viewings` (+ Admin `/api/admin/viewings`) — Landlord restricted strictly to `Cancelled` on upcoming `Scheduled` viewings; automatic `Scheduled` → `Completed` and `Cancelled` → `No-Show` transitions via both on-demand sync and 1-minute `ViewingLifecycleBackgroundService`.
+- [x] Schedule Viewing form (on `PropertyDetailsPage`) — local `min` date & dynamic same-day `min` time + client-side past-time rejection.
+- [x] `TenantViewingsPage` (`/viewings`) — status filter, `StatusBadge`, `ConfirmDialog` cancellation for upcoming slots.
+- [x] `LandlordViewingsPage` (`/landlord/viewings`) — read-only badges for elapsed/cancelled rows + Cancel Viewing modal with optional feedback note *(plus bonus `AdminViewingsPage` at `/admin/viewings`)*.
+- [~] Landlord viewings filter — `?status=` filter works; **Gap:** `?propertyId=` filter dropdown not yet implemented.
+
+**Three-Way Reviews:**
+- [ ] `ReviewService` & `ReviewsController` (not yet created).
+- [ ] `GET /api/properties/{id}/reviews` (property reviews list).
+- [ ] `POST /api/reviews/property` (Tenant reviews rented property with lease eligibility enforcement).
+- [ ] `POST /api/reviews/landlord` (Tenant reviews Landlord with lease eligibility enforcement).
+- [ ] `GET /api/landlord/reviews` (Landlord reads reviews on properties & self).
+- [ ] `POST /api/reviews/tenant` & `GET /api/landlord/tenants/{tenantId}/reviews` (Landlord rates Tenant & views tenant reviews).
+- [ ] `Tenant/SubmitReviewModal` (dual-tab Property + Landlord rating modal).
+- [ ] `Landlord/ReviewsAndRatingsPage` & `Landlord/RateTenantModal`.
+
+> *Note:* Read-only display of existing `Landlord_Review` / `Tenant_Review` records and aggregate ratings from the 3 rating views ALREADY works inside `ProfilePage` via `UserService.GetProfileAsync`.
+
+---
+
+### Module 4 — Rental Applications, Lease Contracts & Co-Occupants
+
+**Applications (`ApplicationsController`, `LandlordApplicationsController`, `ApplicationService`):**
+- [x] `POST /api/applications` — validates `Available` property, `MoveInDate >= today`, duplicate pending/ongoing-lease guard, and `1..1,000,000` rent bounds.
+- [x] `GET /api/applications/mine` — lists Tenant applications with Property Address, District, Status, and `LeaseId`.
+- [x] `PUT /api/applications/{id}/cancel` *(plan: `PATCH`)* — withdraws `Pending` application (`Withdrawn`).
+- [~] `GET /api/landlord/applications` — lists incoming non-withdrawn applications with Tenant Name & Property Address; **Gap:** missing `?status=` / `?propertyId=` filters and Tenant average rating in response DTO.
+- [~] `PUT /api/landlord/applications/{id}/decide` *(plan: separate `PATCH .../approve` & `.../reject`)* — atomically approves app, rejects competing pending apps, cancels scheduled viewings, creates Active lease, sets property `Rented`, and creates initial `Security Deposit` + `Monthly Rent` invoices (`OriginalAmount = AmountToPay`, `AdjustmentTotal = 0m`); **Gap:** runs in C# EF Core transaction instead of invoking **`sp_Application_Approve`**.
+- [x] `TenantApplicationsPage` (`/applications`) & `LandlordApplicationsPage` (`/landlord/applications`) — full submission, withdrawal, approval/lease creation, and rejection flows.
+
+**Leases & Termination (`LeasesController`, `AdminLeasesController`, `LeaseService`, `LeaseLifecycleHelper`):**
+- [x] `GET /api/leases/mine` (`Tenant,Landlord`) & `GET /api/leases/{leaseId}` (`T,L,A`) — supports `?status=` filter (including `'Pending Termination'`).
+- [x] Lease Termination Approval Workflow *(intentional enhancement over plan — see Enhancements below)*: Landlord `PATCH /api/leases/{id}/request-termination` & `cancel-termination-request`; Admin `PATCH /api/admin/leases/{id}/approve-termination`, `reject-termination`, and Admin-only direct `PATCH /api/leases/{id}/terminate` (transactional with safe property release).
+- [~] `GET /api/admin/leases` — supports `?status=` filter; **Gap:** missing `?district=` and `?q=` keyword filters.
+- [~] `PUT /api/admin/leases/{leaseId}` — Admin updates `StartDate`, `EndDate`, `SecurityDeposit` (`0..1,000,000`), and `TermsAndConditions` on ongoing leases; **Gap:** does not edit `Status` directly (handled via termination/approval endpoints).
+- [~] `LeaseLifecycleHelper.SyncExpiredLeasesAsync` — expires elapsed `Active`/`Pending Termination` leases and frees properties on-demand; **Gap:** missing scheduled daily `LeaseLifecycleBackgroundService` for automatic monthly `Monthly Rent` invoice generation and marking past-due invoices `Overdue`.
+- [x] `LeasesListPage` (`/leases`, `/landlord/leases`, `/admin/leases`) — status filter, Admin pending-termination count banner & approve/reject/terminate modals, Landlord request/cancel termination modals, Tenant read-only view with pending notice.
+- [~] `LeaseDetailsPage` (`/leases/:leaseId`, `/landlord/leases/:leaseId`, `/admin/leases/:leaseId`) — contract summary, role-appropriate termination actions, Admin editor, occupants table; **Gap:** missing shortcut CTAs to `Pay Invoices`, `Report Issue`, and `Write Review` (depend on Modules 3, 5, 7).
+
+**Co-Occupants & Landlord Tenant Directory:**
+- [~] `POST /api/leases/{leaseId}/occupants` & `DELETE /api/leases/{leaseId}/occupants/{occupantNo}` — implemented with valid relationship whitelist; **Gap:** (1) currently restricted to `Landlord,Admin` whereas the plan assigns occupant CRUD to `Tenant`, and (2) checks `currentOccupants.Count >= maxOccupants` rather than `1 (primary tenant) + co-occupants <= maxOccupants`.
+- [ ] `GET /api/leases/{id}/occupants` standalone endpoint with computed `Age` (currently nested inside `GET /api/leases/{id}` with `DateOfBirth` only).
+- [ ] `PUT /api/leases/{id}/occupants/{occupantNo}` — update existing co-occupant details.
+- [ ] `LandlordTenantDirectoryService` & `LandlordTenantsController` (`GET /api/landlord/tenants`, `GET /api/landlord/tenants/{tenantId}`).
+- [ ] `Landlord/TenantsDirectoryPage` & `Landlord/TenantHistoryPage`.
+
+---
+
+### Module 5 — Tenant Billing, Rent Payments & Admin Invoice Adjustments (Tenant-Only Invoices)
+
+> *Schema Note:* `Invoice` and `RentPayment` models are mapped in `AppDbContext`, and `ApplicationService.DecideAsync` already generates initial `Security Deposit` + `Monthly Rent` invoices with `OriginalAmount = AmountToPay` and `AdjustmentTotal = 0m`.
+
+- [ ] EF Core Migration `AddSpTenantGetInvoices` deploying **`sp_Tenant_GetInvoices`** (Simple SP #2).
+- [ ] `TenantInvoiceService` & `InvoicesController` (`GET /api/invoices/mine` via SP, `GET /api/invoices/{id}` detail projection with payments & penalties).
+- [ ] `PaymentService` & `PaymentsController` (`POST /api/invoices/{id}/pay`, `GET /api/landlord/payments`, `GET /api/landlord/overdue`).
+- [ ] `AdminInvoiceService` & `AdminInvoicesController` (`GET /api/admin/invoices`, `POST /api/admin/invoices/{id}/adjust` signed +/- tx with `Penalty` audit row, `PATCH /api/admin/invoices/{id}/status`, `PATCH /api/admin/payments/{paymentId}/refund`).
+- [ ] `Tenant/MyInvoicesPage` & `Tenant/InvoiceDetailsAndPayModal`.
+- [ ] `Landlord/ReceivedPaymentsPage` & `Landlord/OverdueBalancesPage`.
+- [ ] `Admin/InvoicesAuditPage` & `Admin/AdjustInvoiceModal`.
+
+---
+
+### Module 6 — Complaints, Direct/Complaint Penalties & User Bans (Admin Governance)
+
+- [ ] `ComplaintService` & `ComplaintsController` (`POST /api/complaints`, `GET /api/complaints/mine`, `GET /api/admin/complaints`, `PATCH /api/admin/complaints/{id}/status`).
+- [ ] `Shared/FileComplaintModal`, `Shared/MyComplaintsPage`, `Admin/ComplaintsQueuePage`.
+- [ ] `PenaltyService` & `PenaltiesController` (`POST /api/admin/penalties` direct or complaint-based, Tenant Invoice vs. Landlord Expense; `GET /api/admin/penalties`; `GET /api/penalties/mine`).
+- [ ] `Shared/MyPenaltiesPage` & `Admin/PenaltiesManagementPage` (`Issue Penalty` Modal).
+- [x] Login 3-step ban check + on-demand auto-unban (`AuthService.LoginAsync`, `BanCheckMiddleware`, `LoginPage`, `BannedAccountPage`).
+- [ ] `BanService` & `BansController` (`POST /api/admin/bans` enforcing mandatory Ban-Requires-Penalty prerequisite & Admin ban block, `GET /api/admin/bans`, `PATCH /api/admin/bans/{userId}/lift`).
+- [ ] `BanExpiryBackgroundService` (scheduled 5-minute EF Core auto-unban job).
+- [ ] `Admin/BansManagementPage` & `IssueBanModal` (showing prior non-ban penalty count & disabling 0-penalty users).
+
+---
+
+### Module 7 — Maintenance Requests, Move-Out Inspections & Deposit Settlements
+
+- [ ] EF Core Migration `AddSpMaintenanceRecordCost` deploying **`sp_Maintenance_RecordCost`** (Complex SP #2).
+- [ ] `MaintenanceService` & `MaintenanceController` (`POST /api/maintenance` with Tenant lease ownership check, `GET /api/maintenance/mine`, `PATCH /api/maintenance/{id}/close`, `GET /api/landlord/maintenance`, `PATCH /api/landlord/maintenance/{id}/start`, `POST .../resolve-internal`, `POST .../resolve-external`).
+- [ ] `InspectionService` & `InspectionsController` (`POST /api/landlord/inspections`, `GET /api/inspections/lease/{leaseId}`, damage CRUD `POST`/`PUT`/`DELETE`, `POST .../to-maintenance`).
+- [ ] `DepositSettlementService` (`POST /api/landlord/inspections/{reportId}/finalize` EF Core tx generating `Inspection Settlement` invoice if shortfall > 0).
+- [ ] `Tenant/ReportMaintenanceModal` & `Tenant/MyMaintenancePage`.
+- [ ] `Landlord/MaintenanceBoardPage` & `Landlord/ResolveMaintenanceModal` (Internal Service Order vs. External Contractor).
+- [ ] `Landlord/MoveOutInspectionPage` & `Tenant/InspectionSettlementView`.
+
+---
+
+### Module 8 — Service Catalog, Service Orders & Landlord Expenses (Landlord-Only Expenses)
+
+- [ ] EF Core Migration `AddSpLandlordGetFinancialSummary` deploying **`sp_Landlord_GetFinancialSummary`** (Simple SP #3).
+- [ ] `ServiceCatalogService` & `ServiceCatalogController` (`GET /api/catalog`, `GET/POST/PUT/PATCH /api/admin/catalog`).
+- [ ] `ServiceOrderService` & `ServiceOrdersController` (`POST/GET /api/landlord/orders`, `GET /api/landlord/orders/{id}`, `PATCH .../status` auto-logging Landlord `Expense` on `Completed`).
+- [ ] `LandlordExpenseService` & `LandlordExpensesController` (`GET/POST/PUT/DELETE /api/landlord/expenses` with strict Landlord ownership check, `GET /api/landlord/finance/summary` calling SP + EF Core `.GroupBy(Category)`).
+- [ ] `Admin/ServiceCatalogPage` & `Tenant/BrowseServicesPage`.
+- [ ] `Landlord/ServiceMarketplacePage` (cart drawer + optional Maintenance Request picker) & `Landlord/MyServiceOrdersPage`.
+- [ ] `Landlord/ExpensesManagerPage` & `Landlord/FinancialSummaryPage`.
+
+---
+
+### Extra Implemented Enhancements (Preserve — Do NOT Revert)
+The following enhancements are already implemented and verified beyond the baseline plan and must be preserved during future module work:
+1. **Lease `Pending Termination` Approval Workflow:** Landlords can no longer directly terminate an active lease; instead they submit/cancel a termination request (`Active` ↔ `Pending Termination`) while Admins approve (`Terminated` + safe property release), reject (`Active`), or directly terminate. Backed by applied EF Core migration `20261216221122_AddLeasePendingTerminationStatus`.
+2. **Timezone-Safe Viewing Rules & Automatic Lifecycle (`AppClock` + `ViewingLifecycleHelper` + `ViewingLifecycleBackgroundService`):** Same-day past viewing times are blocked in Egypt local time (`UTC+2`) across Backend & Frontend; Landlords are restricted strictly to `Cancelled` on upcoming viewings; elapsed viewings automatically transition (`Scheduled` → `Completed`, `Cancelled` → `No-Show`) both on-demand and every 1 minute via background service.
+3. **Auto-Cancel Scheduled Viewings on Property Deactivation:** Setting a property to `Inactive` (by Landlord or Admin) atomically cancels all `Scheduled` viewings on that property with an explanatory note.
+4. **Strict Numeric Input Min/Max Validation (Frontend + Backend):** All 11 Frontend `<input type="number">` inputs and Backend DTOs enforce strict SQL-aligned bounds (`Rooms`/`Bathrooms`/`MaxOccupants` `1..20`, `MinRooms` `0..20`, monetary/size fields up to `1,000,000`) with keyboard guards blocking `-`, `+`, `e`, `E`.
+5. **Gmail OTP Registration & Light/Dark Theme:** 2-step Gmail OTP verification on sign-up and full Light/Dark theme switcher (`ThemeContext`).
+
+---
+
+## 5. 14 GUI Reports Audit (Module 9)
+
+### A. Managerial Statistical Reports (0 / 10 Implemented)
+- [ ] **M1** — `GET /api/admin/reports/managerial/platform-overview` (Users by Role, Active vs. Banned, Properties by Status, Active Leases — KPI Cards + Donut)
+- [ ] **M2** — `GET /api/admin/reports/managerial/revenue-collection` (Total/Avg/Min/Max Rent Payments, Collection Rate %, Overdue Balance — KPI Cards + Bar)
+- [ ] **M3** — `GET /api/admin/reports/managerial/district-pricing` (Min/Max/Avg Rent & Avg Size by District — Grouped Bar)
+- [ ] **M4** — `GET /api/admin/reports/managerial/district-occupancy` (Occupancy Rate %, Available/Rented counts per District — Horizontal Bar)
+- [ ] **M5** — `GET /api/admin/reports/managerial/ratings-benchmark` (Avg/Min/Max ratings across Properties, Landlords, Tenants + Top/Bottom 5 — KPI Cards + Bar)
+- [ ] **M6** — `GET /api/admin/reports/managerial/maintenance-kpis` (Open/In-Progress/Resolved counts, Avg/Max Resolution Days, Cost Min/Max/Avg/Sum — KPI Cards + Bar)
+- [ ] **M7** — `GET /api/admin/reports/managerial/marketplace-kpis` (Total Orders Value, Avg/Min/Max Order Total, Top Service Categories — KPI Cards + Pie)
+- [ ] **M8** — `GET /api/admin/reports/managerial/governance-kpis` (Complaints by Status, Avg Resolution Hours, Direct vs. Complaint Penalties, Active/Permanent Bans — KPI Cards + Stacked Bar)
+- [ ] **M9** — `GET /api/admin/reports/managerial/landlord-net-benchmark` (Min/Max/Avg Landlord Net Income & Expenses by Category — KPI Cards + Bar)
+- [ ] **M10** — `GET /api/admin/reports/managerial/leasing-funnel` (Viewing Completion/No-Show %, App Approval %, Avg Lease Duration & Deposit — KPI Cards + Funnel Bar)
+
+### B. Detailed Tabular Reports (0 / 4 Implemented)
+- [ ] **D1** — `GET /api/admin/reports/detailed/district-invoices` (Grouped by District → Invoice Status → Type; Original/Adjustments/Billed/Paid/Balance; sortable/filterable/CSV)
+- [ ] **D2** — `GET /api/landlord/reports/detailed/property-statement` (Grouped by Property Address → Year-Month; Rent vs. Expense Categories & Net Cash Flow; filterable/CSV)
+- [ ] **D3** — `GET /api/reports/detailed/maintenance-audit` (`L,A` scoped; grouped by Property Address → Status; Resolution Days, Method, Estimated/Actual Cost, Recorded Expense)
+- [ ] **D4** — `GET /api/admin/reports/detailed/governance-ledger` (Grouped by Recipient Role → Penalty Type → Source; Names, Admin Name, Reason, Amount/Ban Period, Status)
+
+### C. Frontend Reporting Pages (0 / 3 Implemented)
+- [ ] `Admin/ManagerialDashboardPage` (M1–M10 with `KpiCard` & Recharts `ChartCard`)
+- [ ] `Admin/DetailedReportsPage` (D1, D3, D4 with `DataTable` group-by, multi-sort, filter, CSV export)
+- [ ] `Landlord/LandlordReportsPage` (Financial KPIs + D2 & D3 tabs with CSV export)
+
+---
+
+## 6. Pre-Submission & `DB_Project.pdf` Deliverables Checklist (Section 6)
+
+### A. 12 Pre-Submission Verification Items
+- [x] **1. PBKDF2 Login & Raw Hash Rejection:** Verified live on Tenant, Landlord, and Admin accounts; raw DB hash returns `401`.
+- [~] **2. Admin Creates Admin & Landlord from UI:** Admin creation works (`/admin/users/new`); **Gap:** Landlord creation from Admin UI not yet added.
+- [ ] **3. Direct Penalty (No Complaint) on Tenant & Landlord:** Missing (Module 6).
+- [ ] **4. Ban User with Strict Ban-Requires-Penalty Rule:** Missing (Module 6).
+- [~] **5. Login 3-Step Ban Check + Dual Auto-Unban:** Login 3-step & on-demand `BanCheckMiddleware` auto-unban implemented; **Gap:** `BanExpiryBackgroundService` scheduled job missing.
+- [ ] **6. Admin Increase & Decrease Tenant Invoice with `Penalty` Audit:** Missing (Module 5).
+- [x] **7. Zero Landlord Invoices & Zero Tenant Expenses:** Enforced in finalized schema, EF Core models, and all implemented code (must remain enforced when building Modules 5, 6, 8).
+- [ ] **8. Maintenance → Landlord Expenses via `sp_Maintenance_RecordCost`:** Missing (Module 7).
+- [ ] **9. All 5 EF Core SP Migrations Applied & Invoked Live:** `InitialBaseline` applied; **0 / 5** SP migrations (`AddSpPropertySearch`, `AddSpTenantGetInvoices`, `AddSpLandlordGetFinancialSummary`, `AddSpApplicationApprove`, `AddSpMaintenanceRecordCost`) exist yet.
+- [ ] **10. All 10 Managerial + 4 Detailed Reports Rendered in React:** Missing (Module 9).
+- [x] **11. Zero Raw Numeric IDs & Operation-Oriented Menus:** Verified across all 20 currently implemented pages (re-audit after adding Modules 5–9).
+- [ ] **12. Final Soft-Copy Submission Package Assembled:** Not yet assembled.
+
+### B. 5 Final Delivery Artifacts
+- [ ] **`ID.txt`** (team & member roster in official format) — not present in repository.
+- [ ] **Workload Distribution Document** — planned in `PROJECT_FULL_PLAN.md`, standalone submission document not yet written.
+- [~] **Database Schema Report (5%) with Cairo University Cover Page** — source EER (`project_docs/EER Diagram.drawio.xml`) & SQL schema (`project_docs/monsterasp_full_rebuild.sql`) exist; formatted Schema Report with official Cover Page not yet prepared.
+- [~] **Project Source Files + `README.md` + Sample Data (≥ 20 tuples)** — runnable Backend/Frontend & 67-user / ≥ 20-tuple rebuild script exist; root `README.md` is currently a 1-line stub (`# Rental-Property-Website`) and needs full setup/run instructions.
+- [ ] **Live Demo Walkthrough Script** — end-to-end scripted demo covering all 3 roles, business rules, 5 SPs, and 14 GUI reports not yet written.

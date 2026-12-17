@@ -68,6 +68,9 @@ public class PropertyService : IPropertyService
 
     public async Task<List<PropertyResponseDto>> GetAvailableAsync(PropertyFilterDto filter)
     {
+        if (filter.MinPrice.HasValue && filter.MaxPrice.HasValue && filter.MinPrice.Value > filter.MaxPrice.Value)
+            throw new BadRequestException("Minimum price cannot be greater than maximum price.");
+
         await LeaseLifecycleHelper.SyncExpiredLeasesAsync(_context);
 
         var query = _context.RentalProperties
@@ -242,7 +245,9 @@ public class PropertyService : IPropertyService
 
         var activeLease = await _context.LeaseContracts
             .Include(l => l.LeaseOccupants)
-            .FirstOrDefaultAsync(l => l.Application.PropertyId == propertyId && l.Status == "Active");
+            .FirstOrDefaultAsync(l =>
+                l.Application.PropertyId == propertyId &&
+                (l.Status == "Active" || l.Status == "Pending Termination"));
 
         var hasActiveLease = activeLease != null;
         var isRentedOrLeased = property.Status == "Rented" || hasActiveLease;
@@ -316,6 +321,8 @@ public class PropertyService : IPropertyService
             }
         }
 
+        await using var tx = await _context.Database.BeginTransactionAsync();
+
         if (!isRentedOrLeased)
         {
             property.Address = newAddress;
@@ -339,7 +346,14 @@ public class PropertyService : IPropertyService
                 property.Amenities.Add(amenity);
         }
 
+        if (property.Status == "Inactive")
+        {
+            await ViewingLifecycleHelper.SyncElapsedViewingsAsync(_context);
+            await CancelScheduledViewingsForInactivePropertyAsync(property.PropertyId);
+        }
+
         await _context.SaveChangesAsync();
+        await tx.CommitAsync();
 
         var ratings = await _context.VwRentalPropertyRatings
             .AsNoTracking()
@@ -359,6 +373,8 @@ public class PropertyService : IPropertyService
         if (normalizedStatus == null)
             throw new BadRequestException("Invalid status. Allowed: Pending Approval, Available, Rented, Under Maintenance, Inactive.");
 
+        await using var tx = await _context.Database.BeginTransactionAsync();
+
         var property = await _context.RentalProperties
             .Include(p => p.Landlord).ThenInclude(l => l.User)
             .Include(p => p.Amenities)
@@ -368,7 +384,9 @@ public class PropertyService : IPropertyService
             throw new NotFoundException("Property not found.");
 
         var hasActiveLease = await _context.LeaseContracts
-            .AnyAsync(l => l.Application.PropertyId == propertyId && l.Status == "Active");
+            .AnyAsync(l =>
+                l.Application.PropertyId == propertyId &&
+                (l.Status == "Active" || l.Status == "Pending Termination"));
 
         if (normalizedStatus == "Available" && hasActiveLease)
         {
@@ -382,7 +400,14 @@ public class PropertyService : IPropertyService
         property.Status = normalizedStatus;
         property.AdminId = adminId;
 
+        if (property.Status == "Inactive")
+        {
+            await ViewingLifecycleHelper.SyncElapsedViewingsAsync(_context);
+            await CancelScheduledViewingsForInactivePropertyAsync(property.PropertyId);
+        }
+
         await _context.SaveChangesAsync();
+        await tx.CommitAsync();
 
         var ratings = await _context.VwRentalPropertyRatings
             .AsNoTracking()
@@ -390,6 +415,29 @@ public class PropertyService : IPropertyService
             .ToDictionaryAsync(r => r.PropertyId, r => (Avg: (decimal?)r.AvgRating, Count: (int?)r.ReviewCount));
 
         return MapToDto(property, ratings);
+    }
+
+    private async Task CancelScheduledViewingsForInactivePropertyAsync(int propertyId)
+    {
+        const string cancellationNote = "Automatically cancelled because the property became inactive.";
+
+        var scheduledViewings = await _context.PropertyViewings
+            .Where(v => v.PropertyId == propertyId && v.Status == "Scheduled")
+            .ToListAsync();
+
+        foreach (var viewing in scheduledViewings)
+        {
+            viewing.Status = "Cancelled";
+            if (string.IsNullOrWhiteSpace(viewing.FeedbackNotes))
+            {
+                viewing.FeedbackNotes = cancellationNote;
+            }
+            else if (!viewing.FeedbackNotes.Contains(cancellationNote, StringComparison.OrdinalIgnoreCase))
+            {
+                var combined = $"{viewing.FeedbackNotes.Trim()} | {cancellationNote}";
+                viewing.FeedbackNotes = combined.Length > 500 ? combined[..500] : combined;
+            }
+        }
     }
 
     public async Task DeleteAsync(int currentUserId, string currentRole, int propertyId)
