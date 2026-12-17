@@ -18,8 +18,8 @@
 |---|---:|---:|---:|---:|---|
 | **Non-Negotiable Business Rules (Sec 1.2)** | 7 | 0 | 0 | 7 | 100% Complete — PBKDF2 + Logout revocation, Direct/Complaint Penalties, Ban-Requires-Penalty + Dual Auto-Unban, Admin Invoice +/-, Strict Invoice/Expense Separation, Maintenance-to-Expenses & Zero-ID GUI done |
 | **EF Core Baseline + 5 Required SP Migrations (Sec 2.3)** | 6 | 0 | 0 | 6 | 100% Complete — `InitialBaseline`, `AddSpTenantGetInvoices` & `AddSpApplicationApprove` applied; `AddSpPropertySearch`, `AddSpLandlordGetFinancialSummary`, `AddSpMaintenanceRecordCost` (+ `AddSpInspectionFinalizeDeposit`, `AddFlaggedPropertiesViewAndRefreshBansSp`) authored & wired (apply pending via `Update-Database`) |
-| **Module 0 — Foundation & Shared Infrastructure** | 17 | 0 | 4 | 21 | Clean layered API, on-demand per-request DB (`Pooling=false`), `HasTrigger` on all triggered tables, `IOptions<T>` + explicit CORS, `GlobalExceptionHandler` (RFC 7807 `ProblemDetails`), `AddRateLimiter`, `FluentValidation` + `PaginationParams`, `IFileStorageService`, `TokenRevocationStore`, `BanCheckMiddleware`, and modular frontend foundation (`Layout`, `SubBanner`, `StatCard`, `LongSection`, `QuickInfoSection`, `ConfirmModal`, `PageSeo`, `Pagination`, `ErrorHandling`, `Formatter`, `useAuthQuery`) done |
-| **Senior ASP.NET Core Production Standards Audit** | 4 | 1 | 0 | 5 | 1: IDOR/RateLimit/Secrets/CORS/`IFileStorageService` `[x]`; 2: Triggers/Pooling/Pagination `[~]` (remaining Batch 6 reports audit); 3: RFC 7807 `ProblemDetails` + structured logging `[x]`; 4: Thin Controllers/FluentValidation/UTC `[x]`; 5: `CancellationToken`/DI scopes across 3 jobs/`IHttpClientFactory` `[x]` |
+| **Module 0 — Foundation & Shared Infrastructure** | 18 | 1 | 2 | 21 | Clean layered API, on-demand per-request DB (`Pooling=false`), `HasTrigger` on all triggered tables, `IOptions<T>` + explicit CORS, `GlobalExceptionHandler` (RFC 7807 `ProblemDetails`), `AddRateLimiter`, `FluentValidation` + `PaginationParams`, `IFileStorageService`, `CsvExportHelper`, `TokenRevocationStore`, `BanCheckMiddleware`, and modular frontend foundation (`Layout`, `SubBanner`, `StatCard`, `ChartCard`, `DataTable`, `csvExport`, `recharts`, `LongSection`, `QuickInfoSection`, `ConfirmModal`, `PageSeo`, `Pagination`, `ErrorHandling`, `Formatter`, `useAuthQuery`) done |
+| **Senior ASP.NET Core Production Standards Audit** | 5 | 0 | 0 | 5 | 100% Complete — IDOR/RateLimit/Secrets/CORS/`IFileStorageService`; Triggers/Pooling/Pagination/`.AsNoTracking()`; RFC 7807 `ProblemDetails` + `ILogger`; Thin Controllers/FluentValidation/UTC; `CancellationToken`/DI `CreateAsyncScope`/`IHttpClientFactory` |
 | **Module 1 — Auth, Profile & Admin Users** | 17 | 0 | 0 | 17 | 100% Complete — OTP Signup, 3-step Login, Logout JWT revocation, Profile (read-only `UserName`)/Password, paginated Admin Users directory with Prior Penalties, Admin/Landlord creation & status management |
 | **Module 2 — Properties, Amenities & Moderation** | 17 | 0 | 0 | 17 | 100% Complete — `sp_Property_Search` + districts endpoint + multi-amenity & sort Browse page, Landlord status/amenities endpoints, Admin `/approve`, `/reject`, `/force-delist` & `FlaggedPropertiesPage`, `409` Amenity delete guard & modular `AdminAmenitiesPage` |
 | **Module 3 — Viewings & Three-Way Reviews** | 16 | 0 | 0 | 16 | 100% Complete — Viewings + cross-tenant overlap check + `?propertyId=` filter + `PATCH .../cancel`, plus full 3-Way Reviews (`ReviewService`/`Controller`, lease eligibility, `TenantReviewsPage`, `SubmitReviewModal`, `LandlordReviewsPage`, `RateTenantModal`, Property Details reviews list) |
@@ -28,13 +28,13 @@
 | **Module 6 — Complaints, Penalties & User Bans** | 8 | 0 | 0 | 8 | 100% Complete — Complaints Queue, Direct/Complaint Penalties (Tenant Invoices vs. Landlord Expenses), Strict Ban-Requires-Penalty, Lift Ban & 5-min `BanExpiryBackgroundService` |
 | **Module 7 — Maintenance, Inspections & Deposits** | 7 | 0 | 0 | 7 | 100% Complete — `AddSpMaintenanceRecordCost`, `AddSpInspectionFinalizeDeposit`, `MaintenanceService`, `InspectionService`, `DepositSettlementService` & 11 modular `pages/` screens |
 | **Module 8 — Service Catalog, Orders & Expenses** | 7 | 0 | 0 | 7 | 100% Complete — `AddSpLandlordGetFinancialSummary` + `ServiceCatalogService`, `ServiceOrderService` (auto-expense on completion), `LandlordExpenseService` (Landlord-only) & 6 frontend screens |
-| **Module 9 — 14 GUI Reports (M1–M10, D1–D4) + 3 Pages** | 0 | 0 | 17 | 17 | **0 / 10** Managerial Reports and **0 / 4** Detailed Reports implemented |
-| **Pre-Submission & `DB_Project.pdf` Deliverables (Sec 6)** | 10 | 2 | 5 | 17 | Auth, Admin/Landlord creation, Direct Penalties, Ban-Requires-Penalty, Dual Auto-Unban, Invoice +/-, Invoice/Expense separation, Maintenance-to-Expenses & all 5 SP migrations authored; final docs pending |
-| **GRAND TOTAL** | **141** | **3** | **26** | **170** | **~83% Fully Done · ~2% Partial · ~15% Remaining** |
+| **Module 9 — 14 GUI Reports (M1–M10, D1–D4) + 3 Pages** | 17 | 0 | 0 | 17 | 100% Complete — All **10 / 10** Managerial Reports (`M1–M10`), **4 / 4** Detailed Reports (`D1–D4`), RFC 4180 Formula-Safe CSV Exports, Recharts Charts & 3 Modular Pages (`AdminManagerialReportsPage`, `AdminDetailedReportsPage`, `LandlordReportsPage`) |
+| **Pre-Submission & `DB_Project.pdf` Deliverables (Sec 6)** | 11 | 2 | 4 | 17 | Auth, Admin/Landlord creation, Direct Penalties, Ban-Requires-Penalty, Dual Auto-Unban, Invoice +/-, Invoice/Expense separation, Maintenance-to-Expenses, all 5 SP migrations, and all 14 GUI Reports done; final submission docs pending |
+| **GRAND TOTAL** | **161** | **3** | **6** | **170** | **~95% Fully Done · ~2% Partial · ~3% Remaining (Final Docs)** |
 
 > **Implemented Code Footprint Today:**
-> - **Backend:** 27 thin Controllers, 24 Services (`IReviewService`, `ILandlordTenantDirectoryService`, `IFileStorageService` + existing modules), 3 `IOptions<T>` configs (`JwtOptions`, `EmailSettingsOptions`, `CorsOptions`), `GlobalExceptionHandler` (`IExceptionHandler`, RFC 7807 `ProblemDetails`), `RateLimitPolicies` + `AddRateLimiter`, `FluentValidationActionFilter` + Property/Amenity/Review/Lease/Maintenance/Inspection/Profile/Pagination validators, `PaginationParams` (`MaxPageSize = 100`), 2 Security Singletons (`TokenRevocationStore`, `UserAuthCache`), 3 Background Jobs (`ViewingLifecycleBackgroundService`, `BanExpiryBackgroundService`, `LeaseLifecycleBackgroundService`), `BanCheckMiddleware`, 9 EF Core Migrations (`InitialBaseline`, `AddLeasePendingTerminationStatus`, `AddSpTenantGetInvoices`, `AddSpApplicationApprove`, `AddSpLandlordGetFinancialSummary`, `AddSpMaintenanceRecordCost`, `AddSpInspectionFinalizeDeposit`, `AddSpPropertySearch`, `AddFlaggedPropertiesViewAndRefreshBansSp`).
-> - **Frontend:** 52+ route page/modal components (33 under `features/` + 19 modular CSS-Module views/modals under `pages/{landing,tenant,landlord,admin}/`), role-grouped `services/apis/`, feature `types/dtos/`, `components/{layout,banner,card,section,modal,common}/`, `types/responses/`, `utils/{ErrorHandling,Formatter}.ts`, `hooks/useAuthQuery.ts`, `index.css` & `App.css` theme tokens, `BanBannerContext`, 4 role layouts, and 5 modular route files under `src/routes/`.
+> - **Backend:** 28 thin Controllers (including `ReportsController`), 26 Services (`ManagerialReportService`, `DetailedReportService`, `CsvExportHelper` + all prior modules), 3 `IOptions<T>` configs (`JwtOptions`, `EmailSettingsOptions`, `CorsOptions`), `GlobalExceptionHandler` (`IExceptionHandler`, RFC 7807 `ProblemDetails`), `RateLimitPolicies` + `AddRateLimiter`, `FluentValidationActionFilter` + Property/Amenity/Review/Lease/Maintenance/Inspection/Report/Profile/Pagination validators, `PaginationParams` (`MaxPageSize = 100`), 2 Security Singletons (`TokenRevocationStore`, `UserAuthCache`), 3 Background Jobs (`ViewingLifecycleBackgroundService`, `BanExpiryBackgroundService`, `LeaseLifecycleBackgroundService`), `BanCheckMiddleware`, 9 EF Core Migrations (`InitialBaseline`, `AddLeasePendingTerminationStatus`, `AddSpTenantGetInvoices`, `AddSpApplicationApprove`, `AddSpLandlordGetFinancialSummary`, `AddSpMaintenanceRecordCost`, `AddSpInspectionFinalizeDeposit`, `AddSpPropertySearch`, `AddFlaggedPropertiesViewAndRefreshBansSp`).
+> - **Frontend:** 55+ route page/modal components (33 under `features/` + 22 modular CSS-Module views/modals under `pages/{landing,tenant,landlord,admin}/`), `recharts` visualizations (`ChartCard`, `DataTable`, `csvExport`), role-grouped `services/apis/`, feature `types/dtos/`, `components/{layout,banner,card,section,modal,common}/`, `types/responses/`, `utils/{ErrorHandling,Formatter}.ts`, `hooks/useAuthQuery.ts`, `index.css` & `App.css` theme tokens, `BanBannerContext`, 4 role layouts, and 5 modular route files under `src/routes/`.
 
 ---
 
@@ -50,7 +50,7 @@
 
 ### 2B. Senior ASP.NET Core Production-Grade Standards Audit
 - [x] **1. Security & Authorization (IDOR, Rate Limiting, Secrets/CORS, Uploads):** `AddRateLimiter` (`AuthStrict`, `OtpEmail`, `GlobalApi`) wired on Auth/OTP/Password endpoints; `JwtOptions`/`EmailSettingsOptions`/`CorsOptions` bound via `IOptions<T>` with zero hardcoded `Jwt:Key` and explicit `Cors:AllowedOrigins` origins; resource ownership IDOR checks enforced across all Batch 4 & Batch 5 services (`PropertyService`, `ViewingService`, `ReviewService`, `LeaseService`, `LandlordTenantDirectoryService`, `MaintenanceService`, `InspectionService`); `IFileStorageService` + `LocalFileStorageService` with magic-byte validation, size caps & `Guid` renaming.
-- [~] **2. Database & EF Core Performance:** `HasTrigger(...)` configured on all 9 triggered tables (`Users`, `Penalty`, `Invoices`, `Maintenance_Request`, `Expenses`, `Service_Order`, `Order_Item`, `Rent_Payment`, `Lease_Occupant`), on-demand per-request `Pooling = false` + timeouts configured, `PaginationParams` (`MaxPageSize = 100`) & `.AsNoTracking()` enforced across Batches 4–5 (remaining Batch 6 reporting endpoints next).
+- [x] **2. Database & EF Core Performance:** `HasTrigger(...)` configured on all 9 triggered tables (`Users`, `Penalty`, `Invoices`, `Maintenance_Request`, `Expenses`, `Service_Order`, `Order_Item`, `Rent_Payment`, `Lease_Occupant`), on-demand per-request `Pooling = false` + timeouts configured, `PaginationParams` (`MaxPageSize = 100`) & `.AsNoTracking()` + `.Select()` DTO projections enforced across all modules and all 14 reporting endpoints.
 - [x] **3. Global Exception Handling & Structured Logging:** Centralized `GlobalExceptionHandler` (`IExceptionHandler`) returning RFC 7807 `ProblemDetails` (`application/problem+json` + `traceId` + SQL `50xxx`/`51xxx` mapping, zero raw exception leaks) and structured `ILogger<T>` logging across middleware, rate limiter, services, and hosted jobs.
 - [x] **4. Thin Controllers, FluentValidation & UTC Time:** `FluentValidation.DependencyInjectionExtensions` + `FluentValidationActionFilter` registered with validators across `PropertyAndAmenityValidators`, `ReviewValidators`, `LeaseValidators`, `MaintenanceValidators`, `InspectionValidators`, `PaginationParamsValidator`, `UpdateProfileValidator`; `DateTime.UtcNow` / `AppClock` enforced cleanly.
 - [x] **5. .NET Resilience, CancellationToken & DI Lifetimes:** `IHttpClientFactory` (`AddHttpClient`) registered, all 3 hosted background jobs (`ViewingLifecycleBackgroundService`, `BanExpiryBackgroundService`, `LeaseLifecycleBackgroundService`) use `CreateAsyncScope()`, and `CancellationToken` propagates across controllers, services, filters, and jobs.
@@ -95,8 +95,8 @@
 - [x] Target Modular Frontend Foundation: `index.css` & `App.css` design tokens (`.container`, `.statsRow`, `.contentGrid`), `components/layout/Layout.tsx`, `components/banner/SubBanner.tsx`, `components/card/StatCard.tsx`, `components/section/{LongSection,QuickInfoSection}.tsx`, `components/modal/ConfirmModal.tsx`, `components/common/{PageSeo,Pagination}.tsx` (with co-located `*.module.css`), `types/responses/{GenericAPIResponse,PagedResponse,ProblemDetails}.ts`, `utils/{ErrorHandling,Formatter}.ts`, and `hooks/useAuthQuery.ts`.
 - [ ] TanStack Query (`@tanstack/react-query` & `src/api/queryClient.ts`) — not installed; pages use `useState`/`useEffect` or `useAuthQuery`.
 - [x] `src/auth/BanBannerContext.tsx` — React Context synced with `sessionStorage` & axios interceptor powering `BannedAccountPage` (`/banned`) and `LoginPage` ban notices.
-- [ ] Shared `DataTable.tsx` (sorting, filtering, group-by, pagination, CSV export) & `src/utils/csvExport.ts`.
-- [ ] Shared `EntitySelect.tsx`, `FormModal.tsx`, `ToastProvider.tsx`, `KpiCard.tsx`, `ChartCard.tsx` (and `recharts` package not yet installed in `frontend/package.json`).
+- [x] Shared `DataTable.tsx` (`components/common/DataTable.tsx`, server/client sorting, row grouping, pagination) & `src/utils/csvExport.ts` (RFC 4180 + UTF-8 BOM + Formula-Injection protection).
+- [~] Shared `ChartCard.tsx` (`components/card/ChartCard.tsx` + `recharts` installed) and `StatCard.tsx` / `ExpenseCategoryPieChart.tsx` implemented; legacy `EntitySelect.tsx`, `FormModal.tsx`, `ToastProvider.tsx` replaced by modular CSS-Module feature modals & banners.
 
 ---
 
@@ -265,28 +265,28 @@ The following enhancements are already implemented and verified beyond the basel
 
 ## 5. 14 GUI Reports Audit (Module 9)
 
-### A. Managerial Statistical Reports (0 / 10 Implemented)
-- [ ] **M1** — `GET /api/admin/reports/managerial/platform-overview` (Users by Role, Active vs. Banned, Properties by Status, Active Leases — KPI Cards + Donut)
-- [ ] **M2** — `GET /api/admin/reports/managerial/revenue-collection` (Total/Avg/Min/Max Rent Payments, Collection Rate %, Overdue Balance — KPI Cards + Bar)
-- [ ] **M3** — `GET /api/admin/reports/managerial/district-pricing` (Min/Max/Avg Rent & Avg Size by District — Grouped Bar)
-- [ ] **M4** — `GET /api/admin/reports/managerial/district-occupancy` (Occupancy Rate %, Available/Rented counts per District — Horizontal Bar)
-- [ ] **M5** — `GET /api/admin/reports/managerial/ratings-benchmark` (Avg/Min/Max ratings across Properties, Landlords, Tenants + Top/Bottom 5 — KPI Cards + Bar)
-- [ ] **M6** — `GET /api/admin/reports/managerial/maintenance-kpis` (Open/In-Progress/Resolved counts, Avg/Max Resolution Days, Cost Min/Max/Avg/Sum — KPI Cards + Bar)
-- [ ] **M7** — `GET /api/admin/reports/managerial/marketplace-kpis` (Total Orders Value, Avg/Min/Max Order Total, Top Service Categories — KPI Cards + Pie)
-- [ ] **M8** — `GET /api/admin/reports/managerial/governance-kpis` (Complaints by Status, Avg Resolution Hours, Direct vs. Complaint Penalties, Active/Permanent Bans — KPI Cards + Stacked Bar)
-- [ ] **M9** — `GET /api/admin/reports/managerial/landlord-net-benchmark` (Min/Max/Avg Landlord Net Income & Expenses by Category — KPI Cards + Bar)
-- [ ] **M10** — `GET /api/admin/reports/managerial/leasing-funnel` (Viewing Completion/No-Show %, App Approval %, Avg Lease Duration & Deposit — KPI Cards + Funnel Bar)
+### A. Managerial Statistical Reports (10 / 10 Implemented)
+- [x] **M1** — `GET /api/admin/reports/managerial/platform-overview` (Users by Role, Active vs. Banned, Properties by Status, Active Leases — KPIs + Donut + CSV)
+- [x] **M2** — `GET /api/admin/reports/managerial/revenue-collection` (Total/Avg/Min/Max Rent Payments, Collection Rate %, Overdue Balance, Monthly Trend — KPIs + Grouped Bar + CSV)
+- [x] **M3** — `GET /api/admin/reports/managerial/district-pricing` (Min/Max/Avg Rent & Avg Size by District — Grouped Bar + CSV)
+- [x] **M4** — `GET /api/admin/reports/managerial/district-occupancy` (Occupancy Rate %, Available/Rented counts per District — Horizontal Stacked Bar + CSV)
+- [x] **M5** — `GET /api/admin/reports/managerial/ratings-benchmark` (Avg/Min/Max ratings across Properties, Landlords, Tenants via `vw_*_Ratings` + Top/Bottom 5 — KPIs + Bar + CSV)
+- [x] **M6** — `GET /api/admin/reports/managerial/maintenance-kpis` (Open/In-Progress/Resolved counts, Avg/Min/Max Resolution Days, Cost Min/Max/Avg/Sum — KPIs + Bar + CSV)
+- [x] **M7** — `GET /api/admin/reports/managerial/marketplace-kpis` (Total Orders Value, Avg/Min/Max Order Total, Top Service Categories — KPIs + Pie + CSV)
+- [x] **M8** — `GET /api/admin/reports/managerial/governance-kpis` (Complaints by Status/Role, Avg/Min/Max Resolution Hours, Direct vs. Complaint Penalties, Active/Permanent Bans — KPIs + Bar + CSV)
+- [x] **M9** — `GET /api/admin/reports/managerial/landlord-net-benchmark` (Min/Max/Avg Landlord Net Income & Expenses by Category — KPIs + Composed Chart + Table + CSV)
+- [x] **M10** — `GET /api/admin/reports/managerial/leasing-funnel` (Viewing Completion/No-Show %, App Approval %, Avg/Min/Max Lease Duration & Deposit — KPIs + Funnel Bar + CSV)
 
-### B. Detailed Tabular Reports (0 / 4 Implemented)
-- [ ] **D1** — `GET /api/admin/reports/detailed/district-invoices` (Grouped by District → Invoice Status → Type; Original/Adjustments/Billed/Paid/Balance; sortable/filterable/CSV)
-- [ ] **D2** — `GET /api/landlord/reports/detailed/property-statement` (Grouped by Property Address → Year-Month; Rent vs. Expense Categories & Net Cash Flow; filterable/CSV)
-- [ ] **D3** — `GET /api/reports/detailed/maintenance-audit` (`L,A` scoped; grouped by Property Address → Status; Resolution Days, Method, Estimated/Actual Cost, Recorded Expense)
-- [ ] **D4** — `GET /api/admin/reports/detailed/governance-ledger` (Grouped by Recipient Role → Penalty Type → Source; Names, Admin Name, Reason, Amount/Ban Period, Status)
+### B. Detailed Tabular Reports (4 / 4 Implemented)
+- [x] **D1** — `GET /api/admin/reports/detailed/district-invoices` (Grouped by District / Status / Type; Original/Adjustments/Billed/Paid/Balance; Chart + sortable/filterable/paginated + `?format=csv`)
+- [x] **D2** — `GET /api/landlord/reports/detailed/property-statement` (Strictly Landlord-scoped via JWT; top KPIs via `sp_Landlord_GetFinancialSummary`; grouped by Property Address / Year-Month; Composed Chart + sortable/filterable/paginated + `?format=csv`)
+- [x] **D3** — `GET /api/reports/detailed/maintenance-audit` (`L,A` scoped; grouped by Property Address / Status; Resolution Days, Method, Estimated/Actual Cost, Recorded Landlord Expense; Bar Chart + sortable/filterable/paginated + `?format=csv`)
+- [x] **D4** — `GET /api/admin/reports/detailed/governance-ledger` (Grouped by Recipient Role / Penalty Type & Source; Names, Admin Name, Reason, Amount/Ban Period, Status; Stacked Bar Chart + sortable/filterable/paginated + `?format=csv`)
 
-### C. Frontend Reporting Pages (0 / 3 Implemented)
-- [ ] `Admin/ManagerialDashboardPage` (M1–M10 with `KpiCard` & Recharts `ChartCard`)
-- [ ] `Admin/DetailedReportsPage` (D1, D3, D4 with `DataTable` group-by, multi-sort, filter, CSV export)
-- [ ] `Landlord/LandlordReportsPage` (Financial KPIs + D2 & D3 tabs with CSV export)
+### C. Frontend Reporting Pages (3 / 3 Implemented)
+- [x] `AdminManagerialReportsPage` (`/admin/reports/managerial` — M1–M10 with KPIs, Recharts `ChartCard` visuals, date filters & CSV export)
+- [x] `AdminDetailedReportsPage` (`/admin/reports/detailed` — D1, D3, D4 with Charts, `DataTable` group-by, sorting, filtering, pagination & CSV export)
+- [x] `LandlordReportsPage` (`/landlord/reports` — Portfolio KPIs via SP + D2 & D3 tabs with Charts, `DataTable` group-by, sorting, filtering, pagination & CSV export)
 
 ---
 
@@ -302,8 +302,8 @@ The following enhancements are already implemented and verified beyond the basel
 - [x] **7. Zero Landlord Invoices & Zero Tenant Expenses:** Enforced in finalized schema, EF Core models, and all implemented code (must remain enforced when building Modules 6 & 8).
 - [x] **8. Maintenance → Landlord Expenses via `sp_Maintenance_RecordCost`:** Implemented (`MaintenanceService.ResolveInternalAsync`/`ResolveExternalAsync` + `ServiceOrderService` invoking `sp_Maintenance_RecordCost` → `Expenses`).
 - [x] **9. All 5 EF Core SP Migrations Applied & Invoked Live:** All 5 required SP migrations + `InitialBaseline` (`AddSpPropertySearch`, `AddSpTenantGetInvoices`, `AddSpLandlordGetFinancialSummary`, `AddSpApplicationApprove`, `AddSpMaintenanceRecordCost`, plus `AddSpInspectionFinalizeDeposit` and `AddFlaggedPropertiesViewAndRefreshBansSp`) authored and wired live into Services (`AddSpTenantGetInvoices` & `AddSpApplicationApprove` applied on MonsterASP.NET; apply pending migrations via `Update-Database`).
-- [ ] **10. All 10 Managerial + 4 Detailed Reports Rendered in React:** Missing (Module 9).
-- [x] **11. Zero Raw Numeric IDs & Operation-Oriented Menus:** Verified across all 52+ currently implemented pages (re-audit after Batch 6).
+- [x] **10. All 10 Managerial + 4 Detailed Reports Rendered in React:** All 14 reports (`M1–M10`, `D1–D4`) implemented across `ManagerialReportService`, `DetailedReportService`, `ReportsController`, and 3 React Recharts/DataTable pages with RFC 4180 formula-safe CSV exports.
+- [x] **11. Zero Raw Numeric IDs & Operation-Oriented Menus:** Verified across all 55+ implemented pages (`M1–M10` & `D1–D4` display Property Addresses, Districts, Full Names, Statuses, and Dates only).
 - [ ] **12. Final Soft-Copy Submission Package Assembled:** Not yet assembled.
 
 ### B. 5 Final Delivery Artifacts
@@ -319,4 +319,5 @@ The following enhancements are already implemented and verified beyond the basel
 
 - **Batch 4 (Module 7 + SP Migration #4):** ✅ Completed (`AddSpMaintenanceRecordCost`, `AddSpInspectionFinalizeDeposit`, `MaintenanceService`/`Controller`, `InspectionService`/`DepositSettlementService`/`InspectionsController` + 11 modular `pages/{tenant,landlord,admin}/{maintenance,inspections}/` screens; apply pending migrations via `Update-Database`).
 - **Batch 5 (Modules 2–4 Remaining Items + SP Migration #5):** ✅ Completed (`AddSpPropertySearch`, `AddFlaggedPropertiesViewAndRefreshBansSp`, `IFileStorageService`, Districts, Flagged Properties + `/approve` `/reject` `/force-delist`, Amenity `409` guard, Viewing overlap guard + `?propertyId=`, `ReviewService`/`Controller`, Co-Occupants Tenant CRUD + `PUT` + `GET` w/ Age + `1 + co-occupants <= Max_Occupants`, `LandlordTenantDirectoryService`/`Controller`, `LeaseLifecycleBackgroundService` + modular frontend screens; apply pending migrations via `Update-Database`).
-- **Batch 6 (Module 9 + Senior QA + Submission):** 10 Managerial Reports (`M1–M10`), 4 Detailed Reports (`D1–D4`), `DataTable` + `ChartCard` + CSV export, full Senior Standards verification (`CancellationToken`, IDOR, pagination, FluentValidation), and final submission artifacts (`README.md`, `ID.txt`, Workload Doc, Schema Report, Demo Script).
+- **Batch 6 (Part A — Module 9 All 14 Reports):** ✅ Completed (`M1–M10` Managerial + `D1–D4` Detailed reports, `CsvExportHelper` RFC 4180 + formula-injection safety, `ChartCard` + `recharts`, `DataTable` + `csvExport.ts`, `AdminManagerialReportsPage`, `AdminDetailedReportsPage`, `LandlordReportsPage`).
+- **Batch 6 (Part B — Final Submission Docs):** Final submission artifacts (`README.md`, `ID.txt`, Workload Doc, Schema Report with Cover Page, Live Demo Script).

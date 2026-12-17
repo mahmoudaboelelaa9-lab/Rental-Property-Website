@@ -1,0 +1,58 @@
+.wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.tableWrap {
+  overflow-x: auto;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.thBtn {
+  background: transparent;
+  border: none;
+  padding: 0;
+  font: inherit;
+  font-weight: 700;
+  color: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.thBtn:hover {
+  color: var(--primary-color);
+}
+
+.sortIndicator {
+  font-size: 0.75rem;
+  opacity: 0.8;
+}
+
+.alignRight {
+  text-align: right;
+}
+
+.groupRow td {
+  background: var(--surface-muted-color);
+  font-weight: 700;
+  font-size: 0.86rem;
+  color: var(--primary-color);
+  padding: 0.55rem 0.75rem;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.emptyText {
+  color: var(--text-muted-color);
+  padding: 1.25rem;
+  text-align: center;
+  margin: 0;
+}

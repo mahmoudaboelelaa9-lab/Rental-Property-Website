@@ -54,6 +54,10 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IServiceOrderService, ServiceOrderService>();
         services.AddScoped<ILandlordExpenseService, LandlordExpenseService>();
 
+        // Module 9: GUI Analytics & Statistical Reports (M1-M10 & D1-D4)
+        services.AddScoped<IManagerialReportService, ManagerialReportService>();
+        services.AddScoped<IDetailedReportService, DetailedReportService>();
+
         // Background Lifecycle Jobs
         services.AddHostedService<ViewingLifecycleBackgroundService>();
         services.AddHostedService<BanExpiryBackgroundService>();

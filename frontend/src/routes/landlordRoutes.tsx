@@ -13,6 +13,7 @@ import { LandlordPropertiesPage } from "../features/properties/pages/LandlordPro
 import { LandlordPropertyFormPage } from "../features/properties/pages/LandlordPropertyFormPage";
 import { LandlordViewingsPage } from "../features/viewings/pages/LandlordViewingsPage";
 import { LandlordLayout } from "../layouts/LandlordLayout";
+import { LandlordReportsPage } from "../pages/landlord/finances/LandlordReportsPage";
 import { LandlordInspectionCreatePage } from "../pages/landlord/inspections/LandlordInspectionCreatePage";
 import { LandlordInspectionDetailPage } from "../pages/landlord/inspections/LandlordInspectionDetailPage";
 import { LandlordInspectionsListPage } from "../pages/landlord/inspections/LandlordInspectionsListPage";
@@ -43,6 +44,7 @@ export const landlordRoutes: RouteObject[] = [
           { path: "/landlord/overdue", element: <LandlordPaymentsPage view="overdue" /> },
           { path: "/landlord/expenses", element: <LandlordExpensesPage /> },
           { path: "/landlord/finance", element: <LandlordFinancialSummaryPage /> },
+          { path: "/landlord/reports", element: <LandlordReportsPage /> },
           { path: "/landlord/marketplace", element: <LandlordServiceMarketplacePage /> },
           { path: "/landlord/orders", element: <LandlordServiceOrdersPage /> },
           { path: "/landlord/maintenance", element: <LandlordMaintenanceListPage /> },

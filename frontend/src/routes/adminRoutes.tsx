@@ -15,6 +15,8 @@ import { AdminLayout } from "../layouts/AdminLayout";
 import { AdminAmenitiesPage } from "../pages/admin/amenities/AdminAmenitiesPage";
 import { AdminMaintenanceListPage } from "../pages/admin/maintenance/AdminMaintenanceListPage";
 import { FlaggedPropertiesPage } from "../pages/admin/properties/FlaggedPropertiesPage";
+import { AdminDetailedReportsPage } from "../pages/admin/reports/AdminDetailedReportsPage";
+import { AdminManagerialReportsPage } from "../pages/admin/reports/AdminManagerialReportsPage";
 
 export const adminRoutes: RouteObject[] = [
   {
@@ -23,6 +25,8 @@ export const adminRoutes: RouteObject[] = [
       {
         element: <AdminLayout />,
         children: [
+          { path: "/admin/reports/managerial", element: <AdminManagerialReportsPage /> },
+          { path: "/admin/reports/detailed", element: <AdminDetailedReportsPage /> },
           { path: "/admin/properties", element: <AdminPropertiesPage /> },
           { path: "/admin/properties/flagged", element: <FlaggedPropertiesPage /> },
           { path: "/admin/amenities", element: <AdminAmenitiesPage /> },

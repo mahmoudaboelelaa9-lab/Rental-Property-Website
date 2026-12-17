@@ -23,7 +23,8 @@ export type NavIconName =
   | "wrench"
   | "shield-check"
   | "star"
-  | "flag";
+  | "flag"
+  | "bar-chart";
 
 export interface NavItem {
   to: string;
