@@ -1,3 +1,18 @@
+export type LeaseStatus =
+  | "Active"
+  | "Pending Termination"
+  | "Expired"
+  | "Terminated"
+  | "Renewed";
+
+export const LEASE_STATUS_OPTIONS: LeaseStatus[] = [
+  "Active",
+  "Pending Termination",
+  "Expired",
+  "Terminated",
+  "Renewed",
+];
+
 export interface LeaseSummary {
   leaseId: number;
   applicationId: number;
@@ -5,7 +20,7 @@ export interface LeaseSummary {
   endDate: string;
   securityDeposit?: number | null;
   termsAndConditions?: string | null;
-  status: string;
+  status: LeaseStatus;
   monthlyRent?: number | null;
   tenantName: string;
   landlordName: string;
@@ -20,6 +35,7 @@ export interface LeaseProperty {
   landlordName: string;
   address: string;
   district: string;
+  status: string;
   maxOccupants?: number | null;
 }
 
@@ -39,7 +55,7 @@ export interface LeaseDetail {
   endDate: string;
   securityDeposit?: number | null;
   termsAndConditions?: string | null;
-  status: string;
+  status: LeaseStatus;
   monthlyRent?: number | null;
   tenantId: number;
   tenantName: string;

@@ -1,4 +1,5 @@
 using Rental_Property_website.Services;
+using Rental_Property_website.Services.BackgroundJobs;
 using Rental_Property_website.Services.Implementations;
 using Rental_Property_website.Services.Interfaces;
 
@@ -22,6 +23,9 @@ public static class ServiceCollectionExtensions
         // Rental Applications & Lease Contracts
         services.AddScoped<IApplicationService, ApplicationService>();
         services.AddScoped<ILeaseService, LeaseService>();
+
+        // Background Lifecycle Jobs
+        services.AddHostedService<ViewingLifecycleBackgroundService>();
 
         return services;
     }

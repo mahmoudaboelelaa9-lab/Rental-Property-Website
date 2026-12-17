@@ -11,6 +11,11 @@ public class LeaseService : ILeaseService
 {
     private readonly AppDbContext _context;
 
+    private static readonly HashSet<string> ValidLeaseStatuses = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Active", "Pending Termination", "Expired", "Terminated", "Renewed"
+    };
+
     private static readonly HashSet<string> ValidRelationships = new(StringComparer.OrdinalIgnoreCase)
     {
         "Spouse", "Child", "Son", "Daughter", "Sibling", "Parent"
@@ -21,12 +26,83 @@ public class LeaseService : ILeaseService
         _context = context;
     }
 
-    public async Task<List<LeaseSummaryDto>> GetAllForAdminAsync()
+    private static bool IsOngoingStatus(string status) =>
+        status == "Active" || status == "Pending Termination";
+
+    private static string? NormalizeStatusFilter(string? status)
+    {
+        if (string.IsNullOrWhiteSpace(status))
+            return null;
+
+        var trimmed = status.Trim();
+        var normalized = ValidLeaseStatuses
+            .FirstOrDefault(s => s.Equals(trimmed, StringComparison.OrdinalIgnoreCase));
+
+        if (normalized == null)
+            throw new BadRequestException("Invalid lease status. Allowed: Active, Pending Termination, Expired, Terminated, Renewed.");
+
+        return normalized;
+    }
+
+    private async Task<LeaseDetailDto> LoadLeaseDetailOrThrowAsync(int leaseId)
+    {
+        var lease = await _context.LeaseContracts
+            .AsNoTracking()
+            .Where(l => l.LeaseId == leaseId)
+            .Select(l => new LeaseDetailDto
+            {
+                LeaseId = l.LeaseId,
+                ApplicationId = l.ApplicationId,
+                StartDate = l.StartDate,
+                EndDate = l.EndDate,
+                SecurityDeposit = l.SecurityDeposit,
+                TermsAndConditions = l.TermsAndConditions,
+                Status = l.Status,
+                MonthlyRent = l.Application.MonthlyRent,
+                TenantId = l.Application.TenantId,
+                TenantName = l.Application.Tenant.User.Fname + " " + l.Application.Tenant.User.Lname,
+                Property = new LeasePropertyDto
+                {
+                    PropertyId = l.Application.Property.PropertyId,
+                    LandlordId = l.Application.Property.LandlordId,
+                    LandlordName = l.Application.Property.Landlord.User.Fname + " " + l.Application.Property.Landlord.User.Lname,
+                    Address = l.Application.Property.Address,
+                    District = l.Application.Property.District,
+                    Status = l.Application.Property.Status,
+                    MaxOccupants = l.Application.Property.MaxOccupants
+                },
+                Occupants = l.LeaseOccupants
+                    .OrderBy(o => o.OccupantNo)
+                    .Select(o => new LeaseOccupantDto
+                    {
+                        OccupantNo = o.OccupantNo,
+                        Fname = o.Fname,
+                        Lname = o.Lname,
+                        FullName = o.Fname + " " + o.Lname,
+                        Relationship = o.Relationship,
+                        DateOfBirth = o.DateOfBirth
+                    })
+                    .ToList()
+            })
+            .FirstOrDefaultAsync();
+
+        if (lease == null)
+            throw new NotFoundException("Lease contract not found.");
+
+        return lease;
+    }
+
+    public async Task<List<LeaseSummaryDto>> GetAllForAdminAsync(string? status = null)
     {
         await LeaseLifecycleHelper.SyncExpiredLeasesAsync(_context);
 
-        return await _context.LeaseContracts
-            .AsNoTracking()
+        var normalizedStatus = NormalizeStatusFilter(status);
+
+        var query = _context.LeaseContracts.AsNoTracking().AsQueryable();
+        if (normalizedStatus != null)
+            query = query.Where(l => l.Status == normalizedStatus);
+
+        return await query
             .OrderByDescending(l => l.LeaseId)
             .Select(l => new LeaseSummaryDto
             {
@@ -47,13 +123,20 @@ public class LeaseService : ILeaseService
             .ToListAsync();
     }
 
-    public async Task<List<LeaseSummaryDto>> GetMyLeasesAsync(int userId)
+    public async Task<List<LeaseSummaryDto>> GetMyLeasesAsync(int userId, string? status = null)
     {
         await LeaseLifecycleHelper.SyncExpiredLeasesAsync(_context);
 
-        return await _context.LeaseContracts
+        var normalizedStatus = NormalizeStatusFilter(status);
+
+        var query = _context.LeaseContracts
             .AsNoTracking()
-            .Where(l => l.Application.TenantId == userId || l.Application.Property.LandlordId == userId)
+            .Where(l => l.Application.TenantId == userId || l.Application.Property.LandlordId == userId);
+
+        if (normalizedStatus != null)
+            query = query.Where(l => l.Status == normalizedStatus);
+
+        return await query
             .OrderByDescending(l => l.LeaseId)
             .Select(l => new LeaseSummaryDto
             {
@@ -78,47 +161,7 @@ public class LeaseService : ILeaseService
     {
         await LeaseLifecycleHelper.SyncExpiredLeasesAsync(_context);
 
-        var lease = await _context.LeaseContracts
-            .AsNoTracking()
-            .Where(l => l.LeaseId == leaseId)
-            .Select(l => new LeaseDetailDto
-            {
-                LeaseId = l.LeaseId,
-                ApplicationId = l.ApplicationId,
-                StartDate = l.StartDate,
-                EndDate = l.EndDate,
-                SecurityDeposit = l.SecurityDeposit,
-                TermsAndConditions = l.TermsAndConditions,
-                Status = l.Status,
-                MonthlyRent = l.Application.MonthlyRent,
-                TenantId = l.Application.TenantId,
-                TenantName = l.Application.Tenant.User.Fname + " " + l.Application.Tenant.User.Lname,
-                Property = new LeasePropertyDto
-                {
-                    PropertyId = l.Application.Property.PropertyId,
-                    LandlordId = l.Application.Property.LandlordId,
-                    LandlordName = l.Application.Property.Landlord.User.Fname + " " + l.Application.Property.Landlord.User.Lname,
-                    Address = l.Application.Property.Address,
-                    District = l.Application.Property.District,
-                    MaxOccupants = l.Application.Property.MaxOccupants
-                },
-                Occupants = l.LeaseOccupants
-                    .OrderBy(o => o.OccupantNo)
-                    .Select(o => new LeaseOccupantDto
-                    {
-                        OccupantNo = o.OccupantNo,
-                        Fname = o.Fname,
-                        Lname = o.Lname,
-                        FullName = o.Fname + " " + o.Lname,
-                        Relationship = o.Relationship,
-                        DateOfBirth = o.DateOfBirth
-                    })
-                    .ToList()
-            })
-            .FirstOrDefaultAsync();
-
-        if (lease == null)
-            throw new NotFoundException("Lease contract not found.");
+        var lease = await LoadLeaseDetailOrThrowAsync(leaseId);
 
         var isParty = lease.TenantId == currentUserId || lease.Property.LandlordId == currentUserId;
         var isAdmin = string.Equals(currentRole, "Admin", StringComparison.OrdinalIgnoreCase);
@@ -140,8 +183,8 @@ public class LeaseService : ILeaseService
         if (lease == null)
             throw new NotFoundException("Lease contract not found.");
 
-        if (lease.Status != "Active")
-            throw new BadRequestException($"Only active leases can be updated (Current status: {lease.Status}).");
+        if (!IsOngoingStatus(lease.Status))
+            throw new BadRequestException($"Only active or pending-termination leases can be updated (Current status: {lease.Status}).");
 
         var newStartDate = dto.StartDate ?? lease.StartDate;
         if (!dto.EndDate.HasValue || dto.EndDate.Value <= newStartDate)
@@ -149,10 +192,10 @@ public class LeaseService : ILeaseService
 
         var today = DateOnly.FromDateTime(DateTime.Today);
         if (dto.EndDate.Value < today)
-            throw new BadRequestException("End date cannot be in the past for an active lease. Use Terminate Lease to end it early.");
+            throw new BadRequestException("End date cannot be in the past for an ongoing lease. Use Terminate Lease to end it early.");
 
-        if (dto.SecurityDeposit < 0 || dto.SecurityDeposit > 100000000m)
-            throw new BadRequestException("Security deposit must be between 0 and 100,000,000 EGP.");
+        if (dto.SecurityDeposit < 0m || dto.SecurityDeposit > 1000000m)
+            throw new BadRequestException("Security deposit must be between 0 and 1,000,000 EGP.");
 
         var cleanedTerms = string.IsNullOrWhiteSpace(dto.TermsAndConditions)
             ? null
@@ -224,7 +267,7 @@ public class LeaseService : ILeaseService
         if (!isLandlordOwner && !isAdmin)
             throw new ForbiddenException("Access denied. Only the property landlord or an admin can add occupants to this lease.");
 
-        if (lease.Status != "Active")
+        if (!IsOngoingStatus(lease.Status))
             throw new BadRequestException("Cannot add occupants to an inactive lease contract.");
 
         var maxOccupants = lease.Application.Property.MaxOccupants;
@@ -300,7 +343,7 @@ public class LeaseService : ILeaseService
         if (!isLandlordOwner && !isAdmin)
             throw new ForbiddenException("Access denied. Only the property landlord or an admin can remove occupants from this lease.");
 
-        if (lease.Status != "Active")
+        if (!IsOngoingStatus(lease.Status))
             throw new BadRequestException("Cannot remove occupants from an inactive lease contract.");
 
         var occupant = await _context.LeaseOccupants
@@ -313,8 +356,11 @@ public class LeaseService : ILeaseService
         await _context.SaveChangesAsync();
     }
 
-    public async Task<TerminateLeaseResponseDto> TerminateAsync(int currentUserId, string currentRole, int leaseId)
+    public async Task<LeaseDetailDto> RequestTerminationAsync(int landlordId, int leaseId)
     {
+        if (!await _context.Landlords.AnyAsync(l => l.UserId == landlordId))
+            throw new ForbiddenException("Access denied. Only landlords can request lease termination.");
+
         await LeaseLifecycleHelper.SyncExpiredLeasesAsync(_context);
 
         var lease = await _context.LeaseContracts
@@ -325,38 +371,137 @@ public class LeaseService : ILeaseService
         if (lease == null)
             throw new NotFoundException("Lease contract not found.");
 
-        var isAdmin = string.Equals(currentRole, "Admin", StringComparison.OrdinalIgnoreCase)
-                      && await _context.Admins.AnyAsync(a => a.UserId == currentUserId);
-        var isLandlordOwner = lease.Application.Property.LandlordId == currentUserId
-                              && await _context.Landlords.AnyAsync(l => l.UserId == currentUserId);
+        if (lease.Application.Property.LandlordId != landlordId)
+            throw new ForbiddenException("Access denied. You can only request termination for leases on your own properties.");
 
-        if (!isLandlordOwner && !isAdmin)
-            throw new ForbiddenException("Access denied. Only the property landlord or an admin can terminate this lease.");
+        if (lease.Status == "Pending Termination")
+            throw new ConflictException("A termination request is already pending Admin approval for this lease.");
 
         if (lease.Status != "Active")
-            throw new BadRequestException($"Only active leases can be terminated (Current status: {lease.Status}).");
+            throw new BadRequestException($"Only active leases can request termination (Current status: {lease.Status}).");
 
+        lease.Status = "Pending Termination";
+        await _context.SaveChangesAsync();
+
+        return await LoadLeaseDetailOrThrowAsync(leaseId);
+    }
+
+    public async Task<LeaseDetailDto> CancelTerminationRequestAsync(int landlordId, int leaseId)
+    {
+        if (!await _context.Landlords.AnyAsync(l => l.UserId == landlordId))
+            throw new ForbiddenException("Access denied. Only landlords can cancel a termination request.");
+
+        await LeaseLifecycleHelper.SyncExpiredLeasesAsync(_context);
+
+        var lease = await _context.LeaseContracts
+            .Include(l => l.Application)
+                .ThenInclude(a => a.Property)
+            .FirstOrDefaultAsync(l => l.LeaseId == leaseId);
+
+        if (lease == null)
+            throw new NotFoundException("Lease contract not found.");
+
+        if (lease.Application.Property.LandlordId != landlordId)
+            throw new ForbiddenException("Access denied. You can only manage termination requests for your own properties.");
+
+        if (lease.Status != "Pending Termination")
+            throw new BadRequestException($"Only leases with status 'Pending Termination' can cancel a termination request (Current status: {lease.Status}).");
+
+        lease.Status = "Active";
+        await _context.SaveChangesAsync();
+
+        return await LoadLeaseDetailOrThrowAsync(leaseId);
+    }
+
+    public async Task<LeaseDetailDto> ApproveTerminationAsync(int adminId, int leaseId)
+    {
+        if (!await _context.Admins.AnyAsync(a => a.UserId == adminId))
+            throw new ForbiddenException("Access denied. Only admins can approve lease termination requests.");
+
+        await LeaseLifecycleHelper.SyncExpiredLeasesAsync(_context);
+
+        await using var tx = await _context.Database.BeginTransactionAsync();
+
+        var lease = await _context.LeaseContracts
+            .Include(l => l.Application)
+                .ThenInclude(a => a.Property)
+            .FirstOrDefaultAsync(l => l.LeaseId == leaseId);
+
+        if (lease == null)
+            throw new NotFoundException("Lease contract not found.");
+
+        if (lease.Status != "Pending Termination")
+            throw new BadRequestException($"Only leases with status 'Pending Termination' can be approved for termination (Current status: {lease.Status}).");
+
+        await TerminateAndReleasePropertyAsync(lease);
+        await _context.SaveChangesAsync();
+        await tx.CommitAsync();
+
+        return await LoadLeaseDetailOrThrowAsync(leaseId);
+    }
+
+    public async Task<LeaseDetailDto> RejectTerminationAsync(int adminId, int leaseId)
+    {
+        if (!await _context.Admins.AnyAsync(a => a.UserId == adminId))
+            throw new ForbiddenException("Access denied. Only admins can reject lease termination requests.");
+
+        await LeaseLifecycleHelper.SyncExpiredLeasesAsync(_context);
+
+        var lease = await _context.LeaseContracts
+            .Include(l => l.Application)
+                .ThenInclude(a => a.Property)
+            .FirstOrDefaultAsync(l => l.LeaseId == leaseId);
+
+        if (lease == null)
+            throw new NotFoundException("Lease contract not found.");
+
+        if (lease.Status != "Pending Termination")
+            throw new BadRequestException($"Only leases with status 'Pending Termination' can be rejected (Current status: {lease.Status}).");
+
+        lease.Status = "Active";
+        await _context.SaveChangesAsync();
+
+        return await LoadLeaseDetailOrThrowAsync(leaseId);
+    }
+
+    public async Task<LeaseDetailDto> TerminateByAdminAsync(int adminId, int leaseId)
+    {
+        if (!await _context.Admins.AnyAsync(a => a.UserId == adminId))
+            throw new ForbiddenException("Access denied. Only admins can directly terminate a lease.");
+
+        await LeaseLifecycleHelper.SyncExpiredLeasesAsync(_context);
+
+        await using var tx = await _context.Database.BeginTransactionAsync();
+
+        var lease = await _context.LeaseContracts
+            .Include(l => l.Application)
+                .ThenInclude(a => a.Property)
+            .FirstOrDefaultAsync(l => l.LeaseId == leaseId);
+
+        if (lease == null)
+            throw new NotFoundException("Lease contract not found.");
+
+        if (!IsOngoingStatus(lease.Status))
+            throw new BadRequestException($"Only active or pending-termination leases can be terminated (Current status: {lease.Status}).");
+
+        await TerminateAndReleasePropertyAsync(lease);
+        await _context.SaveChangesAsync();
+        await tx.CommitAsync();
+
+        return await LoadLeaseDetailOrThrowAsync(leaseId);
+    }
+
+    private async Task TerminateAndReleasePropertyAsync(LeaseContract lease)
+    {
         lease.Status = "Terminated";
 
         var property = lease.Application.Property;
-        var hasOtherActiveLease = await _context.LeaseContracts.AnyAsync(l =>
-            l.LeaseId != leaseId &&
+        var hasOtherOngoingLease = await _context.LeaseContracts.AnyAsync(l =>
+            l.LeaseId != lease.LeaseId &&
             l.Application.PropertyId == property.PropertyId &&
-            l.Status == "Active");
+            (l.Status == "Active" || l.Status == "Pending Termination"));
 
-        if (property.Status == "Rented" && !hasOtherActiveLease)
+        if (property.Status == "Rented" && !hasOtherOngoingLease)
             property.Status = "Available";
-
-        await _context.SaveChangesAsync();
-
-        return new TerminateLeaseResponseDto
-        {
-            Message = property.Status == "Available"
-                ? "Lease terminated and property is now Available."
-                : $"Lease terminated. Property status remains \"{property.Status}\".",
-            LeaseId = lease.LeaseId,
-            Status = lease.Status,
-            PropertyStatus = property.Status
-        };
     }
 }

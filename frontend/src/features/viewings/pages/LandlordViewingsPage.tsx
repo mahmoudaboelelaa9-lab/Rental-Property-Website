@@ -1,11 +1,22 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { extractErrorMessage } from "../../../api/axiosClient";
+import { StatusBadge } from "../../../components/StatusBadge";
+import { isViewingDateTimeInPastOrNow } from "../../../utils/validation";
 import { viewingsApi } from "../api";
-import type { PropertyViewing, ViewingStatus } from "../types";
+import type { PropertyViewing } from "../types";
 
-function getStatusClass(status: string) {
-  return `status-badge status-${status.toLowerCase().replace(/\s+/g, "-")}`;
+function getStatusNote(status: string): string {
+  switch (status) {
+    case "Completed":
+      return "Automatically completed after viewing time";
+    case "No-Show":
+      return "Automatically marked No-Show after viewing time";
+    case "Cancelled":
+      return "Cancelled (becomes No-Show after viewing time)";
+    default:
+      return "";
+  }
 }
 
 export const LandlordViewingsPage: React.FC = () => {
@@ -15,9 +26,9 @@ export const LandlordViewingsPage: React.FC = () => {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
-  const [editingKey, setEditingKey] = useState<string | null>(null);
-  const [editStatus, setEditStatus] = useState<ViewingStatus>("Completed");
-  const [editNotes, setEditNotes] = useState("");
+  const [cancellingViewing, setCancellingViewing] = useState<PropertyViewing | null>(null);
+  const [cancelNotes, setCancelNotes] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
   const fetchViewings = async () => {
     setLoading(true);
@@ -36,25 +47,39 @@ export const LandlordViewingsPage: React.FC = () => {
     fetchViewings();
   }, [statusFilter]);
 
-  const startEdit = (v: PropertyViewing) => {
-    setEditingKey(`${v.propertyId}-${v.tenantId}-${v.viewingDate}`);
-    setEditStatus(v.status);
-    setEditNotes(v.feedbackNotes || "");
-  };
-
-  const handleSave = async (v: PropertyViewing) => {
+  const openCancelModal = (v: PropertyViewing) => {
+    setCancellingViewing(v);
+    setCancelNotes(v.feedbackNotes || "");
     setError("");
     setSuccess("");
+  };
+
+  const handleConfirmCancel = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cancellingViewing) return;
+
+    setError("");
+    setSuccess("");
+    setSubmitting(true);
     try {
-      await viewingsApi.updateLandlordViewing(v.propertyId, v.tenantId, v.viewingDate, {
-        status: editStatus,
-        feedbackNotes: editNotes,
-      });
-      setEditingKey(null);
-      setSuccess("Viewing appointment updated.");
+      await viewingsApi.updateLandlordViewing(
+        cancellingViewing.propertyId,
+        cancellingViewing.tenantId,
+        cancellingViewing.viewingDate,
+        {
+          status: "Cancelled",
+          feedbackNotes: cancelNotes.trim() || undefined,
+        }
+      );
+      setCancellingViewing(null);
+      setCancelNotes("");
+      setSuccess("Viewing appointment cancelled.");
       await fetchViewings();
     } catch (err) {
-      setError(extractErrorMessage(err, "Failed to update viewing."));
+      setError(extractErrorMessage(err, "Failed to cancel viewing."));
+      setCancellingViewing(null);
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -63,7 +88,10 @@ export const LandlordViewingsPage: React.FC = () => {
       <div className="page-header">
         <div>
           <h2>Viewing Requests</h2>
-          <p className="subtitle">Review and update inspection appointments on your properties</p>
+          <p className="subtitle">
+            Review upcoming property viewings. Past viewings automatically transition to Completed or
+            No-Show after their scheduled time.
+          </p>
         </div>
       </div>
 
@@ -106,7 +134,10 @@ export const LandlordViewingsPage: React.FC = () => {
               <tbody>
                 {viewings.map((v) => {
                   const key = `${v.propertyId}-${v.tenantId}-${v.viewingDate}`;
-                  const isEditing = editingKey === key;
+                  const canCancel =
+                    v.status === "Scheduled" &&
+                    !isViewingDateTimeInPastOrNow(v.viewingDate, v.viewingTime);
+                  const statusNote = getStatusNote(v.status);
 
                   return (
                     <tr key={key}>
@@ -123,54 +154,21 @@ export const LandlordViewingsPage: React.FC = () => {
                         <div className="field-hint">{v.viewingTime}</div>
                       </td>
                       <td>
-                        {isEditing ? (
-                          <select
-                            value={editStatus}
-                            onChange={(e) => setEditStatus(e.target.value as ViewingStatus)}
-                          >
-                            <option value="Scheduled">Scheduled</option>
-                            <option value="Completed">Completed</option>
-                            <option value="Cancelled">Cancelled</option>
-                            <option value="No-Show">No-Show</option>
-                          </select>
-                        ) : (
-                          <span className={getStatusClass(v.status)}>{v.status}</span>
-                        )}
+                        <StatusBadge status={v.status} />
+                        {statusNote && <div className="field-hint">{statusNote}</div>}
                       </td>
+                      <td>{v.feedbackNotes || "—"}</td>
                       <td>
-                        {isEditing ? (
-                          <input
-                            value={editNotes}
-                            onChange={(e) => setEditNotes(e.target.value)}
-                            placeholder="Feedback notes..."
-                          />
-                        ) : (
-                          v.feedbackNotes || "—"
-                        )}
-                      </td>
-                      <td>
-                        {isEditing ? (
-                          <div className="action-row">
-                            <button
-                              className="btn btn-primary btn-sm"
-                              onClick={() => handleSave(v)}
-                            >
-                              Save
-                            </button>
-                            <button
-                              className="btn btn-outline btn-sm"
-                              onClick={() => setEditingKey(null)}
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        ) : (
+                        {canCancel ? (
                           <button
-                            className="btn btn-outline btn-sm"
-                            onClick={() => startEdit(v)}
+                            type="button"
+                            className="btn btn-danger btn-sm"
+                            onClick={() => openCancelModal(v)}
                           >
-                            Update
+                            Cancel Viewing
                           </button>
+                        ) : (
+                          <span className="field-hint">Read-only</span>
                         )}
                       </td>
                     </tr>
@@ -181,6 +179,53 @@ export const LandlordViewingsPage: React.FC = () => {
           </div>
         )}
       </div>
+
+      {cancellingViewing && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="cancel-viewing-title"
+          onClick={() => !submitting && setCancellingViewing(null)}
+        >
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <h3 id="cancel-viewing-title">Cancel Viewing Appointment</h3>
+            <p>
+              Cancel the scheduled viewing with <strong>{cancellingViewing.tenantName}</strong> at{" "}
+              <strong>{cancellingViewing.propertyAddress}</strong> on{" "}
+              <strong>
+                {cancellingViewing.viewingDate} at {cancellingViewing.viewingTime}
+              </strong>
+              ? Cancelled viewings automatically become No-Show once the scheduled time passes.
+            </p>
+            <form onSubmit={handleConfirmCancel} className="form">
+              <label>
+                Feedback Note (Optional)
+                <textarea
+                  rows={3}
+                  maxLength={500}
+                  placeholder="Share a reason or rescheduling note for the tenant..."
+                  value={cancelNotes}
+                  onChange={(e) => setCancelNotes(e.target.value)}
+                />
+              </label>
+              <div className="modal-actions">
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  disabled={submitting}
+                  onClick={() => setCancellingViewing(null)}
+                >
+                  Keep Scheduled
+                </button>
+                <button type="submit" className="btn btn-danger" disabled={submitting}>
+                  {submitting ? "Cancelling..." : "Confirm Cancel Viewing"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

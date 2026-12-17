@@ -9,7 +9,7 @@ public class UpdateLeaseDto
     [Required(ErrorMessage = "End date is required.")]
     public DateOnly? EndDate { get; set; }
 
-    [Range(0, 100000000, ErrorMessage = "Security deposit must be between 0 and 100,000,000 EGP.")]
+    [Range(0, 1000000, ErrorMessage = "Security deposit must be between 0 and 1,000,000 EGP.")]
     public decimal SecurityDeposit { get; set; }
 
     [MaxLength(1000)]
@@ -54,6 +54,7 @@ public class LeasePropertyDto
     public string LandlordName { get; set; } = string.Empty;
     public string Address { get; set; } = string.Empty;
     public string District { get; set; } = string.Empty;
+    public string Status { get; set; } = string.Empty;
     public int? MaxOccupants { get; set; }
 }
 
