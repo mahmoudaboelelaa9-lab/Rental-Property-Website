@@ -10,6 +10,22 @@ import { getErrorMessage } from "../../../../utils/ErrorHandling";
 export type LandlordTab = "d2" | "d3";
 export type LandlordGroupMode = "none" | "property" | "secondary";
 
+function getSortForLandlordGroup(
+  tab: LandlordTab,
+  mode: LandlordGroupMode
+): { sortBy: string; sortDir: SortDirection } {
+  if (mode === "none") {
+    return { sortBy: "", sortDir: "desc" };
+  }
+  if (mode === "property") {
+    return { sortBy: "propertyaddress", sortDir: "asc" };
+  }
+  if (tab === "d2") {
+    return { sortBy: "", sortDir: "desc" };
+  }
+  return { sortBy: "status", sortDir: "asc" };
+}
+
 export function useLandlordReports() {
   const toast = useToast();
   const [activeTab, setActiveTab] = useState<LandlordTab>("d2");
@@ -21,12 +37,13 @@ export function useLandlordReports() {
   const [toInput, setToInput] = useState("");
   const [appliedFrom, setAppliedFrom] = useState("");
   const [appliedTo, setAppliedTo] = useState("");
-  const [groupMode, setGroupMode] = useState<LandlordGroupMode>("property");
+  const [groupMode, setGroupModeState] = useState<LandlordGroupMode>("property");
 
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_ADMIN_PAGE_SIZE);
-  const [sortBy, setSortBy] = useState("");
-  const [sortDir, setSortDir] = useState<SortDirection>("desc");
+  const initialSort = getSortForLandlordGroup("d2", "property");
+  const [sortBy, setSortBy] = useState(initialSort.sortBy);
+  const [sortDir, setSortDir] = useState<SortDirection>(initialSort.sortDir);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState("");
   const [filterError, setFilterError] = useState("");
@@ -66,13 +83,29 @@ export function useLandlordReports() {
     { enabled: activeTab === "d3" }
   );
 
-  const switchTab = useCallback((next: LandlordTab) => {
-    setActiveTab(next);
-    setPage(1);
-    setSortBy("");
-    setSortDir("desc");
-    setExportError("");
-  }, []);
+  const setGroupMode = useCallback(
+    (nextMode: LandlordGroupMode) => {
+      setGroupModeState(nextMode);
+      setPage(1);
+      const nextSort = getSortForLandlordGroup(activeTab, nextMode);
+      setSortBy(nextSort.sortBy);
+      setSortDir(nextSort.sortDir);
+    },
+    [activeTab]
+  );
+
+  const switchTab = useCallback(
+    (next: LandlordTab) => {
+      setActiveTab(next);
+      setPage(1);
+      const nextSort = getSortForLandlordGroup(next, groupMode);
+      setSortBy(nextSort.sortBy);
+      setSortDir(nextSort.sortDir);
+      setFilterError("");
+      setExportError("");
+    },
+    [groupMode]
+  );
 
   const handleSort = useCallback(
     (columnKey: string) => {
@@ -114,7 +147,10 @@ export function useLandlordReports() {
     setAppliedTo("");
     setFilterError("");
     setPage(1);
-  }, []);
+    const nextSort = getSortForLandlordGroup(activeTab, groupMode);
+    setSortBy(nextSort.sortBy);
+    setSortDir(nextSort.sortDir);
+  }, [activeTab, groupMode]);
 
   const handleExportCsv = useCallback(async () => {
     setExportError("");

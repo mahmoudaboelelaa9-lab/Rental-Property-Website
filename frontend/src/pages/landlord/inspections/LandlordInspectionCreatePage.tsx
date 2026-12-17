@@ -192,7 +192,7 @@ export const LandlordInspectionCreatePage: React.FC = () => {
       banner={
         <SubBanner
           title="Create Move-Out Inspection Report"
-          subtitle="Start a new move-out inspection for one of your lease contracts"
+          subtitle="Start a new move-out inspection for an ended or terminating lease contract"
           backTo="/landlord/inspections"
           backLabel="Back to Inspections"
         />
@@ -210,7 +210,7 @@ export const LandlordInspectionCreatePage: React.FC = () => {
       ) : !leases || leases.length === 0 ? (
         <EmptyState
           title="No Eligible Leases"
-          description="All of your leases already have an inspection report, or you have no leases yet."
+          description="Move-out inspections are only available for Expired, Terminated, or Pending Termination leases that do not already have a report."
           actionLabel="Return to Inspections"
           actionTo="/landlord/inspections"
         />

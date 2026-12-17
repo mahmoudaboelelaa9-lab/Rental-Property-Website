@@ -2,7 +2,9 @@ import type { DataTableColumn } from "../../../../components/common/DataTable";
 import { StatusBadge } from "../../../../components/StatusBadge";
 import type {
   D1DistrictInvoiceRow,
+  D3MaintenanceAuditReport,
   D3MaintenanceAuditRow,
+  D4GovernanceLedgerReport,
   D4GovernanceLedgerRow,
 } from "../../../../types/dtos/ReportDtos";
 import {
@@ -11,6 +13,12 @@ import {
   formatDateTime,
   truncateText,
 } from "../../../../utils/Formatter";
+
+export type D3GroupedPropertyRow =
+  D3MaintenanceAuditReport["propertyCostChart"][number];
+
+export type D4GroupedGovernanceRow =
+  D4GovernanceLedgerReport["sourceBreakdownChart"][number];
 
 export const d1Columns: DataTableColumn<D1DistrictInvoiceRow>[] = [
   {
@@ -127,6 +135,51 @@ export const d3Columns: DataTableColumn<D3MaintenanceAuditRow>[] = [
   },
 ];
 
+export const d3GroupedColumns: DataTableColumn<D3GroupedPropertyRow>[] = [
+  {
+    key: "property",
+    header: "Property",
+    sortKey: "propertyaddress",
+    render: (r) => <strong>{r.propertyAddress}</strong>,
+  },
+  {
+    key: "requests",
+    header: "Requests Count",
+    sortKey: "requestscount",
+    align: "right",
+    render: (r) => r.requestsCount,
+  },
+  {
+    key: "actual",
+    header: "Total Actual Cost",
+    sortKey: "totalactualcost",
+    align: "right",
+    render: (r) => formatCurrency(r.totalActualCost),
+  },
+  {
+    key: "avgActual",
+    header: "Avg Cost / Request",
+    sortKey: "avgactualcost",
+    align: "right",
+    render: (r) =>
+      formatCurrency(r.requestsCount > 0 ? r.totalActualCost / r.requestsCount : 0),
+  },
+  {
+    key: "expense",
+    header: "Total Landlord Expense",
+    sortKey: "totalrecordedexpense",
+    align: "right",
+    render: (r) => <strong>{formatCurrency(r.totalRecordedExpense)}</strong>,
+  },
+  {
+    key: "variance",
+    header: "Cost vs. Expense Diff",
+    sortKey: "variance",
+    align: "right",
+    render: (r) => formatCurrency(r.totalActualCost - r.totalRecordedExpense),
+  },
+];
+
 export const d4Columns: DataTableColumn<D4GovernanceLedgerRow>[] = [
   {
     key: "role",
@@ -171,5 +224,52 @@ export const d4Columns: DataTableColumn<D4GovernanceLedgerRow>[] = [
     header: "Issued At",
     sortKey: "issuedat",
     render: (r) => formatDateTime(r.issuedAt),
+  },
+];
+
+export const d4GroupedColumns: DataTableColumn<D4GroupedGovernanceRow>[] = [
+  {
+    key: "category",
+    header: "Role & Penalty Type",
+    sortKey: "category",
+    render: (r) => <strong>{r.category}</strong>,
+  },
+  {
+    key: "direct",
+    header: "Direct Actions",
+    sortKey: "directcount",
+    align: "right",
+    render: (r) => r.directCount,
+  },
+  {
+    key: "complaint",
+    header: "Complaint-Linked",
+    sortKey: "complaintcount",
+    align: "right",
+    render: (r) => r.complaintCount,
+  },
+  {
+    key: "totalActions",
+    header: "Total Actions",
+    sortKey: "totalactions",
+    align: "right",
+    render: (r) => <strong>{r.directCount + r.complaintCount}</strong>,
+  },
+  {
+    key: "totalAmount",
+    header: "Total Penalty Amount",
+    sortKey: "totalamount",
+    align: "right",
+    render: (r) => <strong>{formatCurrency(r.totalAmount)}</strong>,
+  },
+  {
+    key: "avgAmount",
+    header: "Avg Amount / Action",
+    sortKey: "avgamount",
+    align: "right",
+    render: (r) => {
+      const total = r.directCount + r.complaintCount;
+      return formatCurrency(total > 0 ? r.totalAmount / total : 0);
+    },
   },
 ];

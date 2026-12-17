@@ -57,7 +57,7 @@ export const ManagerialPartACharts: React.FC<Props> = ({
     <>
       <ChartCard
         title="M1 · Platform Overview"
-        subtitle="Users by role, property inventory breakdown, and active leases"
+        subtitle="Users by role, property inventory breakdown, and active leases (Current snapshot)"
         actions={renderExportBtn("platform-overview")}
         loading={loading}
         isFetching={isFetching}
@@ -151,7 +151,7 @@ export const ManagerialPartACharts: React.FC<Props> = ({
 
       <ChartCard
         title="M3 · District Pricing Benchmark"
-        subtitle="Min, Avg, and Max monthly rent grouped by District"
+        subtitle="Min, Avg, and Max monthly rent grouped by District (Current snapshot)"
         actions={renderExportBtn("district-pricing")}
         loading={loading}
         isFetching={isFetching}
@@ -188,7 +188,7 @@ export const ManagerialPartACharts: React.FC<Props> = ({
 
       <ChartCard
         title="M4 · District Occupancy & Availability"
-        subtitle="Rented vs. Available units and occupancy % per District"
+        subtitle="Rented vs. Available units and occupancy % per District (Current snapshot)"
         actions={renderExportBtn("district-occupancy")}
         loading={loading}
         isFetching={isFetching}
@@ -228,7 +228,7 @@ export const ManagerialPartACharts: React.FC<Props> = ({
       <div className={styles.fullSpan}>
         <ChartCard
           title="M5 · Three-Way Ratings Benchmark (Properties, Landlords & Tenants)"
-          subtitle="Aggregated via vw_Rental_Property_Ratings, vw_Landlord_Ratings & vw_Tenant_Ratings"
+          subtitle="Aggregated across verified property, landlord, and tenant reviews (Current snapshot)"
           actions={renderExportBtn("ratings-benchmark")}
           loading={loading}
           isFetching={isFetching}
@@ -265,8 +265,11 @@ export const ManagerialPartACharts: React.FC<Props> = ({
                     <span className={styles.rankMeta}>No property ratings yet</span>
                   ) : (
                     <ul className={styles.rankList}>
-                      {m5.topProperties.map((item) => (
-                        <li key={`${item.name}-${item.subtitle}`} className={styles.rankItem}>
+                      {m5.topProperties.map((item, idx) => (
+                        <li
+                          key={`${item.name}-${item.subtitle ?? ""}-${idx}`}
+                          className={styles.rankItem}
+                        >
                           <span>
                             {item.name} <span className={styles.rankMeta}>({item.subtitle})</span>
                           </span>
@@ -284,8 +287,8 @@ export const ManagerialPartACharts: React.FC<Props> = ({
                     <span className={styles.rankMeta}>No landlord ratings yet</span>
                   ) : (
                     <ul className={styles.rankList}>
-                      {m5.topLandlords.map((item) => (
-                        <li key={item.name} className={styles.rankItem}>
+                      {m5.topLandlords.map((item, idx) => (
+                        <li key={`${item.name}-${idx}`} className={styles.rankItem}>
                           <span>{item.name}</span>
                           <strong>
                             ★ {item.avgRating.toFixed(2)} ({item.reviewCount})
@@ -301,8 +304,8 @@ export const ManagerialPartACharts: React.FC<Props> = ({
                     <span className={styles.rankMeta}>No tenant ratings yet</span>
                   ) : (
                     <ul className={styles.rankList}>
-                      {m5.topTenants.map((item) => (
-                        <li key={item.name} className={styles.rankItem}>
+                      {m5.topTenants.map((item, idx) => (
+                        <li key={`${item.name}-${idx}`} className={styles.rankItem}>
                           <span>{item.name}</span>
                           <strong>
                             ★ {item.avgRating.toFixed(2)} ({item.reviewCount})

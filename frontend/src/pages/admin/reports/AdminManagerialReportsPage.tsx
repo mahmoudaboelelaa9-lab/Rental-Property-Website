@@ -128,6 +128,7 @@ export const AdminManagerialReportsPage: React.FC = () => {
             <input
               id="m-from-date"
               type="date"
+              max={toInput || undefined}
               value={fromInput}
               onChange={(e) => setFromInput(e.target.value)}
             />
@@ -137,6 +138,7 @@ export const AdminManagerialReportsPage: React.FC = () => {
             <input
               id="m-to-date"
               type="date"
+              min={fromInput || undefined}
               value={toInput}
               onChange={(e) => setToInput(e.target.value)}
             />
@@ -175,6 +177,11 @@ export const AdminManagerialReportsPage: React.FC = () => {
             </button>
           </div>
         </form>
+
+        <p className="field-hint" style={{ margin: 0 }}>
+          Date range filters apply to M2 and M6–M10. M1, M3, M4, and M5 always reflect current
+          platform snapshots.
+        </p>
 
         <div className={styles.sectionTabs} role="tablist" aria-label="Report section">
           {(

@@ -49,20 +49,36 @@ export function DataTable<T>({
   pagination,
 }: DataTableProps<T>): React.ReactElement {
   const groupedRows = React.useMemo(() => {
-    const result: Array<{ row: T; index: number; groupHeader: string | null }> = [];
-    let previousGroup: string | null = null;
-    rows.forEach((row, index) => {
-      const currentGroup = groupBy ? groupBy(row) : null;
-      const showGroupHeader = currentGroup !== null && currentGroup !== previousGroup;
-      if (currentGroup !== null) {
-        previousGroup = currentGroup;
-      }
-      result.push({
+    if (!groupBy) {
+      return rows.map((row, index) => ({
         row,
         index,
-        groupHeader: showGroupHeader ? currentGroup : null,
+        groupHeader: null as string | null,
+      }));
+    }
+
+    const buckets = new Map<string, Array<{ row: T; index: number }>>();
+    rows.forEach((row, index) => {
+      const groupLabel = groupBy(row);
+      const existing = buckets.get(groupLabel);
+      if (existing) {
+        existing.push({ row, index });
+      } else {
+        buckets.set(groupLabel, [{ row, index }]);
+      }
+    });
+
+    const result: Array<{ row: T; index: number; groupHeader: string | null }> = [];
+    buckets.forEach((items, groupLabel) => {
+      items.forEach(({ row, index }, itemIdx) => {
+        result.push({
+          row,
+          index,
+          groupHeader: itemIdx === 0 ? groupLabel : null,
+        });
       });
     });
+
     return result;
   }, [rows, groupBy]);
 

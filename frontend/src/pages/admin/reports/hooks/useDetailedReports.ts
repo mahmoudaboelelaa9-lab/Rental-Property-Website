@@ -12,18 +12,41 @@ import { getErrorMessage } from "../../../../utils/ErrorHandling";
 export type DetailedTab = "d1" | "d3" | "d4";
 export type GroupMode = "none" | "primary" | "secondary";
 
+function getSortForGroup(
+  tab: DetailedTab,
+  mode: GroupMode
+): { sortBy: string; sortDir: SortDirection } {
+  if (mode === "none") {
+    return { sortBy: "", sortDir: "desc" };
+  }
+  if (tab === "d1") {
+    return mode === "primary"
+      ? { sortBy: "district", sortDir: "asc" }
+      : { sortBy: "status", sortDir: "asc" };
+  }
+  if (tab === "d3") {
+    return mode === "primary"
+      ? { sortBy: "propertyaddress", sortDir: "asc" }
+      : { sortBy: "status", sortDir: "asc" };
+  }
+  return mode === "primary"
+    ? { sortBy: "recipientrole", sortDir: "asc" }
+    : { sortBy: "penaltytype", sortDir: "asc" };
+}
+
 export function useDetailedReports() {
   const toast = useToast();
   const [activeTab, setActiveTab] = useState<DetailedTab>("d1");
-  const [groupMode, setGroupMode] = useState<GroupMode>("primary");
+  const [groupMode, setGroupModeState] = useState<GroupMode>("primary");
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState("");
   const [filterError, setFilterError] = useState("");
 
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_ADMIN_PAGE_SIZE);
-  const [sortBy, setSortBy] = useState("");
-  const [sortDir, setSortDir] = useState<SortDirection>("desc");
+  const initialSort = getSortForGroup("d1", "primary");
+  const [sortBy, setSortBy] = useState(initialSort.sortBy);
+  const [sortDir, setSortDir] = useState<SortDirection>(initialSort.sortDir);
 
   const [districtFilter, setDistrictFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
@@ -44,21 +67,36 @@ export function useDetailedReports() {
   });
   const districts = districtsQuery.data ?? [];
 
-  const switchTab = useCallback((next: DetailedTab) => {
-    setActiveTab(next);
-    setPage(1);
-    setSortBy("");
-    setSortDir("desc");
-    setStatusFilter("");
-    setTypeFilter("");
-    setRecipientRoleFilter("");
-    setPenaltyTypeFilter("");
-    setSourceFilter("");
-    setSearchInput("");
-    setAppliedSearch("");
-    setFilterError("");
-    setExportError("");
-  }, []);
+  const setGroupMode = useCallback(
+    (nextMode: GroupMode) => {
+      setGroupModeState(nextMode);
+      setPage(1);
+      const nextSort = getSortForGroup(activeTab, nextMode);
+      setSortBy(nextSort.sortBy);
+      setSortDir(nextSort.sortDir);
+    },
+    [activeTab]
+  );
+
+  const switchTab = useCallback(
+    (next: DetailedTab) => {
+      setActiveTab(next);
+      setPage(1);
+      const nextSort = getSortForGroup(next, groupMode);
+      setSortBy(nextSort.sortBy);
+      setSortDir(nextSort.sortDir);
+      setStatusFilter("");
+      setTypeFilter("");
+      setRecipientRoleFilter("");
+      setPenaltyTypeFilter("");
+      setSourceFilter("");
+      setSearchInput("");
+      setAppliedSearch("");
+      setFilterError("");
+      setExportError("");
+    },
+    [groupMode]
+  );
 
   const d1Params = {
     district: districtFilter || undefined,
@@ -159,7 +197,10 @@ export function useDetailedReports() {
     setAppliedTo("");
     setFilterError("");
     setPage(1);
-  }, []);
+    const nextSort = getSortForGroup(activeTab, groupMode);
+    setSortBy(nextSort.sortBy);
+    setSortDir(nextSort.sortDir);
+  }, [activeTab, groupMode]);
 
   const handleExportCsv = useCallback(async () => {
     setExportError("");

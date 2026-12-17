@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { SubBanner } from "../../../components/banner/SubBanner";
 import { StatCard } from "../../../components/card/StatCard";
@@ -49,6 +49,8 @@ export const LandlordInspectionDetailPage: React.FC = () => {
   const [deletingDamage, setDeletingDamage] = useState<DamageRecord | null>(null);
   const [convertingDamage, setConvertingDamage] = useState<DamageRecord | null>(null);
   const [finalizeModalOpen, setFinalizeModalOpen] = useState(false);
+
+  const finalizingRef = useRef(false);
 
   const handleSaveDamage = async (payload: { description: string; cost: number }) => {
     if (!report) return;
@@ -114,7 +116,8 @@ export const LandlordInspectionDetailPage: React.FC = () => {
   };
 
   const handleFinalize = async () => {
-    if (!report) return;
+    if (!report || finalizingRef.current || report.isFinalized || settlementResult) return;
+
     const dueErr = validateNumberRange(dueDays, "Invoice Due Days", 0, 90, {
       required: true,
       integer: true,
@@ -125,6 +128,7 @@ export const LandlordInspectionDetailPage: React.FC = () => {
       return;
     }
 
+    finalizingRef.current = true;
     setBusy(true);
     setActionError("");
     try {
@@ -142,6 +146,7 @@ export const LandlordInspectionDetailPage: React.FC = () => {
       setActionError(getErrorMessage(err, "Failed to finalize deposit settlement."));
       setFinalizeModalOpen(false);
     } finally {
+      finalizingRef.current = false;
       setBusy(false);
     }
   };
@@ -173,6 +178,8 @@ export const LandlordInspectionDetailPage: React.FC = () => {
     );
   }
 
+  const isFinalized = report.isFinalized || Boolean(settlementResult);
+
   return (
     <Layout
       banner={
@@ -181,13 +188,18 @@ export const LandlordInspectionDetailPage: React.FC = () => {
           subtitle={`${report.district} · Tenant: ${report.tenantName} · Inspected ${formatDate(report.inspectionDate)}`}
           badge={
             <StatusBadge
-              status={report.isFinalized ? report.settlementInvoiceStatus || "Invoiced" : "Open"}
+              status={
+                isFinalized
+                  ? report.settlementInvoiceStatus ||
+                    (report.balanceBilledToTenant > 0 ? "Invoiced" : "Settled")
+                  : "Open"
+              }
             />
           }
           backTo="/landlord/inspections"
           backLabel="Back to Inspections"
           primaryAction={
-            !report.isFinalized
+            !isFinalized
               ? {
                   label: "Finalize Deposit Settlement",
                   onClick: () => setFinalizeModalOpen(true),
@@ -247,7 +259,7 @@ export const LandlordInspectionDetailPage: React.FC = () => {
             </LongSection>
           )}
 
-          {!report.isFinalized && (
+          {!isFinalized && (
             <AddDamageForm
               key={editingDamage ? `edit-${editingDamage.itemNo}` : `new-${report.damages.length}`}
               editingDamage={editingDamage}
@@ -279,15 +291,17 @@ export const LandlordInspectionDetailPage: React.FC = () => {
             },
             {
               label: "Settlement Invoice",
-              value: report.isFinalized
-                ? `Issued (${report.settlementInvoiceStatus || "Unpaid"})`
+              value: isFinalized
+                ? report.balanceBilledToTenant > 0
+                  ? `Issued (${report.settlementInvoiceStatus || "Unpaid"})`
+                  : "Settled (no shortfall invoice)"
                 : report.balanceBilledToTenant > 0
                   ? "Pending finalization"
                   : "Not required",
             },
           ]}
           footer={
-            !report.isFinalized ? (
+            !isFinalized ? (
               <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
                 <label htmlFor="settlement-due-days">
                   Settlement Invoice Due Days (if shortfall &gt; 0)
@@ -365,7 +379,9 @@ export const LandlordInspectionDetailPage: React.FC = () => {
         confirmLabel="Finalize Settlement"
         variant={report.balanceBilledToTenant > 0 ? "warning" : "success"}
         busy={busy}
-        onCancel={() => setFinalizeModalOpen(false)}
+        onCancel={() => {
+          if (!busy) setFinalizeModalOpen(false);
+        }}
         onConfirm={() => void handleFinalize()}
       />
     </Layout>

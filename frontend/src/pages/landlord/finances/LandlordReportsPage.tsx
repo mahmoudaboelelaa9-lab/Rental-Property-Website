@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useMemo, useState } from "react";
 import { SubBanner } from "../../../components/banner/SubBanner";
 import { StatCard } from "../../../components/card/StatCard";
 import { DataTable } from "../../../components/common/DataTable";
@@ -7,11 +7,15 @@ import { PageSeo } from "../../../components/common/PageSeo";
 import { Layout } from "../../../components/layout/Layout";
 import { LongSection } from "../../../components/section/LongSection";
 import { StatCardSkeleton } from "../../../components/skeleton";
+import type { SortDirection } from "../../../types/dtos/ReportDtos";
 import { formatCurrency } from "../../../utils/Formatter";
+import { d3GroupedColumns } from "../../admin/reports/components/DetailedReportColumns";
 import styles from "./LandlordReportsPage.module.css";
 import { LandlordReportCharts } from "./components/LandlordReportCharts";
 import { d2Columns, landlordD3Columns } from "./components/LandlordReportColumns";
 import { type LandlordGroupMode, useLandlordReports } from "./hooks/useLandlordReports";
+
+type TableViewMode = "grouped" | "itemized";
 
 export const LandlordReportsPage: React.FC = () => {
   const {
@@ -44,9 +48,57 @@ export const LandlordReportsPage: React.FC = () => {
     d3Query,
   } = useLandlordReports();
 
+  const [d3ViewMode, setD3ViewMode] = useState<TableViewMode>("grouped");
+  const [groupedSortBy, setGroupedSortBy] = useState("");
+  const [groupedSortDir, setGroupedSortDir] = useState<SortDirection>("desc");
+
+  const handleGroupedSort = (columnKey: string) => {
+    if (groupedSortBy === columnKey) {
+      setGroupedSortDir((prev) => (prev === "asc" ? "desc" : "asc"));
+    } else {
+      setGroupedSortBy(columnKey);
+      setGroupedSortDir("desc");
+    }
+  };
+
+  const sortedD3GroupedRows = useMemo(() => {
+    const rows = [...(d3Query.data?.propertyCostChart ?? [])];
+    const dir = groupedSortDir === "asc" ? 1 : -1;
+    rows.sort((a, b) => {
+      switch (groupedSortBy) {
+        case "propertyaddress":
+          return a.propertyAddress.localeCompare(b.propertyAddress) * dir;
+        case "requestscount":
+          return (a.requestsCount - b.requestsCount) * dir;
+        case "totalactualcost":
+          return (a.totalActualCost - b.totalActualCost) * dir;
+        case "avgactualcost": {
+          const avgA = a.requestsCount > 0 ? a.totalActualCost / a.requestsCount : 0;
+          const avgB = b.requestsCount > 0 ? b.totalActualCost / b.requestsCount : 0;
+          return (avgA - avgB) * dir;
+        }
+        case "totalrecordedexpense":
+          return (a.totalRecordedExpense - b.totalRecordedExpense) * dir;
+        case "variance":
+          return (
+            (a.totalActualCost - a.totalRecordedExpense - (b.totalActualCost - b.totalRecordedExpense)) *
+            dir
+          );
+        default:
+          return (
+            (a.totalRecordedExpense + a.totalActualCost - (b.totalRecordedExpense + b.totalActualCost)) *
+            dir
+          );
+      }
+    });
+    return rows;
+  }, [d3Query.data?.propertyCostChart, groupedSortBy, groupedSortDir]);
+
   const portfolio = d2Query.data?.portfolioSummary;
   const propertyOptions = d2Query.data?.properties ?? [];
   const activeQuery = activeTab === "d2" ? d2Query : d3Query;
+  const isSingleProperty = Boolean(propertyIdFilter);
+  const showItemizedGroupControl = activeTab === "d2" || d3ViewMode === "itemized";
 
   return (
     <Layout
@@ -85,7 +137,7 @@ export const LandlordReportsPage: React.FC = () => {
       ) : (
         <div className="statsRow">
           <StatCard
-            label="Rent Collected (SP)"
+            label="Rent Collected"
             value={portfolio ? formatCurrency(portfolio.totalRentCollected) : "—"}
             variant="success"
           />
@@ -100,7 +152,7 @@ export const LandlordReportsPage: React.FC = () => {
             variant="danger"
           />
           <StatCard
-            label="Net Portfolio Income"
+            label={isSingleProperty ? "Net Property Income" : "Net Portfolio Income"}
             value={portfolio ? formatCurrency(portfolio.netIncome) : "—"}
             variant="primary"
           />
@@ -143,18 +195,40 @@ export const LandlordReportsPage: React.FC = () => {
           title={
             activeTab === "d2"
               ? "D2 · Property Monthly Cash-Flow Statement"
-              : "D3 · Scoped Maintenance Cost Audit"
+              : d3ViewMode === "grouped"
+                ? "D3 · Maintenance Cost Grouped by Property"
+                : "D3 · Scoped Maintenance Cost Ledger"
           }
           headerAction={
-            <button
-              type="button"
-              data-testid="export-csv-btn"
-              className="btn btn-primary btn-sm"
-              disabled={exporting}
-              onClick={() => void handleExportCsv()}
-            >
-              {exporting ? "Exporting..." : "Export CSV"}
-            </button>
+            <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center" }}>
+              {activeTab === "d3" && (
+                <>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${d3ViewMode === "grouped" ? "btn-primary" : "btn-outline"}`}
+                    onClick={() => setD3ViewMode("grouped")}
+                  >
+                    Grouped Summary
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${d3ViewMode === "itemized" ? "btn-primary" : "btn-outline"}`}
+                    onClick={() => setD3ViewMode("itemized")}
+                  >
+                    Itemized Ledger
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                data-testid="export-csv-btn"
+                className="btn btn-primary btn-sm"
+                disabled={exporting}
+                onClick={() => void handleExportCsv()}
+              >
+                {exporting ? "Exporting..." : "Export CSV"}
+              </button>
+            </div>
           }
         >
           <form onSubmit={handleApplyFilters} className={styles.toolbar}>
@@ -214,6 +288,7 @@ export const LandlordReportsPage: React.FC = () => {
               <input
                 id="landlord-report-from"
                 type="date"
+                max={toInput || undefined}
                 value={fromInput}
                 onChange={(e) => setFromInput(e.target.value)}
               />
@@ -223,25 +298,28 @@ export const LandlordReportsPage: React.FC = () => {
               <input
                 id="landlord-report-to"
                 type="date"
+                min={fromInput || undefined}
                 value={toInput}
                 onChange={(e) => setToInput(e.target.value)}
               />
             </label>
 
-            <label htmlFor="landlord-report-group" className={styles.field}>
-              Group Rows By
-              <select
-                id="landlord-report-group"
-                value={groupMode}
-                onChange={(e) => setGroupMode(e.target.value as LandlordGroupMode)}
-              >
-                <option value="none">No Grouping</option>
-                <option value="property">Property Address</option>
-                <option value="secondary">
-                  {activeTab === "d2" ? "Year-Month" : "Maintenance Status"}
-                </option>
-              </select>
-            </label>
+            {showItemizedGroupControl && (
+              <label htmlFor="landlord-report-group" className={styles.field}>
+                Group Rows By
+                <select
+                  id="landlord-report-group"
+                  value={groupMode}
+                  onChange={(e) => setGroupMode(e.target.value as LandlordGroupMode)}
+                >
+                  <option value="none">No Grouping</option>
+                  <option value="property">Property Address</option>
+                  <option value="secondary">
+                    {activeTab === "d2" ? "Year-Month" : "Maintenance Status"}
+                  </option>
+                </select>
+              </label>
+            )}
 
             <button type="submit" className="btn btn-primary">
               Apply
@@ -286,7 +364,20 @@ export const LandlordReportsPage: React.FC = () => {
             />
           )}
 
-          {activeTab === "d3" && (
+          {activeTab === "d3" && d3ViewMode === "grouped" && (
+            <DataTable
+              rows={sortedD3GroupedRows}
+              columns={d3GroupedColumns}
+              rowKey={(r) => r.propertyAddress}
+              loading={d3Query.isPending}
+              isFetching={d3Query.isFetching}
+              sortBy={groupedSortBy}
+              sortDir={groupedSortDir}
+              onSort={handleGroupedSort}
+            />
+          )}
+
+          {activeTab === "d3" && d3ViewMode === "itemized" && (
             <DataTable
               rows={d3Query.data?.data.items ?? []}
               columns={landlordD3Columns}

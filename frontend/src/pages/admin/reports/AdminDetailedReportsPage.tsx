@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { SubBanner } from "../../../components/banner/SubBanner";
 import { StatCard } from "../../../components/card/StatCard";
@@ -8,11 +8,24 @@ import { PageSeo } from "../../../components/common/PageSeo";
 import { Layout } from "../../../components/layout/Layout";
 import { LongSection } from "../../../components/section/LongSection";
 import { StatCardSkeleton } from "../../../components/skeleton";
+import type { SortDirection } from "../../../types/dtos/ReportDtos";
 import { formatCurrency } from "../../../utils/Formatter";
 import styles from "./AdminDetailedReportsPage.module.css";
 import { DetailedReportCharts } from "./components/DetailedReportCharts";
-import { d1Columns, d3Columns, d4Columns } from "./components/DetailedReportColumns";
-import { type GroupMode, useDetailedReports } from "./hooks/useDetailedReports";
+import {
+  d1Columns,
+  d3Columns,
+  d3GroupedColumns,
+  d4Columns,
+  d4GroupedColumns,
+} from "./components/DetailedReportColumns";
+import {
+  type DetailedTab,
+  type GroupMode,
+  useDetailedReports,
+} from "./hooks/useDetailedReports";
+
+type TableViewMode = "grouped" | "itemized";
 
 export const AdminDetailedReportsPage: React.FC = () => {
   const {
@@ -55,7 +68,100 @@ export const AdminDetailedReportsPage: React.FC = () => {
     d4Query,
   } = useDetailedReports();
 
+  const [tableViewMode, setTableViewMode] = useState<TableViewMode>("grouped");
+  const [groupedSortBy, setGroupedSortBy] = useState("");
+  const [groupedSortDir, setGroupedSortDir] = useState<SortDirection>("desc");
+
+  const handleTabChange = (next: DetailedTab) => {
+    switchTab(next);
+    setGroupedSortBy("");
+    setGroupedSortDir("desc");
+  };
+
+  const handleGroupedSort = (columnKey: string) => {
+    if (groupedSortBy === columnKey) {
+      setGroupedSortDir((prev) => (prev === "asc" ? "desc" : "asc"));
+    } else {
+      setGroupedSortBy(columnKey);
+      setGroupedSortDir("desc");
+    }
+  };
+
+  const sortedD3GroupedRows = useMemo(() => {
+    const rows = [...(d3Query.data?.propertyCostChart ?? [])];
+    const dir = groupedSortDir === "asc" ? 1 : -1;
+    rows.sort((a, b) => {
+      switch (groupedSortBy) {
+        case "propertyaddress":
+          return a.propertyAddress.localeCompare(b.propertyAddress) * dir;
+        case "requestscount":
+          return (a.requestsCount - b.requestsCount) * dir;
+        case "totalactualcost":
+          return (a.totalActualCost - b.totalActualCost) * dir;
+        case "avgactualcost": {
+          const avgA = a.requestsCount > 0 ? a.totalActualCost / a.requestsCount : 0;
+          const avgB = b.requestsCount > 0 ? b.totalActualCost / b.requestsCount : 0;
+          return (avgA - avgB) * dir;
+        }
+        case "totalrecordedexpense":
+          return (a.totalRecordedExpense - b.totalRecordedExpense) * dir;
+        case "variance":
+          return (
+            (a.totalActualCost - a.totalRecordedExpense - (b.totalActualCost - b.totalRecordedExpense)) *
+            dir
+          );
+        default:
+          return (
+            (a.totalRecordedExpense + a.totalActualCost - (b.totalRecordedExpense + b.totalActualCost)) *
+            dir
+          );
+      }
+    });
+    return rows;
+  }, [d3Query.data?.propertyCostChart, groupedSortBy, groupedSortDir]);
+
+  const sortedD4GroupedRows = useMemo(() => {
+    const rows = [...(d4Query.data?.sourceBreakdownChart ?? [])];
+    const dir = groupedSortDir === "asc" ? 1 : -1;
+    rows.sort((a, b) => {
+      const totalA = a.directCount + a.complaintCount;
+      const totalB = b.directCount + b.complaintCount;
+      switch (groupedSortBy) {
+        case "category":
+          return a.category.localeCompare(b.category) * dir;
+        case "directcount":
+          return (a.directCount - b.directCount) * dir;
+        case "complaintcount":
+          return (a.complaintCount - b.complaintCount) * dir;
+        case "totalamount":
+          return (a.totalAmount - b.totalAmount) * dir;
+        case "avgamount": {
+          const avgA = totalA > 0 ? a.totalAmount / totalA : 0;
+          const avgB = totalB > 0 ? b.totalAmount / totalB : 0;
+          return (avgA - avgB) * dir;
+        }
+        case "totalactions":
+        default:
+          return (totalA - totalB) * dir;
+      }
+    });
+    return rows;
+  }, [d4Query.data?.sourceBreakdownChart, groupedSortBy, groupedSortDir]);
+
   const activeQuery = activeTab === "d1" ? d1Query : activeTab === "d3" ? d3Query : d4Query;
+  const isGroupedToggleTab = activeTab === "d3" || activeTab === "d4";
+  const showItemizedGroupControl = !isGroupedToggleTab || tableViewMode === "itemized";
+
+  const sectionTitle =
+    activeTab === "d1"
+      ? "D1 · District Invoices Grouped Table"
+      : activeTab === "d3"
+        ? tableViewMode === "grouped"
+          ? "D3 · Maintenance Cost Grouped by Property"
+          : "D3 · Platform Maintenance Audit Ledger"
+        : tableViewMode === "grouped"
+          ? "D4 · Governance Actions Grouped by Role & Type"
+          : "D4 · Governance & Penalties Ledger Table";
 
   return (
     <Layout
@@ -101,7 +207,7 @@ export const AdminDetailedReportsPage: React.FC = () => {
           role="tab"
           aria-selected={activeTab === "d1"}
           className={`${styles.tabBtn} ${activeTab === "d1" ? styles.tabBtnActive : ""}`}
-          onClick={() => switchTab("d1")}
+          onClick={() => handleTabChange("d1")}
         >
           D1 · District Invoices
         </button>
@@ -110,7 +216,7 @@ export const AdminDetailedReportsPage: React.FC = () => {
           role="tab"
           aria-selected={activeTab === "d3"}
           className={`${styles.tabBtn} ${activeTab === "d3" ? styles.tabBtnActive : ""}`}
-          onClick={() => switchTab("d3")}
+          onClick={() => handleTabChange("d3")}
         >
           D3 · Maintenance Cost & SLA Audit
         </button>
@@ -119,7 +225,7 @@ export const AdminDetailedReportsPage: React.FC = () => {
           role="tab"
           aria-selected={activeTab === "d4"}
           className={`${styles.tabBtn} ${activeTab === "d4" ? styles.tabBtnActive : ""}`}
-          onClick={() => switchTab("d4")}
+          onClick={() => handleTabChange("d4")}
         >
           D4 · Governance & Penalties Ledger
         </button>
@@ -217,23 +323,37 @@ export const AdminDetailedReportsPage: React.FC = () => {
         />
 
         <LongSection
-          title={
-            activeTab === "d1"
-              ? "D1 · District Invoices Grouped Table"
-              : activeTab === "d3"
-                ? "D3 · Platform Maintenance Audit Table"
-                : "D4 · Governance & Penalties Ledger Table"
-          }
+          title={sectionTitle}
           headerAction={
-            <button
-              type="button"
-              data-testid="export-csv-btn"
-              className="btn btn-primary btn-sm"
-              disabled={exporting}
-              onClick={() => void handleExportCsv()}
-            >
-              {exporting ? "Exporting..." : "Export CSV"}
-            </button>
+            <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center" }}>
+              {isGroupedToggleTab && (
+                <>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${tableViewMode === "grouped" ? "btn-primary" : "btn-outline"}`}
+                    onClick={() => setTableViewMode("grouped")}
+                  >
+                    Grouped Summary
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${tableViewMode === "itemized" ? "btn-primary" : "btn-outline"}`}
+                    onClick={() => setTableViewMode("itemized")}
+                  >
+                    Itemized Ledger
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                data-testid="export-csv-btn"
+                className="btn btn-primary btn-sm"
+                disabled={exporting}
+                onClick={() => void handleExportCsv()}
+              >
+                {exporting ? "Exporting..." : "Export CSV"}
+              </button>
+            </div>
           }
         >
           <form onSubmit={handleApplyFilters} className={styles.toolbar}>
@@ -388,6 +508,7 @@ export const AdminDetailedReportsPage: React.FC = () => {
               <input
                 id="admin-report-from"
                 type="date"
+                max={toInput || undefined}
                 value={fromInput}
                 onChange={(e) => setFromInput(e.target.value)}
               />
@@ -397,35 +518,38 @@ export const AdminDetailedReportsPage: React.FC = () => {
               <input
                 id="admin-report-to"
                 type="date"
+                min={fromInput || undefined}
                 value={toInput}
                 onChange={(e) => setToInput(e.target.value)}
               />
             </label>
 
-            <label htmlFor="admin-report-group" className={styles.field}>
-              Group Rows By
-              <select
-                id="admin-report-group"
-                value={groupMode}
-                onChange={(e) => setGroupMode(e.target.value as GroupMode)}
-              >
-                <option value="none">No Grouping</option>
-                <option value="primary">
-                  {activeTab === "d1"
-                    ? "District"
-                    : activeTab === "d3"
-                      ? "Property Address"
-                      : "Recipient Role"}
-                </option>
-                <option value="secondary">
-                  {activeTab === "d1"
-                    ? "Invoice Status"
-                    : activeTab === "d3"
-                      ? "Maintenance Status"
-                      : "Penalty Type & Source"}
-                </option>
-              </select>
-            </label>
+            {showItemizedGroupControl && (
+              <label htmlFor="admin-report-group" className={styles.field}>
+                Group Rows By
+                <select
+                  id="admin-report-group"
+                  value={groupMode}
+                  onChange={(e) => setGroupMode(e.target.value as GroupMode)}
+                >
+                  <option value="none">No Grouping</option>
+                  <option value="primary">
+                    {activeTab === "d1"
+                      ? "District"
+                      : activeTab === "d3"
+                        ? "Property Address"
+                        : "Recipient Role"}
+                  </option>
+                  <option value="secondary">
+                    {activeTab === "d1"
+                      ? "Invoice Status"
+                      : activeTab === "d3"
+                        ? "Maintenance Status"
+                        : "Penalty Type & Source"}
+                  </option>
+                </select>
+              </label>
+            )}
 
             <button type="submit" className="btn btn-primary">
               Apply Filters
@@ -470,7 +594,20 @@ export const AdminDetailedReportsPage: React.FC = () => {
             />
           )}
 
-          {activeTab === "d3" && (
+          {activeTab === "d3" && tableViewMode === "grouped" && (
+            <DataTable
+              rows={sortedD3GroupedRows}
+              columns={d3GroupedColumns}
+              rowKey={(r) => r.propertyAddress}
+              loading={d3Query.isPending}
+              isFetching={d3Query.isFetching}
+              sortBy={groupedSortBy}
+              sortDir={groupedSortDir}
+              onSort={handleGroupedSort}
+            />
+          )}
+
+          {activeTab === "d3" && tableViewMode === "itemized" && (
             <DataTable
               rows={d3Query.data?.data.items ?? []}
               columns={d3Columns}
@@ -505,7 +642,20 @@ export const AdminDetailedReportsPage: React.FC = () => {
             />
           )}
 
-          {activeTab === "d4" && (
+          {activeTab === "d4" && tableViewMode === "grouped" && (
+            <DataTable
+              rows={sortedD4GroupedRows}
+              columns={d4GroupedColumns}
+              rowKey={(r) => r.category}
+              loading={d4Query.isPending}
+              isFetching={d4Query.isFetching}
+              sortBy={groupedSortBy}
+              sortDir={groupedSortDir}
+              onSort={handleGroupedSort}
+            />
+          )}
+
+          {activeTab === "d4" && tableViewMode === "itemized" && (
             <DataTable
               rows={d4Query.data?.data.items ?? []}
               columns={d4Columns}
