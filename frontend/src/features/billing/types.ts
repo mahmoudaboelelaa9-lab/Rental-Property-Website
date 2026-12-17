@@ -171,7 +171,9 @@ export interface AdminInvoiceItem {
   district: string;
   tenantId: number;
   tenantName: string;
+  tenantUserName?: string;
   landlordName: string;
+  landlordUserName?: string;
   issueDate: string;
   dueDate: string;
   type: InvoiceType;

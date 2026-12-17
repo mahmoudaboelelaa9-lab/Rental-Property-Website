@@ -14,13 +14,20 @@ import {
 } from "../types";
 
 export const AdminInvoicesAuditPage: React.FC = () => {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const leaseIdParam = searchParams.get("leaseId");
+  const parsedLeaseId = leaseIdParam && /^\d+$/.test(leaseIdParam) ? Number(leaseIdParam) : undefined;
+  const urlSearchParam = searchParams.get("search") ?? "";
+  const urlContextParam = searchParams.get("context") ?? "";
+
   const [items, setItems] = useState<AdminInvoiceItem[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [page, setPage] = useState(1);
 
-  const [search, setSearch] = useState(() => searchParams.get("search") ?? "");
+  const [leaseIdFilter, setLeaseIdFilter] = useState<number | undefined>(parsedLeaseId);
+  const [leaseContext, setLeaseContext] = useState<string>(urlContextParam);
+  const [search, setSearch] = useState<string>(urlSearchParam);
   const [district, setDistrict] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [typeFilter, setTypeFilter] = useState("");
@@ -38,15 +45,31 @@ export const AdminInvoicesAuditPage: React.FC = () => {
   const [refundingPayment, setRefundingPayment] = useState<InvoicePaymentItem | null>(null);
   const [refundBusy, setRefundBusy] = useState(false);
 
-  const fetchInvoices = async (targetPage = page) => {
+  const fetchInvoices = async (
+    targetPage = page,
+    overrides?: {
+      search?: string;
+      district?: string;
+      status?: string;
+      type?: string;
+      leaseId?: number | undefined;
+    }
+  ) => {
     setLoading(true);
     setError("");
+    const activeSearch = overrides && "search" in overrides ? overrides.search : search;
+    const activeDistrict = overrides && "district" in overrides ? overrides.district : district;
+    const activeStatus = overrides && "status" in overrides ? overrides.status : statusFilter;
+    const activeType = overrides && "type" in overrides ? overrides.type : typeFilter;
+    const activeLeaseId = overrides && "leaseId" in overrides ? overrides.leaseId : leaseIdFilter;
+
     try {
       const res = await billingApi.getAdminInvoices({
-        status: statusFilter || undefined,
-        type: typeFilter || undefined,
-        district: district.trim() || undefined,
-        search: search.trim() || undefined,
+        status: activeStatus || undefined,
+        type: activeType || undefined,
+        district: activeDistrict?.trim() || undefined,
+        leaseId: activeLeaseId,
+        search: activeSearch?.trim() || undefined,
         page: targetPage,
         pageSize: 20,
       });
@@ -62,8 +85,14 @@ export const AdminInvoicesAuditPage: React.FC = () => {
   };
 
   useEffect(() => {
-    fetchInvoices(1);
-  }, [statusFilter, typeFilter]);
+    setLeaseIdFilter(parsedLeaseId);
+    setLeaseContext(urlContextParam);
+    setSearch(urlSearchParam);
+    fetchInvoices(1, {
+      leaseId: parsedLeaseId,
+      search: urlSearchParam,
+    });
+  }, [parsedLeaseId, urlSearchParam, urlContextParam, statusFilter, typeFilter]);
 
   const openDetails = async (invoiceId: number) => {
     setLoadingDetail(true);
@@ -137,6 +166,28 @@ export const AdminInvoicesAuditPage: React.FC = () => {
       {error && <div className="alert alert-error">{error}</div>}
       {success && <div className="alert alert-success">{success}</div>}
 
+      {leaseIdFilter && (
+        <div className="pending-banner" role="status">
+          <div>
+            <strong>Complaint Lease Filter Active:</strong>{" "}
+            {leaseContext || "Showing invoices for the selected complaint's lease contract."}
+          </div>
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            onClick={() => {
+              setLeaseIdFilter(undefined);
+              setLeaseContext("");
+              setSearch("");
+              setSearchParams({});
+              fetchInvoices(1, { leaseId: undefined, search: "" });
+            }}
+          >
+            Show All Invoices
+          </button>
+        </div>
+      )}
+
       <div className="card">
         <form
           className="toolbar"
@@ -146,7 +197,7 @@ export const AdminInvoicesAuditPage: React.FC = () => {
           }}
         >
           <input
-            placeholder="Search tenant, landlord, or address..."
+            placeholder="Search by Name, Username, Email, Property, or Tx Ref..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -182,7 +233,7 @@ export const AdminInvoicesAuditPage: React.FC = () => {
           <button type="submit" className="btn btn-primary">
             Search
           </button>
-          {(search || district || statusFilter || typeFilter) && (
+          {(search || district || statusFilter || typeFilter || leaseIdFilter) && (
             <button
               type="button"
               className="btn btn-outline"
@@ -191,15 +242,16 @@ export const AdminInvoicesAuditPage: React.FC = () => {
                 setDistrict("");
                 setStatusFilter("");
                 setTypeFilter("");
-                billingApi
-                  .getAdminInvoices({ page: 1, pageSize: 20 })
-                  .then((res) => {
-                    setItems(res.items);
-                    setTotalCount(res.totalCount);
-                    setTotalPages(Math.max(1, res.totalPages));
-                    setPage(1);
-                  })
-                  .catch((err) => setError(extractErrorMessage(err)));
+                setLeaseIdFilter(undefined);
+                setLeaseContext("");
+                setSearchParams({});
+                fetchInvoices(1, {
+                  search: "",
+                  district: "",
+                  status: "",
+                  type: "",
+                  leaseId: undefined,
+                });
               }}
             >
               Reset
@@ -242,6 +294,9 @@ export const AdminInvoicesAuditPage: React.FC = () => {
                       <tr key={inv.invoiceId}>
                         <td>
                           <Link to={`/users/${inv.tenantId}`}>{inv.tenantName}</Link>
+                          {inv.tenantUserName && (
+                            <div className="field-hint">@{inv.tenantUserName}</div>
+                          )}
                         </td>
                         <td>
                           <Link to={`/properties/${inv.propertyId}`}>{inv.propertyAddress}</Link>

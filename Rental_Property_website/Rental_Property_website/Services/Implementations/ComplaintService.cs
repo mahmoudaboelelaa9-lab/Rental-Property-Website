@@ -102,10 +102,19 @@ public class ComplaintService : IComplaintService
             throw new ForbiddenException("Only Tenants and Landlords can view personal complaints.");
         }
 
-        return await ProjectComplaints(query)
+        var items = await ProjectComplaints(query)
             .OrderByDescending(c => c.CreatedAt)
             .ThenByDescending(c => c.ComplaintId)
             .ToListAsync();
+
+        foreach (var item in items)
+        {
+            item.Direction = item.FiledBy.Equals(callerRole, StringComparison.OrdinalIgnoreCase)
+                ? "FiledByMe"
+                : "FiledAgainstMe";
+        }
+
+        return items;
     }
 
     public async Task<List<ComplaintLeaseOptionDto>> GetMyComplaintLeaseOptionsAsync(int callerUserId, string callerRole)
@@ -195,17 +204,27 @@ public class ComplaintService : IComplaintService
             query = query.Where(c => c.Lease.Application.Property.District.ToLower().Contains(d));
         }
 
-        if (!string.IsNullOrWhiteSpace(search))
+        var searchTokens = SearchQueryHelper.Tokenize(search);
+        foreach (var rawToken in searchTokens)
         {
-            var s = search.Trim().ToLower();
+            var token = rawToken;
             query = query.Where(c =>
-                c.Description.ToLower().Contains(s) ||
-                c.Lease.Application.Property.Address.ToLower().Contains(s) ||
-                c.Lease.Application.Property.District.ToLower().Contains(s) ||
-                c.Lease.Application.Tenant.User.Fname.ToLower().Contains(s) ||
-                c.Lease.Application.Tenant.User.Lname.ToLower().Contains(s) ||
-                c.Lease.Application.Property.Landlord.User.Fname.ToLower().Contains(s) ||
-                c.Lease.Application.Property.Landlord.User.Lname.ToLower().Contains(s));
+                c.Description.ToLower().Contains(token) ||
+                c.Lease.Application.Property.Address.ToLower().Contains(token) ||
+                c.Lease.Application.Property.District.ToLower().Contains(token) ||
+                (c.Lease.Application.Tenant.User.Fname + " " + c.Lease.Application.Tenant.User.Lname).ToLower().Contains(token) ||
+                c.Lease.Application.Tenant.User.Fname.ToLower().Contains(token) ||
+                c.Lease.Application.Tenant.User.Lname.ToLower().Contains(token) ||
+                c.Lease.Application.Tenant.User.UserName.ToLower().Contains(token) ||
+                c.Lease.Application.Tenant.User.Email.ToLower().Contains(token) ||
+                (c.Lease.Application.Property.Landlord.User.Fname + " " + c.Lease.Application.Property.Landlord.User.Lname).ToLower().Contains(token) ||
+                c.Lease.Application.Property.Landlord.User.Fname.ToLower().Contains(token) ||
+                c.Lease.Application.Property.Landlord.User.Lname.ToLower().Contains(token) ||
+                c.Lease.Application.Property.Landlord.User.UserName.ToLower().Contains(token) ||
+                c.Lease.Application.Property.Landlord.User.Email.ToLower().Contains(token) ||
+                (c.Admin != null && (
+                    (c.Admin.User.Fname + " " + c.Admin.User.Lname).ToLower().Contains(token) ||
+                    c.Admin.User.UserName.ToLower().Contains(token))));
         }
 
         var totalCount = await query.CountAsync();
@@ -243,8 +262,8 @@ public class ComplaintService : IComplaintService
         if (complaint == null)
             throw new NotFoundException("Complaint not found.");
 
-        if (complaint.Status == "Resolved" || complaint.Status == "Dismissed")
-            throw new BadRequestException($"Complaint is already {complaint.Status} and cannot be modified.");
+        if (complaint.Status == "Resolved")
+            throw new BadRequestException("Resolved complaints are final and read-only.");
 
         complaint.AdminId = adminId;
         complaint.Status = targetStatus;
@@ -284,11 +303,20 @@ public class ComplaintService : IComplaintService
             LeaseEndDate = c.Lease.EndDate,
             TenantId = c.Lease.Application.TenantId,
             TenantName = c.Lease.Application.Tenant.User.Fname + " " + c.Lease.Application.Tenant.User.Lname,
+            TenantUserName = c.Lease.Application.Tenant.User.UserName,
             LandlordId = c.Lease.Application.Property.LandlordId,
             LandlordName = c.Lease.Application.Property.Landlord.User.Fname + " " + c.Lease.Application.Property.Landlord.User.Lname,
+            LandlordUserName = c.Lease.Application.Property.Landlord.User.UserName,
             AdminId = c.AdminId,
             AdminName = c.Admin != null ? c.Admin.User.Fname + " " + c.Admin.User.Lname : null,
             FiledBy = c.FiledBy,
+            FiledByName = c.FiledBy == "Tenant"
+                ? c.Lease.Application.Tenant.User.Fname + " " + c.Lease.Application.Tenant.User.Lname
+                : c.Lease.Application.Property.Landlord.User.Fname + " " + c.Lease.Application.Property.Landlord.User.Lname,
+            AgainstName = c.FiledBy == "Tenant"
+                ? c.Lease.Application.Property.Landlord.User.Fname + " " + c.Lease.Application.Property.Landlord.User.Lname
+                : c.Lease.Application.Tenant.User.Fname + " " + c.Lease.Application.Tenant.User.Lname,
+            AgainstRole = c.FiledBy == "Tenant" ? "Landlord" : "Tenant",
             Description = c.Description,
             Status = c.Status,
             CreatedAt = c.CreatedAt,

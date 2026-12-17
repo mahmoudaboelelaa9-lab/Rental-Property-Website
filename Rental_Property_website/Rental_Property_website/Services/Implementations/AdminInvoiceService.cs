@@ -22,6 +22,7 @@ public class AdminInvoiceService : IAdminInvoiceService
         string? type = null,
         string? district = null,
         int? tenantId = null,
+        int? leaseId = null,
         string? search = null,
         int page = 1,
         int pageSize = 20)
@@ -49,16 +50,27 @@ public class AdminInvoiceService : IAdminInvoiceService
         if (tenantId.HasValue)
             query = query.Where(i => i.Lease.Application.TenantId == tenantId.Value);
 
-        if (!string.IsNullOrWhiteSpace(search))
+        if (leaseId.HasValue)
+            query = query.Where(i => i.LeaseId == leaseId.Value);
+
+        var tokens = SearchQueryHelper.Tokenize(search);
+        foreach (var rawToken in tokens)
         {
-            var s = search.Trim().ToLower();
+            var token = rawToken;
             query = query.Where(i =>
-                i.Lease.Application.Property.Address.ToLower().Contains(s) ||
-                i.Lease.Application.Property.District.ToLower().Contains(s) ||
-                i.Lease.Application.Tenant.User.Fname.ToLower().Contains(s) ||
-                i.Lease.Application.Tenant.User.Lname.ToLower().Contains(s) ||
-                i.Lease.Application.Property.Landlord.User.Fname.ToLower().Contains(s) ||
-                i.Lease.Application.Property.Landlord.User.Lname.ToLower().Contains(s));
+                (i.Lease.Application.Tenant.User.Fname + " " + i.Lease.Application.Tenant.User.Lname).ToLower().Contains(token) ||
+                i.Lease.Application.Tenant.User.Fname.ToLower().Contains(token) ||
+                i.Lease.Application.Tenant.User.Lname.ToLower().Contains(token) ||
+                i.Lease.Application.Tenant.User.UserName.ToLower().Contains(token) ||
+                i.Lease.Application.Tenant.User.Email.ToLower().Contains(token) ||
+                (i.Lease.Application.Property.Landlord.User.Fname + " " + i.Lease.Application.Property.Landlord.User.Lname).ToLower().Contains(token) ||
+                i.Lease.Application.Property.Landlord.User.Fname.ToLower().Contains(token) ||
+                i.Lease.Application.Property.Landlord.User.Lname.ToLower().Contains(token) ||
+                i.Lease.Application.Property.Landlord.User.UserName.ToLower().Contains(token) ||
+                i.Lease.Application.Property.Landlord.User.Email.ToLower().Contains(token) ||
+                i.Lease.Application.Property.Address.ToLower().Contains(token) ||
+                i.Lease.Application.Property.District.ToLower().Contains(token) ||
+                i.RentPayments.Any(p => p.TransactionRef != null && p.TransactionRef.ToLower().Contains(token)));
         }
 
         var totalCount = await query.CountAsync();
@@ -77,7 +89,9 @@ public class AdminInvoiceService : IAdminInvoiceService
                 District = i.Lease.Application.Property.District,
                 TenantId = i.Lease.Application.TenantId,
                 TenantName = i.Lease.Application.Tenant.User.Fname + " " + i.Lease.Application.Tenant.User.Lname,
+                TenantUserName = i.Lease.Application.Tenant.User.UserName,
                 LandlordName = i.Lease.Application.Property.Landlord.User.Fname + " " + i.Lease.Application.Property.Landlord.User.Lname,
+                LandlordUserName = i.Lease.Application.Property.Landlord.User.UserName,
                 IssueDate = i.IssueDate,
                 DueDate = i.DueDate,
                 Type = i.Type,

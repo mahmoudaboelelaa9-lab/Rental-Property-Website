@@ -92,7 +92,7 @@ export const AdminPenaltiesPage: React.FC = () => {
           }}
         >
           <input
-            placeholder="Search by recipient, admin, or reason..."
+            placeholder="Search by recipient name, username, admin, or reason..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />

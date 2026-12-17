@@ -244,15 +244,16 @@ public class UserService : IUserService
         if (isBanned.HasValue)
             query = query.Where(u => u.IsBanned == isBanned.Value);
 
-        if (!string.IsNullOrWhiteSpace(search))
+        var searchTokens = SearchQueryHelper.Tokenize(search);
+        foreach (var rawToken in searchTokens)
         {
-            var s = search.Trim().ToLower();
+            var token = rawToken;
             query = query.Where(u =>
-                u.Fname.ToLower().Contains(s) ||
-                u.Lname.ToLower().Contains(s) ||
-                (u.Fname + " " + u.Lname).ToLower().Contains(s) ||
-                u.Email.ToLower().Contains(s) ||
-                u.UserName.ToLower().Contains(s));
+                (u.Fname + " " + u.Lname).ToLower().Contains(token) ||
+                u.Fname.ToLower().Contains(token) ||
+                u.Lname.ToLower().Contains(token) ||
+                u.UserName.ToLower().Contains(token) ||
+                u.Email.ToLower().Contains(token));
         }
 
         var totalCount = await query.CountAsync();
@@ -345,14 +346,11 @@ public class UserService : IUserService
         };
     }
 
-    public async Task<UserListItemDto> CreateAdminOrLandlordAsync(CreateAdminDto dto)
+    public async Task<UserListItemDto> CreateAdminAsync(CreateAdminDto dto)
     {
         var roleInput = string.IsNullOrWhiteSpace(dto.Role) ? "Admin" : dto.Role.Trim();
-        var role = roleInput.Equals("Admin", StringComparison.OrdinalIgnoreCase)
-            ? "Admin"
-            : roleInput.Equals("Landlord", StringComparison.OrdinalIgnoreCase)
-                ? "Landlord"
-                : throw new BadRequestException("Role must be either 'Admin' or 'Landlord'.");
+        if (!roleInput.Equals("Admin", StringComparison.OrdinalIgnoreCase))
+            throw new BadRequestException("Admins can only create Admin accounts.");
 
         if (dto.DateOfBirth.HasValue)
         {
@@ -391,10 +389,7 @@ public class UserService : IUserService
             _context.Users.Add(user);
             await _context.SaveChangesAsync();
 
-            if (role == "Admin")
-                _context.Admins.Add(new Admin { UserId = user.UserId });
-            else
-                _context.Landlords.Add(new Landlord { UserId = user.UserId });
+            _context.Admins.Add(new Admin { UserId = user.UserId });
 
             await _context.SaveChangesAsync();
             await transaction.CommitAsync();
@@ -406,7 +401,7 @@ public class UserService : IUserService
                 UserName = user.UserName,
                 Email = user.Email,
                 Phone = user.Phone,
-                Role = role,
+                Role = "Admin",
                 AccountStatus = user.AccountStatus,
                 IsBanned = false,
                 IsPermanentBan = false,

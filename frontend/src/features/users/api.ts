@@ -45,8 +45,11 @@ export const usersApi = {
     return data;
   },
 
-  async createAdminOrLandlord(payload: CreateAdminPayload): Promise<UserListItem> {
-    const { data } = await apiClient.post<UserListItem>("/admin/users", payload);
+  async createAdmin(payload: CreateAdminPayload): Promise<UserListItem> {
+    const { data } = await apiClient.post<UserListItem>("/admin/users/admin", {
+      ...payload,
+      role: "Admin",
+    });
     return data;
   },
 

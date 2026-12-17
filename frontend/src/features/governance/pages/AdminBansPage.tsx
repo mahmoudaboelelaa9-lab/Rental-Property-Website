@@ -135,7 +135,7 @@ export const AdminBansPage: React.FC = () => {
           }}
         >
           <input
-            placeholder="Search by user name, email, username, or reason..."
+            placeholder="Search by full name, username, email, or reason..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />

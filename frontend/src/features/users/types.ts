@@ -75,7 +75,6 @@ export interface CreateAdminPayload {
   password: string;
   phone?: string;
   dateOfBirth?: string;
-  role?: "Admin" | "Landlord";
 }
 
 export type AdminManageableStatus = "Active" | "Suspended" | "Deactivated";

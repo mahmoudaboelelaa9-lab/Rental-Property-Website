@@ -86,7 +86,7 @@ export const AdminPropertiesPage: React.FC = () => {
           }}
         >
           <input
-            placeholder="Search address, district, or landlord..."
+            placeholder="Search address, district, landlord name, or username..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />

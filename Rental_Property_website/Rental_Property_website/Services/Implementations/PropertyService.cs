@@ -97,13 +97,16 @@ public class PropertyService : IPropertyService
         if (filter.AmenityId.HasValue)
             query = query.Where(p => p.Amenities.Any(a => a.AmenityId == filter.AmenityId.Value));
 
-        if (!string.IsNullOrWhiteSpace(filter.Search))
+        var searchTokens = SearchQueryHelper.Tokenize(filter.Search);
+        foreach (var rawToken in searchTokens)
         {
-            var s = filter.Search.Trim().ToLower();
+            var token = rawToken;
             query = query.Where(p =>
-                p.Address.ToLower().Contains(s) ||
-                p.District.ToLower().Contains(s) ||
-                (p.Description != null && p.Description.ToLower().Contains(s)));
+                p.Address.ToLower().Contains(token) ||
+                p.District.ToLower().Contains(token) ||
+                (p.Description != null && p.Description.ToLower().Contains(token)) ||
+                (p.Landlord.User.Fname + " " + p.Landlord.User.Lname).ToLower().Contains(token) ||
+                p.Landlord.User.UserName.ToLower().Contains(token));
         }
 
         var properties = await query.OrderByDescending(p => p.PropertyId).ToListAsync();
@@ -130,14 +133,18 @@ public class PropertyService : IPropertyService
             query = query.Where(p => p.Status == st);
         }
 
-        if (!string.IsNullOrWhiteSpace(search))
+        var adminTokens = SearchQueryHelper.Tokenize(search);
+        foreach (var rawToken in adminTokens)
         {
-            var s = search.Trim().ToLower();
+            var token = rawToken;
             query = query.Where(p =>
-                p.Address.ToLower().Contains(s) ||
-                p.District.ToLower().Contains(s) ||
-                p.Landlord.User.Fname.ToLower().Contains(s) ||
-                p.Landlord.User.Lname.ToLower().Contains(s));
+                p.Address.ToLower().Contains(token) ||
+                p.District.ToLower().Contains(token) ||
+                (p.Landlord.User.Fname + " " + p.Landlord.User.Lname).ToLower().Contains(token) ||
+                p.Landlord.User.Fname.ToLower().Contains(token) ||
+                p.Landlord.User.Lname.ToLower().Contains(token) ||
+                p.Landlord.User.UserName.ToLower().Contains(token) ||
+                p.Landlord.User.Email.ToLower().Contains(token));
         }
 
         var properties = await query.OrderByDescending(p => p.PropertyId).ToListAsync();

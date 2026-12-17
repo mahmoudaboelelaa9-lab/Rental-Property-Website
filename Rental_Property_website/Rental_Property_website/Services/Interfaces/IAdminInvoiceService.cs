@@ -10,6 +10,7 @@ public interface IAdminInvoiceService
         string? type = null,
         string? district = null,
         int? tenantId = null,
+        int? leaseId = null,
         string? search = null,
         int page = 1,
         int pageSize = 20);

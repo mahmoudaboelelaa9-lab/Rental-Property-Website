@@ -31,9 +31,9 @@ public class AdminUsersController : ControllerBase
 
     [HttpPost]
     [HttpPost("admin")]
-    public async Task<ActionResult<UserListItemDto>> CreateAdminOrLandlord([FromBody] CreateAdminDto dto)
+    public async Task<ActionResult<UserListItemDto>> CreateAdmin([FromBody] CreateAdminDto dto)
     {
-        var created = await _userService.CreateAdminOrLandlordAsync(dto);
+        var created = await _userService.CreateAdminAsync(dto);
         return Created($"/api/users/{created.UserId}", created);
     }
 
