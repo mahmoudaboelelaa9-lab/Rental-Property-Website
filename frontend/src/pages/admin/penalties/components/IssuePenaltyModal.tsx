@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery } from "@tanstack/react-query";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { ErrorState } from "../../../../components/common/ErrorState";
 import { BaseModal } from "../../../../components/modal/BaseModal";
 import { FormSkeleton, InlineSpinner, Skeleton } from "../../../../components/skeleton";
@@ -16,7 +16,7 @@ import { blockInvalidNumericKeys } from "../../../../utils/validation";
 import { usersApi } from "../../../../services/apis/shared/UserAPIs";
 import { governanceApi } from "../../../../services/apis/shared/GovernanceAPIs";
 import type { ComplaintItem } from "../../../../types/dtos/GovernanceDtos";
-import { PenaltyTargetSection, type LockedPenaltyParty } from "./PenaltyTargetSection";
+import { PenaltyTargetSection, type LockedAccusedParty } from "./PenaltyTargetSection";
 
 interface Props {
   open: boolean;
@@ -39,6 +39,23 @@ function matchesMultiToken(query: string, fields: Array<string | null | undefine
   return tokens.every((t) => haystack.includes(t));
 }
 
+function resolveAccusedParty(complaint: ComplaintItem): LockedAccusedParty {
+  const complainantIsTenant = complaint.filedBy === "Tenant";
+  return complainantIsTenant
+    ? {
+        userId: complaint.landlordId,
+        fullName: complaint.landlordName,
+        userName: complaint.landlordUserName,
+        role: "Landlord",
+      }
+    : {
+        userId: complaint.tenantId,
+        fullName: complaint.tenantName,
+        userName: complaint.tenantUserName,
+        role: "Tenant",
+      };
+}
+
 const IssuePenaltyContent: React.FC<{
   preselectedComplaint?: ComplaintItem | null;
   preselectedRecipientUserId?: number | null;
@@ -49,12 +66,7 @@ const IssuePenaltyContent: React.FC<{
   const isLockedToComplaint = Boolean(preselectedComplaint);
 
   const initialRecipient = preselectedComplaint
-    ? String(
-        preselectedRecipientUserId ??
-          (preselectedComplaint.filedBy === "Tenant"
-            ? preselectedComplaint.landlordId
-            : preselectedComplaint.tenantId)
-      )
+    ? String(resolveAccusedParty(preselectedComplaint).userId)
     : preselectedRecipientUserId
       ? String(preselectedRecipientUserId)
       : "";
@@ -90,6 +102,7 @@ const IssuePenaltyContent: React.FC<{
 
   const {
     register,
+    control,
     handleSubmit,
     formState: { errors, isSubmitting },
   } = useForm<PenaltyFormValues>({
@@ -97,58 +110,40 @@ const IssuePenaltyContent: React.FC<{
     defaultValues: { amount: undefined as unknown as number, reason: "", dueDays: 7 },
   });
 
-  const lockedParties = useMemo<LockedPenaltyParty[]>(() => {
-    if (!preselectedComplaint) return [];
-    const complainantIsTenant = preselectedComplaint.filedBy === "Tenant";
-    const accused: LockedPenaltyParty = complainantIsTenant
-      ? {
-          userId: preselectedComplaint.landlordId,
-          fullName: preselectedComplaint.landlordName,
-          userName: preselectedComplaint.landlordUserName,
-          role: "Landlord",
-          tag: "Against (Accused)",
-        }
-      : {
-          userId: preselectedComplaint.tenantId,
-          fullName: preselectedComplaint.tenantName,
-          userName: preselectedComplaint.tenantUserName,
-          role: "Tenant",
-          tag: "Against (Accused)",
-        };
-    const complainant: LockedPenaltyParty = complainantIsTenant
-      ? {
-          userId: preselectedComplaint.tenantId,
-          fullName: preselectedComplaint.tenantName,
-          userName: preselectedComplaint.tenantUserName,
-          role: "Tenant",
-          tag: "Complainant",
-        }
-      : {
-          userId: preselectedComplaint.landlordId,
-          fullName: preselectedComplaint.landlordName,
-          userName: preselectedComplaint.landlordUserName,
-          role: "Landlord",
-          tag: "Complainant",
-        };
-    return [accused, complainant];
-  }, [preselectedComplaint]);
-
   const users = useMemo(() => optionsQuery.data?.users ?? [], [optionsQuery.data]);
   const complaints = useMemo(() => optionsQuery.data?.complaints ?? [], [optionsQuery.data]);
+
+  const activeComplaint = useMemo<ComplaintItem | null>(() => {
+    if (preselectedComplaint) return preselectedComplaint;
+    if (mode === "Complaint" && selectedComplaintId) {
+      return complaints.find((c) => String(c.complaintId) === selectedComplaintId) ?? null;
+    }
+    return null;
+  }, [preselectedComplaint, mode, selectedComplaintId, complaints]);
+
+  const lockedAccused = useMemo<LockedAccusedParty | null>(
+    () => (activeComplaint ? resolveAccusedParty(activeComplaint) : null),
+    [activeComplaint]
+  );
 
   const selectedParty = useMemo<{
     userId: number;
     fullName: string;
     role: "Tenant" | "Landlord";
   } | null>(() => {
-    if (isLockedToComplaint) {
-      const party = lockedParties.find((p) => String(p.userId) === recipientUserId);
-      return party ? { userId: party.userId, fullName: party.fullName, role: party.role } : null;
+    if (isLockedToComplaint || mode === "Complaint") {
+      return lockedAccused
+        ? {
+            userId: lockedAccused.userId,
+            fullName: lockedAccused.fullName,
+            role: lockedAccused.role,
+          }
+        : null;
     }
     const found = users.find((u) => String(u.userId) === recipientUserId);
     if (!found || (found.role !== "Tenant" && found.role !== "Landlord")) return null;
     return { userId: found.userId, fullName: found.fullName, role: found.role };
-  }, [isLockedToComplaint, lockedParties, users, recipientUserId]);
+  }, [isLockedToComplaint, mode, lockedAccused, users, recipientUserId]);
 
   const filteredUsers = useMemo(
     () =>
@@ -165,17 +160,64 @@ const IssuePenaltyContent: React.FC<{
   });
 
   const tenantTargets = tenantTargetsQuery.data;
+
+  const adjustableInvoices = useMemo(
+    () => (tenantTargets?.invoices ?? []).filter((inv) => inv.status !== "Paid" && inv.balanceDue > 0),
+    [tenantTargets]
+  );
+
+  const selectedInvoice = useMemo(
+    () => adjustableInvoices.find((inv) => String(inv.invoiceId) === selectedInvoiceId) ?? null,
+    [adjustableInvoices, selectedInvoiceId]
+  );
+
+  const rawAmount = Number(useWatch({ control, name: "amount" }));
+  const deductionExceedsBalance = Boolean(
+    selectedParty?.role === "Tenant" &&
+      applyToInvoice &&
+      penaltyType === "Deduction" &&
+      selectedInvoice &&
+      Number.isFinite(rawAmount) &&
+      rawAmount > selectedInvoice.balanceDue
+  );
+
   const resolvedLeaseId = useMemo(() => {
     if (selectedLeaseId) return selectedLeaseId;
     if (!tenantTargets) return "";
     if (
-      preselectedComplaint &&
-      tenantTargets.leases.some((l) => l.leaseId === preselectedComplaint.leaseId)
+      activeComplaint &&
+      tenantTargets.leases.some((l) => l.leaseId === activeComplaint.leaseId)
     ) {
-      return String(preselectedComplaint.leaseId);
+      return String(activeComplaint.leaseId);
     }
     return tenantTargets.leases.length > 0 ? String(tenantTargets.leases[0].leaseId) : "";
-  }, [selectedLeaseId, tenantTargets, preselectedComplaint]);
+  }, [selectedLeaseId, tenantTargets, activeComplaint]);
+
+  const handleModeChange = (nextMode: "Direct" | "Complaint") => {
+    setMode(nextMode);
+    setServerError("");
+    setApplyToInvoice(false);
+    setSelectedInvoiceId("");
+    setSelectedLeaseId("");
+    if (nextMode === "Complaint") {
+      setRecipientFilter("");
+      setSelectedComplaintId("");
+      setRecipientUserId("");
+    } else {
+      setSelectedComplaintId("");
+      setRecipientUserId(preselectedRecipientUserId ? String(preselectedRecipientUserId) : "");
+    }
+  };
+
+  const handleComplaintChange = (cid: string) => {
+    setSelectedComplaintId(cid);
+    setServerError("");
+    setApplyToInvoice(false);
+    setSelectedInvoiceId("");
+    setSelectedLeaseId("");
+    const found = complaints.find((c) => String(c.complaintId) === cid);
+    setRecipientUserId(found ? String(resolveAccusedParty(found).userId) : "");
+  };
 
   const handleRecipientChange = (nextId: string) => {
     setRecipientUserId(nextId);
@@ -186,12 +228,12 @@ const IssuePenaltyContent: React.FC<{
 
   const onSubmit = async (values: PenaltyFormValues) => {
     setServerError("");
-    if (!recipientUserId || !selectedParty) {
-      setServerError("Please select a Tenant or Landlord recipient.");
+    if (mode === "Complaint" && !selectedComplaintId && !preselectedComplaint) {
+      setServerError("Please select a linked complaint or switch to Direct Penalty.");
       return;
     }
-    if (mode === "Complaint" && !selectedComplaintId) {
-      setServerError("Please select a linked complaint or switch to Direct Penalty.");
+    if (!selectedParty) {
+      setServerError("Please select a Tenant or Landlord recipient.");
       return;
     }
 
@@ -199,6 +241,21 @@ const IssuePenaltyContent: React.FC<{
     if (isTenantWithInvoice && penaltyType === "Deduction" && !selectedInvoiceId) {
       setServerError("Please select an existing tenant invoice to apply this deduction.");
       return;
+    }
+
+    if (isTenantWithInvoice && selectedInvoiceId) {
+      if (!selectedInvoice || selectedInvoice.status === "Paid" || selectedInvoice.balanceDue <= 0) {
+        setServerError(
+          "Cannot adjust a fully paid invoice. Apply discounts to an upcoming unpaid invoice or issue a separate Penalty Adjustment invoice instead."
+        );
+        return;
+      }
+      if (penaltyType === "Deduction" && values.amount > selectedInvoice.balanceDue) {
+        setServerError(
+          `Cannot deduct more than the remaining unpaid balance (${selectedInvoice.balanceDue.toLocaleString()} EGP). Apply any extra discount to an upcoming unpaid invoice instead.`
+        );
+        return;
+      }
     }
 
     try {
@@ -247,6 +304,14 @@ const IssuePenaltyContent: React.FC<{
     return <ErrorState error={optionsQuery.error} onRetry={() => void optionsQuery.refetch()} />;
   }
 
+  const maxAmount =
+    selectedParty?.role === "Tenant" &&
+    applyToInvoice &&
+    penaltyType === "Deduction" &&
+    selectedInvoice
+      ? Math.min(selectedInvoice.balanceDue, MAX_NUMERIC_VALUE)
+      : MAX_NUMERIC_VALUE;
+
   return (
     <>
       {serverError && (
@@ -258,11 +323,11 @@ const IssuePenaltyContent: React.FC<{
       <form onSubmit={handleSubmit(onSubmit)} className="form" noValidate>
         <PenaltyTargetSection
           preselectedComplaint={preselectedComplaint}
-          lockedParties={lockedParties}
+          lockedAccused={lockedAccused}
           mode={mode}
-          onModeChange={setMode}
+          onModeChange={handleModeChange}
           selectedComplaintId={selectedComplaintId}
-          onComplaintChange={setSelectedComplaintId}
+          onComplaintChange={handleComplaintChange}
           complaints={complaints}
           recipientFilter={recipientFilter}
           onRecipientFilterChange={setRecipientFilter}
@@ -294,16 +359,31 @@ const IssuePenaltyContent: React.FC<{
             id="penalty-amount"
             type="number"
             min={0.01}
-            max={MAX_NUMERIC_VALUE}
+            max={maxAmount}
             step="0.01"
             placeholder="Enter amount (0.01 – 1,000,000)"
             onKeyDown={(e) => blockInvalidNumericKeys(e, true)}
-            aria-invalid={Boolean(errors.amount)}
+            aria-invalid={Boolean(errors.amount || deductionExceedsBalance)}
             {...register("amount")}
           />
+          {selectedParty?.role === "Tenant" &&
+            applyToInvoice &&
+            penaltyType === "Deduction" &&
+            selectedInvoice && (
+              <span className="field-hint">
+                Max deductible for selected invoice: {selectedInvoice.balanceDue.toLocaleString()}{" "}
+                EGP
+              </span>
+            )}
           {errors.amount && (
             <span className="field-error" role="alert">
               {errors.amount.message}
+            </span>
+          )}
+          {!errors.amount && deductionExceedsBalance && selectedInvoice && (
+            <span className="field-error" role="alert">
+              Cannot deduct more than the remaining unpaid balance (
+              {selectedInvoice.balanceDue.toLocaleString()} EGP).
             </span>
           )}
         </label>
@@ -352,8 +432,8 @@ const IssuePenaltyContent: React.FC<{
               <>
                 <label htmlFor="penalty-tenant-invoice">
                   {penaltyType === "Deduction"
-                    ? "Select Existing Tenant Invoice to Decrease *"
-                    : "Apply to Existing Tenant Invoice (or Create New Penalty Invoice)"}
+                    ? "Select Existing Unpaid / Partially Paid Invoice to Decrease *"
+                    : "Apply to Existing Unpaid Invoice (or Create New Penalty Invoice)"}
                   <select
                     id="penalty-tenant-invoice"
                     required={penaltyType === "Deduction"}
@@ -363,9 +443,11 @@ const IssuePenaltyContent: React.FC<{
                     <option value="">
                       {penaltyType === "Addition"
                         ? "Create new Penalty Adjustment invoice"
-                        : "Select an invoice to decrease..."}
+                        : adjustableInvoices.length > 0
+                          ? "Select an invoice to decrease..."
+                          : "No unpaid invoices available"}
                     </option>
-                    {(tenantTargets?.invoices ?? []).map((inv) => (
+                    {adjustableInvoices.map((inv) => (
                       <option key={inv.invoiceId} value={inv.invoiceId}>
                         {inv.propertyAddress} — {inv.type} [{inv.status}] · Amount:{" "}
                         {inv.amountToPay.toLocaleString()} EGP (Balance:{" "}
@@ -373,6 +455,9 @@ const IssuePenaltyContent: React.FC<{
                       </option>
                     ))}
                   </select>
+                  <span className="field-hint">
+                    Fully paid invoices are excluded and cannot be adjusted.
+                  </span>
                 </label>
 
                 {penaltyType === "Addition" && !selectedInvoiceId && (
@@ -449,7 +534,7 @@ const IssuePenaltyContent: React.FC<{
           <button
             type="submit"
             className={penaltyType === "Addition" ? "btn btn-danger" : "btn btn-primary"}
-            disabled={isSubmitting}
+            disabled={isSubmitting || deductionExceedsBalance}
           >
             {isSubmitting && <InlineSpinner />}
             {isSubmitting ? "Issuing..." : `Issue ${penaltyType} Penalty`}
@@ -475,7 +560,7 @@ export const IssuePenaltyModal: React.FC<Props> = ({
       title={isLockedToComplaint ? "Impose Complaint Penalty" : "Issue Financial Penalty"}
       subtitle={
         isLockedToComplaint
-          ? "Locked to this complaint's lease participants (Complainant & Respondent)."
+          ? "Locked strictly to the party this complaint was filed against."
           : "Impose a Direct or Complaint-linked financial penalty on a Tenant or Landlord."
       }
       titleId="issue-penalty-title"

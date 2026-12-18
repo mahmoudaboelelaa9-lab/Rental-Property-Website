@@ -116,7 +116,15 @@ export const LandlordInspectionDetailPage: React.FC = () => {
   };
 
   const handleFinalize = async () => {
-    if (!report || finalizingRef.current || report.isFinalized || settlementResult) return;
+    if (
+      !report ||
+      finalizingRef.current ||
+      report.isFinalized ||
+      settlementResult ||
+      (report.leaseStatus !== "Expired" && report.leaseStatus !== "Terminated")
+    ) {
+      return;
+    }
 
     const dueErr = validateNumberRange(dueDays, "Invoice Due Days", 0, 90, {
       required: true,
@@ -141,6 +149,7 @@ export const LandlordInspectionDetailPage: React.FC = () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.inspections.all }),
         queryClient.invalidateQueries({ queryKey: queryKeys.billing.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.expenses.all }),
       ]);
     } catch (err) {
       setActionError(getErrorMessage(err, "Failed to finalize deposit settlement."));
@@ -179,6 +188,8 @@ export const LandlordInspectionDetailPage: React.FC = () => {
   }
 
   const isFinalized = report.isFinalized || Boolean(settlementResult);
+  const canFinalizeByLeaseStatus =
+    report.leaseStatus === "Expired" || report.leaseStatus === "Terminated";
 
   return (
     <Layout
@@ -186,16 +197,7 @@ export const LandlordInspectionDetailPage: React.FC = () => {
         <SubBanner
           title={report.propertyAddress}
           subtitle={`${report.district} · Tenant: ${report.tenantName} · Inspected ${formatDate(report.inspectionDate)}`}
-          badge={
-            <StatusBadge
-              status={
-                isFinalized
-                  ? report.settlementInvoiceStatus ||
-                    (report.balanceBilledToTenant > 0 ? "Invoiced" : "Settled")
-                  : "Open"
-              }
-            />
-          }
+          badge={<StatusBadge status={isFinalized ? "Finalized (Locked)" : "Open"} />}
           backTo="/landlord/inspections"
           backLabel="Back to Inspections"
           primaryAction={
@@ -203,7 +205,7 @@ export const LandlordInspectionDetailPage: React.FC = () => {
               ? {
                   label: "Finalize Deposit Settlement",
                   onClick: () => setFinalizeModalOpen(true),
-                  disabled: busy,
+                  disabled: busy || !canFinalizeByLeaseStatus,
                 }
               : undefined
           }
@@ -271,6 +273,7 @@ export const LandlordInspectionDetailPage: React.FC = () => {
 
           <DamageRecordsSection
             report={report}
+            isFinalized={isFinalized}
             busy={busy}
             onEdit={setEditingDamage}
             onDelete={setDeletingDamage}
@@ -290,19 +293,28 @@ export const LandlordInspectionDetailPage: React.FC = () => {
               value: `${formatDate(report.leaseStartDate)} – ${formatDate(report.leaseEndDate)}`,
             },
             {
-              label: "Settlement Invoice",
+              label: "Settlement Outcome",
               value: isFinalized
                 ? report.balanceBilledToTenant > 0
-                  ? `Issued (${report.settlementInvoiceStatus || "Unpaid"})`
-                  : "Settled (no shortfall invoice)"
+                  ? `Billed to Tenant (${report.settlementInvoiceStatus || "Unpaid"})`
+                  : report.depositToReturnToTenant > 0
+                    ? "Deposit refund recorded in Landlord Expenses (Other)"
+                    : "Settled (damages equal deposit)"
                 : report.balanceBilledToTenant > 0
-                  ? "Pending finalization"
-                  : "Not required",
+                  ? "Pending finalization (invoice required)"
+                  : report.depositToReturnToTenant > 0
+                    ? "Pending finalization (deposit refund due)"
+                    : "Pending finalization",
             },
           ]}
           footer={
             !isFinalized ? (
               <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+                {!canFinalizeByLeaseStatus && (
+                  <div className="alert alert-warning" role="status" style={{ marginBottom: 0 }}>
+                    Finalize is only available once the lease is Expired or Terminated.
+                  </div>
+                )}
                 <label htmlFor="settlement-due-days">
                   Settlement Invoice Due Days (if shortfall &gt; 0)
                   <input
@@ -311,6 +323,7 @@ export const LandlordInspectionDetailPage: React.FC = () => {
                     min={0}
                     max={90}
                     value={dueDays}
+                    disabled={busy || !canFinalizeByLeaseStatus}
                     onKeyDown={(e) => blockInvalidNumericKeys(e, false)}
                     onChange={(e) => setDueDays(e.target.value)}
                   />
@@ -319,20 +332,26 @@ export const LandlordInspectionDetailPage: React.FC = () => {
                   type="button"
                   data-testid="inspection-finalize-btn"
                   className="btn btn-primary full-width"
-                  disabled={busy}
+                  disabled={busy || !canFinalizeByLeaseStatus}
                   onClick={() => setFinalizeModalOpen(true)}
                 >
                   Finalize Deposit Settlement
                 </button>
               </div>
             ) : (
-              <Link
-                to={`/landlord/leases/${report.leaseId}`}
-                className="btn btn-outline full-width"
-                style={{ textAlign: "center" }}
-              >
-                View Lease Contract
-              </Link>
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.65rem" }}>
+                <div className="field-hint">
+                  This inspection report is finalized and locked. Damage records can no longer be
+                  modified.
+                </div>
+                <Link
+                  to={`/landlord/leases/${report.leaseId}`}
+                  className="btn btn-outline full-width"
+                  style={{ textAlign: "center" }}
+                >
+                  View Lease Contract
+                </Link>
+              </div>
             )
           }
         />
@@ -373,8 +392,10 @@ export const LandlordInspectionDetailPage: React.FC = () => {
         title="Finalize Deposit Settlement?"
         message={
           report.balanceBilledToTenant > 0
-            ? `Total damages (${formatCurrency(report.totalDamages)}) exceed the security deposit (${formatCurrency(report.securityDeposit)}). Finalizing will automatically generate a Tenant Inspection Settlement invoice for ${formatCurrency(report.balanceBilledToTenant)} due in ${dueDays || 7} day(s).`
-            : `Total damages (${formatCurrency(report.totalDamages)}) are covered by the security deposit (${formatCurrency(report.securityDeposit)}). ${formatCurrency(report.depositToReturnToTenant)} is due back to the tenant and no shortfall invoice is required.`
+            ? `Total damages (${formatCurrency(report.totalDamages)}) exceed the security deposit (${formatCurrency(report.securityDeposit)}). Finalizing will bill a Tenant Inspection Settlement invoice for ${formatCurrency(report.balanceBilledToTenant)} due in ${dueDays || 7} day(s) and permanently lock this inspection.`
+            : report.depositToReturnToTenant > 0
+              ? `Total damages (${formatCurrency(report.totalDamages)}) are below the security deposit (${formatCurrency(report.securityDeposit)}). Finalizing will record the refundable deposit balance (${formatCurrency(report.depositToReturnToTenant)}) under your Landlord Expenses (Other) and permanently lock this inspection.`
+              : `Total damages (${formatCurrency(report.totalDamages)}) exactly equal the security deposit (${formatCurrency(report.securityDeposit)}). No invoice or refund expense is needed, and this inspection will be permanently locked.`
         }
         confirmLabel="Finalize Settlement"
         variant={report.balanceBilledToTenant > 0 ? "warning" : "success"}

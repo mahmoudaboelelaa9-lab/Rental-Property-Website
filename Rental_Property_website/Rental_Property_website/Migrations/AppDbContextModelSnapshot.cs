@@ -216,7 +216,7 @@ namespace Rental_Property_website.Migrations
                         .IsUnique()
                         .HasFilter("([Penalty_ID] IS NOT NULL)");
 
-                    b.ToTable("Expenses", (string)null, t =>
+                    b.ToTable("Expenses", null, t =>
                         {
                             t.HasTrigger("TR_Expenses_ValidateOwnership");
                         });
@@ -246,6 +246,12 @@ namespace Rental_Property_website.Migrations
                     b.Property<int?>("InvoiceId")
                         .HasColumnType("int")
                         .HasColumnName("Invoice_ID");
+
+                    b.Property<bool>("IsFinalized")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false)
+                        .HasColumnName("Is_Finalized");
 
                     b.Property<int>("LeaseId")
                         .HasColumnType("int")
@@ -332,7 +338,7 @@ namespace Rental_Property_website.Migrations
 
                     b.HasIndex("LeaseId");
 
-                    b.ToTable("Invoices", (string)null, t =>
+                    b.ToTable("Invoices", null, t =>
                         {
                             t.HasTrigger("TR_Invoices_Validate");
                         });
@@ -464,7 +470,7 @@ namespace Rental_Property_website.Migrations
 
                     b.HasKey("LeaseId", "OccupantNo");
 
-                    b.ToTable("Lease_Occupant", (string)null, t =>
+                    b.ToTable("Lease_Occupant", null, t =>
                         {
                             t.HasTrigger("TR_Lease_Occupant_Validate");
                         });
@@ -542,7 +548,7 @@ namespace Rental_Property_website.Migrations
                         .IsUnique()
                         .HasFilter("([Report_ID] IS NOT NULL AND [Item_No] IS NOT NULL)");
 
-                    b.ToTable("Maintenance_Request", (string)null, t =>
+                    b.ToTable("Maintenance_Request", null, t =>
                         {
                             t.HasTrigger("TR_Maintenance_Request_Validate");
                         });
@@ -572,7 +578,7 @@ namespace Rental_Property_website.Migrations
 
                     b.HasIndex("PackageId");
 
-                    b.ToTable("Order_Item", (string)null, t =>
+                    b.ToTable("Order_Item", null, t =>
                         {
                             t.HasTrigger("TR_Order_Item_Validate");
                         });
@@ -682,7 +688,7 @@ namespace Rental_Property_website.Migrations
                     b.HasIndex(new[] { "TenantId" }, "IX_Penalty_Tenant")
                         .HasFilter("([Tenant_ID] IS NOT NULL)");
 
-                    b.ToTable("Penalty", (string)null, t =>
+                    b.ToTable("Penalty", null, t =>
                         {
                             t.HasTrigger("TR_Penalty_Validate");
                         });
@@ -807,7 +813,7 @@ namespace Rental_Property_website.Migrations
                         .IsUnique()
                         .HasFilter("([Transaction_Ref] IS NOT NULL)");
 
-                    b.ToTable("Rent_Payment", (string)null, t =>
+                    b.ToTable("Rent_Payment", null, t =>
                         {
                             t.HasTrigger("TR_Rent_Payment_Validate");
                         });
@@ -969,7 +975,7 @@ namespace Rental_Property_website.Migrations
                         .IsUnique()
                         .HasFilter("([Maintenance_Req_ID] IS NOT NULL)");
 
-                    b.ToTable("Service_Order", (string)null, t =>
+                    b.ToTable("Service_Order", null, t =>
                         {
                             t.HasTrigger("TR_Service_Order_Validate");
                         });
@@ -1154,7 +1160,7 @@ namespace Rental_Property_website.Migrations
                     b.HasIndex(new[] { "UserName" }, "UQ_Users_UserName")
                         .IsUnique();
 
-                    b.ToTable("Users", (string)null, t =>
+                    b.ToTable("Users", null, t =>
                         {
                             t.HasTrigger("TR_Users_Validate");
                         });

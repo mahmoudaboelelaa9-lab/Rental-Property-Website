@@ -8,6 +8,7 @@ import styles from "../LandlordInspectionDetailPage.module.css";
 
 interface DamageRecordsSectionProps {
   report: InspectionReportDetail;
+  isFinalized?: boolean;
   busy: boolean;
   onEdit: (damage: DamageRecord) => void;
   onDelete: (damage: DamageRecord) => void;
@@ -16,17 +17,20 @@ interface DamageRecordsSectionProps {
 
 export const DamageRecordsSection: React.FC<DamageRecordsSectionProps> = ({
   report,
+  isFinalized,
   busy,
   onEdit,
   onDelete,
   onConvert,
 }) => {
+  const locked = isFinalized ?? report.isFinalized;
+
   return (
     <LongSection
       title={`Itemized Damage Records (${report.damages.length})`}
       subtitle={
-        report.isFinalized
-          ? "Settlement invoice generated; damage items are locked for audit integrity"
+        locked
+          ? "Inspection is finalized and locked; damage items can no longer be modified or converted"
           : "Convert any item to a Maintenance Request to track repairs & Expenses"
       }
     >
@@ -63,6 +67,8 @@ export const DamageRecordsSection: React.FC<DamageRecordsSectionProps> = ({
                       >
                         View Repair ({d.maintenanceStatus})
                       </Link>
+                    ) : locked ? (
+                      <span className="field-hint">Locked</span>
                     ) : (
                       <button
                         type="button"
@@ -75,8 +81,8 @@ export const DamageRecordsSection: React.FC<DamageRecordsSectionProps> = ({
                     )}
                   </td>
                   <td>
-                    {report.isFinalized ? (
-                      <span className="field-hint">Finalized</span>
+                    {locked ? (
+                      <span className="field-hint">Finalized (Locked)</span>
                     ) : (
                       <div className="action-row">
                         <button

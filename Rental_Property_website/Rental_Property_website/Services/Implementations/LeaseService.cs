@@ -516,12 +516,32 @@ public class LeaseService : ILeaseService
         await _context.SaveChangesAsync(ct);
     }
 
-    public async Task<LeaseDetailDto> RequestTerminationAsync(int landlordId, int leaseId, CancellationToken ct = default)
+    public async Task<LeaseDetailDto> RequestTerminationAsync(
+        int currentUserId,
+        string currentRole,
+        int leaseId,
+        CancellationToken ct = default)
     {
-        if (!await _context.Landlords.AnyAsync(l => l.UserId == landlordId, ct))
-            throw new ForbiddenException("Access denied. Only landlords can request lease termination.");
+        var isTenant = string.Equals(currentRole, "Tenant", StringComparison.OrdinalIgnoreCase);
+        var isLandlord = string.Equals(currentRole, "Landlord", StringComparison.OrdinalIgnoreCase);
+
+        if (!isTenant && !isLandlord)
+            throw new ForbiddenException("Access denied. Only tenants and landlords can request lease termination.");
+
+        if (isTenant && !await _context.Tenants.AsNoTracking().AnyAsync(t => t.UserId == currentUserId, ct))
+            throw new ForbiddenException("Access denied. Only tenants and landlords can request lease termination.");
+
+        if (isLandlord && !await _context.Landlords.AsNoTracking().AnyAsync(l => l.UserId == currentUserId, ct))
+            throw new ForbiddenException("Access denied. Only tenants and landlords can request lease termination.");
 
         await LeaseLifecycleHelper.SyncExpiredLeasesAsync(_context, ct);
+
+        await using var tx = await _context.Database.BeginTransactionAsync(ct);
+
+        await _context.Database.ExecuteSqlRawAsync(
+            "SELECT [Lease_ID] FROM [dbo].[Lease_Contract] WITH (UPDLOCK, HOLDLOCK) WHERE [Lease_ID] = @LeaseId",
+            [new SqlParameter("@LeaseId", SqlDbType.Int) { Value = leaseId }],
+            ct);
 
         var lease = await _context.LeaseContracts
             .Include(l => l.Application)
@@ -531,27 +551,52 @@ public class LeaseService : ILeaseService
         if (lease == null)
             throw new NotFoundException("Lease contract not found.");
 
-        if (lease.Application.Property.LandlordId != landlordId)
+        if (isTenant && lease.Application.TenantId != currentUserId)
+            throw new ForbiddenException("Access denied. You can only request termination for your own lease contracts.");
+
+        if (isLandlord && lease.Application.Property.LandlordId != currentUserId)
             throw new ForbiddenException("Access denied. You can only request termination for leases on your own properties.");
 
         if (lease.Status == "Pending Termination")
-            throw new ConflictException("A termination request is already pending Admin approval for this lease.");
+            throw new BadRequestException("A termination request is already pending Admin approval for this lease.");
 
         if (lease.Status != "Active")
             throw new BadRequestException($"Only active leases can request termination (Current status: {lease.Status}).");
 
         lease.Status = "Pending Termination";
         await _context.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
 
+        _logger.LogInformation("{Role} {UserId} requested termination for Lease {LeaseId}.", currentRole, currentUserId, leaseId);
         return await LoadLeaseDetailOrThrowAsync(leaseId, ct);
     }
 
-    public async Task<LeaseDetailDto> CancelTerminationRequestAsync(int landlordId, int leaseId, CancellationToken ct = default)
+    public async Task<LeaseDetailDto> CancelTerminationRequestAsync(
+        int currentUserId,
+        string currentRole,
+        int leaseId,
+        CancellationToken ct = default)
     {
-        if (!await _context.Landlords.AnyAsync(l => l.UserId == landlordId, ct))
-            throw new ForbiddenException("Access denied. Only landlords can cancel a termination request.");
+        var isTenant = string.Equals(currentRole, "Tenant", StringComparison.OrdinalIgnoreCase);
+        var isLandlord = string.Equals(currentRole, "Landlord", StringComparison.OrdinalIgnoreCase);
+
+        if (!isTenant && !isLandlord)
+            throw new ForbiddenException("Access denied. Only tenants and landlords can cancel a termination request.");
+
+        if (isTenant && !await _context.Tenants.AsNoTracking().AnyAsync(t => t.UserId == currentUserId, ct))
+            throw new ForbiddenException("Access denied. Only tenants and landlords can cancel a termination request.");
+
+        if (isLandlord && !await _context.Landlords.AsNoTracking().AnyAsync(l => l.UserId == currentUserId, ct))
+            throw new ForbiddenException("Access denied. Only tenants and landlords can cancel a termination request.");
 
         await LeaseLifecycleHelper.SyncExpiredLeasesAsync(_context, ct);
+
+        await using var tx = await _context.Database.BeginTransactionAsync(ct);
+
+        await _context.Database.ExecuteSqlRawAsync(
+            "SELECT [Lease_ID] FROM [dbo].[Lease_Contract] WITH (UPDLOCK, HOLDLOCK) WHERE [Lease_ID] = @LeaseId",
+            [new SqlParameter("@LeaseId", SqlDbType.Int) { Value = leaseId }],
+            ct);
 
         var lease = await _context.LeaseContracts
             .Include(l => l.Application)
@@ -561,7 +606,10 @@ public class LeaseService : ILeaseService
         if (lease == null)
             throw new NotFoundException("Lease contract not found.");
 
-        if (lease.Application.Property.LandlordId != landlordId)
+        if (isTenant && lease.Application.TenantId != currentUserId)
+            throw new ForbiddenException("Access denied. You can only manage termination requests for your own lease contracts.");
+
+        if (isLandlord && lease.Application.Property.LandlordId != currentUserId)
             throw new ForbiddenException("Access denied. You can only manage termination requests for your own properties.");
 
         if (lease.Status != "Pending Termination")
@@ -569,7 +617,9 @@ public class LeaseService : ILeaseService
 
         lease.Status = "Active";
         await _context.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
 
+        _logger.LogInformation("{Role} {UserId} cancelled termination request for Lease {LeaseId}.", currentRole, currentUserId, leaseId);
         return await LoadLeaseDetailOrThrowAsync(leaseId, ct);
     }
 

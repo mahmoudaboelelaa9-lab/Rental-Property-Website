@@ -12,6 +12,7 @@ function renderSourceDetail(e: LandlordExpense): string {
   if (e.orderSummary) return `Order: ${e.orderSummary}`;
   if (e.maintenanceSummary) return `Maintenance: ${e.maintenanceSummary}`;
   if (e.penaltyReason) return `Penalty: ${e.penaltyReason}`;
+  if (!e.isManual && e.category === "Other") return "Move-out inspection deposit refund (read-only)";
   return e.isManual ? "Manual landlord entry" : "System record";
 }
 

@@ -94,6 +94,7 @@ public class PenaltyService : IPenaltyService
                 .Select(c => new
                 {
                     c.Status,
+                    c.FiledBy,
                     TenantId = c.Lease.Application.TenantId,
                     LandlordId = c.Lease.Application.Property.LandlordId
                 })
@@ -105,8 +106,12 @@ public class PenaltyService : IPenaltyService
             if (complaintInfo.Status == "Resolved")
                 throw new BadRequestException("Cannot issue a penalty or ban from a resolved complaint.");
 
-            if (targetUser.UserId != complaintInfo.TenantId && targetUser.UserId != complaintInfo.LandlordId)
-                throw new BadRequestException("Complaint-linked penalties can only target the Tenant or Landlord of that complaint's lease.");
+            var expectedAccusedUserId = complaintInfo.FiledBy.Equals("Tenant", StringComparison.OrdinalIgnoreCase)
+                ? complaintInfo.LandlordId
+                : complaintInfo.TenantId;
+
+            if (targetUser.UserId != expectedAccusedUserId)
+                throw new BadRequestException("A complaint-linked penalty can only be issued against the party the complaint was filed against.");
         }
 
         await using var tx = await _context.Database.BeginTransactionAsync(ct);

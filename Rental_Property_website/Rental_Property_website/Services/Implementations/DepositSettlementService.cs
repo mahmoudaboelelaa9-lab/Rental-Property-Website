@@ -32,6 +32,8 @@ public class DepositSettlementService : IDepositSettlementService
             {
                 r.ReportId,
                 r.InvoiceId,
+                r.IsFinalized,
+                LeaseStatus = r.Lease.Status,
                 OwnerLandlordId = r.Lease.Application.Property.LandlordId
             })
             .FirstOrDefaultAsync(ct);
@@ -42,8 +44,14 @@ public class DepositSettlementService : IDepositSettlementService
         if (reportMeta.OwnerLandlordId != landlordId)
             throw new ForbiddenException("Access denied. You can only finalize inspections for your own properties.");
 
-        if (reportMeta.InvoiceId.HasValue)
-            throw new ConflictException("This inspection deposit settlement has already been finalized with a settlement invoice.");
+        if (reportMeta.IsFinalized || reportMeta.InvoiceId.HasValue)
+            throw new ConflictException("This inspection report has already been finalized and is locked.");
+
+        if (!string.Equals(reportMeta.LeaseStatus, "Expired", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(reportMeta.LeaseStatus, "Terminated", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new BadRequestException("Inspection can only be finalized after the lease has Expired or been Terminated.");
+        }
 
         var rows = await _context.Database
             .SqlQueryRaw<DepositSettlementSpRowDto>(
@@ -62,23 +70,25 @@ public class DepositSettlementService : IDepositSettlementService
             ?? throw new NotFoundException("Inspection report not found.");
 
         var invoiceCreated = spRow.SettlementInvoiceId.HasValue && spRow.BalanceBilledToTenant > 0m;
+        var refundExpenseCreated = spRow.RefundExpenseId.HasValue && spRow.DepositToReturnToTenant > 0m;
 
         _logger.LogInformation(
-            "Landlord {LandlordId} finalized deposit settlement for inspection {ReportId}: Damages={TotalDamages}, Deposit={SecurityDeposit}, Billed={Billed}, Return={Refund}, InvoiceId={InvoiceId}",
+            "Landlord {LandlordId} finalized deposit settlement for inspection {ReportId}: Damages={TotalDamages}, Deposit={SecurityDeposit}, Billed={Billed}, Return={Refund}, InvoiceId={InvoiceId}, RefundExpenseId={RefundExpenseId}",
             landlordId,
             spRow.ReportId,
             spRow.TotalDamages,
             spRow.SecurityDeposit,
             spRow.BalanceBilledToTenant,
             spRow.DepositToReturnToTenant,
-            spRow.SettlementInvoiceId);
+            spRow.SettlementInvoiceId,
+            spRow.RefundExpenseId);
 
         return new DepositSettlementResultDto
         {
             Message = invoiceCreated
-                ? $"Settlement finalized. Inspection Settlement invoice generated for {spRow.BalanceBilledToTenant:N2} EGP."
-                : spRow.DepositToReturnToTenant > 0m
-                    ? $"Settlement finalized. Security deposit covers all damages; {spRow.DepositToReturnToTenant:N2} EGP is due back to the tenant."
+                ? $"Settlement finalized. An Inspection Settlement invoice for {spRow.BalanceBilledToTenant:N2} EGP has been billed to the tenant."
+                : refundExpenseCreated
+                    ? $"Settlement finalized. The refundable deposit balance ({spRow.DepositToReturnToTenant:N2} EGP) has been recorded under Landlord Expenses (Other)."
                     : "Settlement finalized. Damages match the security deposit with zero remaining balance.",
             ReportId = spRow.ReportId,
             LeaseId = spRow.LeaseId,
@@ -87,7 +97,9 @@ public class DepositSettlementService : IDepositSettlementService
             DepositToReturnToTenant = spRow.DepositToReturnToTenant,
             BalanceBilledToTenant = spRow.BalanceBilledToTenant,
             SettlementInvoiceId = spRow.SettlementInvoiceId,
-            InvoiceCreated = invoiceCreated
+            InvoiceCreated = invoiceCreated,
+            RefundExpenseId = spRow.RefundExpenseId,
+            RefundExpenseCreated = refundExpenseCreated
         };
     }
 }

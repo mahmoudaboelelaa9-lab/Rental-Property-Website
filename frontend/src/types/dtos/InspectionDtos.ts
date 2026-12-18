@@ -74,4 +74,6 @@ export interface DepositSettlementResult {
   balanceBilledToTenant: number;
   settlementInvoiceId?: number | null;
   invoiceCreated: boolean;
+  refundExpenseId?: number | null;
+  refundExpenseCreated?: boolean;
 }

@@ -36,8 +36,9 @@ export const AdminInvoicesTable: React.FC<AdminInvoicesTableProps> = ({
         </thead>
         <tbody>
           {items.map((inv) => {
-            const canAdjust = inv.status !== "Cancelled";
-            const canCancel = inv.status !== "Cancelled" && inv.paidAmount === 0;
+            const isCancelled = inv.status === "Cancelled";
+            const isPaid = inv.status === "Paid" || inv.balanceDue <= 0;
+            const canCancel = !isCancelled && inv.paidAmount === 0;
 
             return (
               <tr key={inv.invoiceId}>
@@ -84,11 +85,19 @@ export const AdminInvoicesTable: React.FC<AdminInvoicesTableProps> = ({
                     >
                       Payments
                     </button>
-                    {canAdjust && (
+                    {!isCancelled && (
                       <button
                         type="button"
                         className="btn btn-primary btn-sm"
-                        onClick={() => onOpenAdjust(inv)}
+                        disabled={isPaid}
+                        title={
+                          isPaid
+                            ? "Cannot adjust a fully paid invoice. Apply discounts to an upcoming unpaid invoice or issue a separate Penalty Adjustment invoice instead."
+                            : "Adjust invoice amount (+/-)"
+                        }
+                        onClick={() => {
+                          if (!isPaid) onOpenAdjust(inv);
+                        }}
                       >
                         Adjust (+/-)
                       </button>

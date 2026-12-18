@@ -3,17 +3,16 @@ import { StatusBadge } from "../../../../components/StatusBadge";
 import type { UserListItem } from "../../../../types/dtos/UserDtos";
 import type { ComplaintItem } from "../../../../types/dtos/GovernanceDtos";
 
-export interface LockedPenaltyParty {
+export interface LockedAccusedParty {
   userId: number;
   fullName: string;
   userName: string;
   role: "Tenant" | "Landlord";
-  tag: "Against (Accused)" | "Complainant";
 }
 
 interface PenaltyTargetSectionProps {
   preselectedComplaint?: ComplaintItem | null;
-  lockedParties: readonly LockedPenaltyParty[];
+  lockedAccused: LockedAccusedParty | null;
   mode: "Direct" | "Complaint";
   onModeChange: (mode: "Direct" | "Complaint") => void;
   selectedComplaintId: string;
@@ -26,9 +25,42 @@ interface PenaltyTargetSectionProps {
   onRecipientChange: (userId: string) => void;
 }
 
+const LockedRecipientCard: React.FC<{ party: LockedAccusedParty }> = ({ party }) => (
+  <div>
+    <span style={{ display: "block", marginBottom: "0.35rem", fontWeight: 600 }}>
+      Recipient * (Locked to Complaint Accused Party)
+    </span>
+    <div
+      data-testid="penalty-locked-recipient"
+      style={{
+        padding: "0.75rem 0.9rem",
+        borderRadius: "8px",
+        border: "1px solid var(--border-default)",
+        background: "var(--bg-subtle)",
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "center",
+        gap: "0.5rem",
+        flexWrap: "wrap",
+      }}
+    >
+      <div>
+        <div style={{ fontWeight: 700 }}>
+          {party.fullName}
+          {party.userName ? ` (@${party.userName})` : ""}
+        </div>
+        <div className="field-hint" style={{ marginTop: "0.15rem" }}>
+          {party.role} · Filed Against (Locked)
+        </div>
+      </div>
+      <StatusBadge status="Filed Against" />
+    </div>
+  </div>
+);
+
 export const PenaltyTargetSection: React.FC<PenaltyTargetSectionProps> = ({
   preselectedComplaint,
-  lockedParties,
+  lockedAccused,
   mode,
   onModeChange,
   selectedComplaintId,
@@ -40,7 +72,7 @@ export const PenaltyTargetSection: React.FC<PenaltyTargetSectionProps> = ({
   recipientUserId,
   onRecipientChange,
 }) => {
-  if (preselectedComplaint) {
+  if (preselectedComplaint && lockedAccused) {
     return (
       <>
         <div
@@ -76,30 +108,7 @@ export const PenaltyTargetSection: React.FC<PenaltyTargetSectionProps> = ({
           <div style={{ fontSize: "0.88rem" }}>{preselectedComplaint.description}</div>
         </div>
 
-        <div>
-          <span style={{ display: "block", marginBottom: "0.35rem", fontWeight: 600 }}>
-            Select Target Party (Strictly Locked to This Complaint) *
-          </span>
-          <div className="role-toggle">
-            {lockedParties.map((party) => {
-              const active = String(party.userId) === recipientUserId;
-              return (
-                <button
-                  key={party.userId}
-                  type="button"
-                  className={`role-option ${active ? "active" : ""}`}
-                  onClick={() => onRecipientChange(String(party.userId))}
-                  style={{ textAlign: "left", padding: "0.7rem 0.85rem" }}
-                >
-                  <div style={{ fontWeight: 700 }}>{party.fullName}</div>
-                  <div className="field-hint" style={{ marginTop: "0.15rem" }}>
-                    {party.role} · {party.tag}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+        <LockedRecipientCard party={lockedAccused} />
       </>
     );
   }
@@ -110,10 +119,7 @@ export const PenaltyTargetSection: React.FC<PenaltyTargetSectionProps> = ({
         <button
           type="button"
           className={`role-option ${mode === "Direct" ? "active" : ""}`}
-          onClick={() => {
-            onModeChange("Direct");
-            onComplaintChange("");
-          }}
+          onClick={() => onModeChange("Direct")}
         >
           Direct Penalty (No Complaint)
         </button>
@@ -126,62 +132,74 @@ export const PenaltyTargetSection: React.FC<PenaltyTargetSectionProps> = ({
         </button>
       </div>
 
-      {mode === "Complaint" && (
-        <label htmlFor="penalty-complaint-select">
-          Linked Complaint * (Resolved complaints are read-only and excluded)
-          <select
-            id="penalty-complaint-select"
-            required
-            value={selectedComplaintId}
-            onChange={(e) => {
-              const cid = e.target.value;
-              onComplaintChange(cid);
-              const found = complaints.find((c) => String(c.complaintId) === cid);
-              if (found) {
-                const suggested = found.filedBy === "Tenant" ? found.landlordId : found.tenantId;
-                onRecipientChange(String(suggested));
-              }
-            }}
-          >
-            <option value="">Select an open/active complaint...</option>
-            {complaints.map((c) => (
-              <option key={c.complaintId} value={c.complaintId}>
-                {c.propertyAddress} ({c.status}) — {c.filedByName} vs. {c.againstName}:{" "}
-                {c.description.length > 55 ? `${c.description.slice(0, 55)}...` : c.description}
-              </option>
-            ))}
-          </select>
-        </label>
+      {mode === "Complaint" ? (
+        <>
+          <label htmlFor="penalty-complaint-select">
+            Linked Complaint * (Resolved complaints are read-only and excluded)
+            <select
+              id="penalty-complaint-select"
+              required
+              value={selectedComplaintId}
+              onChange={(e) => onComplaintChange(e.target.value)}
+            >
+              <option value="">Select an open/active complaint...</option>
+              {complaints.map((c) => (
+                <option key={c.complaintId} value={c.complaintId}>
+                  {c.propertyAddress} ({c.status}) — {c.filedByName} vs. {c.againstName}:{" "}
+                  {c.description.length > 55 ? `${c.description.slice(0, 55)}...` : c.description}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          {lockedAccused ? (
+            <LockedRecipientCard party={lockedAccused} />
+          ) : (
+            <label htmlFor="penalty-recipient-locked">
+              Recipient * (Locked to Complaint Accused Party)
+              <input
+                id="penalty-recipient-locked"
+                type="text"
+                disabled
+                readOnly
+                value=""
+                placeholder="Select a complaint first"
+              />
+            </label>
+          )}
+        </>
+      ) : (
+        <>
+          <label htmlFor="penalty-recipient-filter">
+            Filter Recipient (Name, Username, Email, or Role)
+            <input
+              id="penalty-recipient-filter"
+              type="text"
+              placeholder="Filter by full name, username, email, or role..."
+              value={recipientFilter}
+              onChange={(e) => onRecipientFilterChange(e.target.value)}
+            />
+          </label>
+
+          <label htmlFor="penalty-recipient-select">
+            Recipient * (Admins cannot be penalized)
+            <select
+              id="penalty-recipient-select"
+              required
+              value={recipientUserId}
+              onChange={(e) => onRecipientChange(e.target.value)}
+            >
+              <option value="">Select a Tenant or Landlord...</option>
+              {filteredUsers.map((u) => (
+                <option key={u.userId} value={u.userId}>
+                  {u.fullName} (@{u.userName}) — [{u.role}] · {u.priorPenaltyCount} prior{" "}
+                  {u.priorPenaltyCount === 1 ? "penalty" : "penalties"}
+                </option>
+              ))}
+            </select>
+          </label>
+        </>
       )}
-
-      <label htmlFor="penalty-recipient-filter">
-        Filter Recipient (Name, Username, Email, or Role)
-        <input
-          id="penalty-recipient-filter"
-          type="text"
-          placeholder="Filter by full name, username, email, or role..."
-          value={recipientFilter}
-          onChange={(e) => onRecipientFilterChange(e.target.value)}
-        />
-      </label>
-
-      <label htmlFor="penalty-recipient-select">
-        Recipient * (Admins cannot be penalized)
-        <select
-          id="penalty-recipient-select"
-          required
-          value={recipientUserId}
-          onChange={(e) => onRecipientChange(e.target.value)}
-        >
-          <option value="">Select a Tenant or Landlord...</option>
-          {filteredUsers.map((u) => (
-            <option key={u.userId} value={u.userId}>
-              {u.fullName} (@{u.userName}) — [{u.role}] · {u.priorPenaltyCount} prior{" "}
-              {u.priorPenaltyCount === 1 ? "penalty" : "penalties"}
-            </option>
-          ))}
-        </select>
-      </label>
     </>
   );
 };

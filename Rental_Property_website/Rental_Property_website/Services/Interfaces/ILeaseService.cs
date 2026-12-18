@@ -22,8 +22,8 @@ public interface ILeaseService
     Task<LeaseOccupantDto> AddOccupantAsync(int currentUserId, string currentRole, int leaseId, AddOccupantDto dto, CancellationToken ct = default);
     Task<LeaseOccupantDto> UpdateOccupantAsync(int currentUserId, string currentRole, int leaseId, int occupantNo, AddOccupantDto dto, CancellationToken ct = default);
     Task RemoveOccupantAsync(int currentUserId, string currentRole, int leaseId, int occupantNo, CancellationToken ct = default);
-    Task<LeaseDetailDto> RequestTerminationAsync(int landlordId, int leaseId, CancellationToken ct = default);
-    Task<LeaseDetailDto> CancelTerminationRequestAsync(int landlordId, int leaseId, CancellationToken ct = default);
+    Task<LeaseDetailDto> RequestTerminationAsync(int currentUserId, string currentRole, int leaseId, CancellationToken ct = default);
+    Task<LeaseDetailDto> CancelTerminationRequestAsync(int currentUserId, string currentRole, int leaseId, CancellationToken ct = default);
     Task<LeaseDetailDto> ApproveTerminationAsync(int adminId, int leaseId, CancellationToken ct = default);
     Task<LeaseDetailDto> RejectTerminationAsync(int adminId, int leaseId, CancellationToken ct = default);
     Task<LeaseDetailDto> TerminateByAdminAsync(int adminId, int leaseId, CancellationToken ct = default);

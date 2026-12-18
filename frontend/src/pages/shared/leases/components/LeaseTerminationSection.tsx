@@ -46,14 +46,24 @@ export const LeaseTerminationSection: React.FC<LeaseTerminationSectionProps> = (
           </p>
         </div>
         <div className="action-row">
-          {isLandlord && isActive && (
-            <button type="button" className="btn btn-warning" onClick={() => emitAction("request")}>
+          {(isLandlord || isTenant) && isActive && (
+            <button
+              type="button"
+              data-testid="lease-request-termination-btn"
+              className="btn btn-warning"
+              onClick={() => emitAction("request")}
+            >
               Request Termination
             </button>
           )}
-          {isLandlord && isPendingTermination && (
-            <button type="button" className="btn btn-outline" onClick={() => emitAction("cancel")}>
-              Cancel Request
+          {(isLandlord || isTenant) && isPendingTermination && (
+            <button
+              type="button"
+              data-testid="lease-cancel-termination-btn"
+              className="btn btn-outline"
+              onClick={() => emitAction("cancel")}
+            >
+              Cancel Termination Request
             </button>
           )}
           {isAdmin && isPendingTermination && (
@@ -148,7 +158,7 @@ export const LeaseTerminationSection: React.FC<LeaseTerminationSectionProps> = (
 
       {isPendingTermination && isAdmin && (
         <div className="alert alert-warning">
-          <strong>Termination Request Pending Review.</strong> The landlord requested early
+          <strong>Termination Request Pending Review.</strong> A lease party requested early
           termination of this lease. Approve to terminate and release the property, or reject to
           return the lease to Active.
         </div>
@@ -156,7 +166,7 @@ export const LeaseTerminationSection: React.FC<LeaseTerminationSectionProps> = (
 
       {isPendingTermination && isTenant && (
         <div className="alert alert-warning">
-          <strong>Termination requested by landlord — awaiting Admin review.</strong> Your lease
+          <strong>Termination request submitted — awaiting Admin approval.</strong> Your lease
           remains in effect until an Admin completes the review.
         </div>
       )}

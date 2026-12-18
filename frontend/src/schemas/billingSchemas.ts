@@ -3,7 +3,7 @@ import { MAX_NUMERIC_VALUE } from "../constants/validation";
 
 export function createAdjustInvoiceSchema(
   direction: "increase" | "decrease",
-  currentAmount: number
+  maxDeductible: number
 ) {
   return z
     .object({
@@ -17,8 +17,8 @@ export function createAdjustInvoiceSchema(
         .min(3, "Reason must be at least 3 characters.")
         .max(300, "Reason cannot exceed 300 characters."),
     })
-    .refine((data) => direction !== "decrease" || currentAmount - data.amount >= 0, {
-      message: "Decrease amount cannot exceed the current invoice amount.",
+    .refine((data) => direction !== "decrease" || maxDeductible - data.amount >= 0, {
+      message: `Cannot deduct more than the remaining unpaid balance (${maxDeductible.toLocaleString()} EGP).`,
       path: ["amount"],
     });
 }

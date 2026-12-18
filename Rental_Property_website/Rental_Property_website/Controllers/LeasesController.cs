@@ -68,14 +68,14 @@ public class LeasesController : ControllerBase
     }
 
     [HttpPatch("{leaseId:int}/request-termination")]
-    [Authorize(Roles = "Landlord")]
+    [Authorize(Roles = "Tenant,Landlord")]
     public async Task<ActionResult<LeaseDetailDto>> RequestTermination(int leaseId, CancellationToken ct)
-        => Ok(await _leaseService.RequestTerminationAsync(User.GetRequiredUserId(), leaseId, ct));
+        => Ok(await _leaseService.RequestTerminationAsync(User.GetRequiredUserId(), User.GetRole(), leaseId, ct));
 
     [HttpPatch("{leaseId:int}/cancel-termination-request")]
-    [Authorize(Roles = "Landlord")]
+    [Authorize(Roles = "Tenant,Landlord")]
     public async Task<ActionResult<LeaseDetailDto>> CancelTerminationRequest(int leaseId, CancellationToken ct)
-        => Ok(await _leaseService.CancelTerminationRequestAsync(User.GetRequiredUserId(), leaseId, ct));
+        => Ok(await _leaseService.CancelTerminationRequestAsync(User.GetRequiredUserId(), User.GetRole(), leaseId, ct));
 
     [HttpPatch("{leaseId:int}/terminate")]
     [Authorize(Roles = "Admin")]

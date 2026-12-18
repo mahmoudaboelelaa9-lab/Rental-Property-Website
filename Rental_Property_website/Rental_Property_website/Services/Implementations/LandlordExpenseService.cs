@@ -15,6 +15,8 @@ public class LandlordExpenseService : ILandlordExpenseService
     private readonly AppDbContext _context;
     private readonly ILogger<LandlordExpenseService> _logger;
 
+    public const string DepositRefundDescriptionPrefix = "Security Deposit Refund (Move-Out Inspection):";
+
     private static readonly Dictionary<string, string> ValidCategories = new(StringComparer.OrdinalIgnoreCase)
     {
         ["Maintenance"] = "Maintenance",
@@ -112,6 +114,9 @@ public class LandlordExpenseService : ILandlordExpenseService
         if (expense.LandlordId != landlordId)
             throw new ForbiddenException("Access denied. You can only manage your own property expenses.");
 
+        if (IsDepositRefundExpense(expense))
+            throw new BadRequestException("System-generated deposit refund expenses cannot be edited or deleted.");
+
         if (!IsManualExpense(expense))
             throw new BadRequestException($"System-generated '{expense.Category}' expenses are read-only and cannot be edited.");
 
@@ -136,6 +141,9 @@ public class LandlordExpenseService : ILandlordExpenseService
 
         if (expense.LandlordId != landlordId)
             throw new ForbiddenException("Access denied. You can only delete your own property expenses.");
+
+        if (IsDepositRefundExpense(expense))
+            throw new BadRequestException("System-generated deposit refund expenses cannot be edited or deleted.");
 
         if (!IsManualExpense(expense))
             throw new BadRequestException($"System-generated '{expense.Category}' expenses are read-only and cannot be deleted.");
@@ -292,11 +300,17 @@ public class LandlordExpenseService : ILandlordExpenseService
             throw new BadRequestException("Start date ('from') cannot be after end date ('to').");
     }
 
+    private static bool IsDepositRefundExpense(Expense expense) =>
+        expense.Category.Equals("Other", StringComparison.OrdinalIgnoreCase) &&
+        !string.IsNullOrWhiteSpace(expense.Description) &&
+        expense.Description.TrimStart().StartsWith(DepositRefundDescriptionPrefix, StringComparison.OrdinalIgnoreCase);
+
     private static bool IsManualExpense(Expense expense) =>
         expense.Category.Equals("Other", StringComparison.OrdinalIgnoreCase) &&
         !expense.OrderId.HasValue &&
         !expense.MaintenanceReqId.HasValue &&
-        !expense.PenaltyId.HasValue;
+        !expense.PenaltyId.HasValue &&
+        !IsDepositRefundExpense(expense);
 
     private static (decimal Amount, DateOnly ExpenseDate, string Description) ValidateManualExpenseInput(
         decimal amount,
@@ -348,7 +362,11 @@ public class LandlordExpenseService : ILandlordExpenseService
                 : null,
             PenaltyId = e.PenaltyId,
             PenaltyReason = e.Penalty != null ? e.Penalty.Reason : null,
-            IsManual = e.Category == "Other" && e.OrderId == null && e.MaintenanceReqId == null && e.PenaltyId == null
+            IsManual = e.Category == "Other"
+                && e.OrderId == null
+                && e.MaintenanceReqId == null
+                && e.PenaltyId == null
+                && (e.Description == null || !e.Description.StartsWith(DepositRefundDescriptionPrefix))
         });
     }
 }

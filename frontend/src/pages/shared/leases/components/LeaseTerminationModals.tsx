@@ -2,7 +2,6 @@ import React, { useState } from "react";
 import { ConfirmModal } from "../../../../components/modal/ConfirmModal";
 import { useToast } from "../../../../hooks/useToast";
 import { queryClient } from "../../../../hooks/queryClient";
-import { queryKeys } from "../../../../hooks/queryKeys";
 import { getErrorMessage } from "../../../../utils/ErrorHandling";
 import { leasesApi } from "../../../../services/apis/shared/LeaseAPIs";
 
@@ -42,8 +41,8 @@ export const LeaseTerminationModals: React.FC<LeaseTerminationModalsProps> = ({
       case "cancel":
         return {
           title: "Cancel Termination Request",
-          message: `Cancel your pending termination request for "${addr}"? The lease will return to Active status.`,
-          confirmLabel: "Cancel Request",
+          message: `Cancel the pending termination request for "${addr}"? The lease will return to Active status.`,
+          confirmLabel: "Cancel Termination Request",
           variant: "primary" as const,
         };
       case "approve":
@@ -56,7 +55,7 @@ export const LeaseTerminationModals: React.FC<LeaseTerminationModalsProps> = ({
       case "reject":
         return {
           title: "Reject Termination Request",
-          message: `Reject the landlord's termination request for "${addr}"? The lease will return to Active and the property will remain Rented.`,
+          message: `Reject the termination request for "${addr}"? The lease will return to Active and the property will remain Rented.`,
           confirmLabel: "Reject Request",
           variant: "primary" as const,
         };
@@ -101,8 +100,10 @@ export const LeaseTerminationModals: React.FC<LeaseTerminationModalsProps> = ({
         );
       }
 
-      await queryClient.invalidateQueries({ queryKey: queryKeys.leases.all });
-      await queryClient.invalidateQueries({ queryKey: queryKeys.properties.all });
+      await queryClient.invalidateQueries({
+        predicate: (query) =>
+          query.queryKey.includes("leases") || query.queryKey.includes("properties"),
+      });
       onClose();
       onSuccess?.();
     } catch (err) {
