@@ -212,6 +212,9 @@ public partial class AppDbContext : DbContext
                 .HasDefaultValueSql("(CONVERT([date],getdate()))")
                 .HasColumnName("Inspection_Date");
             entity.Property(e => e.InvoiceId).HasColumnName("Invoice_ID");
+            entity.Property(e => e.IsFinalized)
+                .HasDefaultValue(false)
+                .HasColumnName("Is_Finalized");
             entity.Property(e => e.LeaseId).HasColumnName("Lease_ID");
 
             entity.HasOne(d => d.Invoice).WithOne(p => p.InspectionReport)

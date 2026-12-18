@@ -92,6 +92,7 @@ public class DepositSettlementSpRowDto
     public decimal DepositToReturnToTenant { get; set; }
     public decimal BalanceBilledToTenant { get; set; }
     public int? SettlementInvoiceId { get; set; }
+    public int? RefundExpenseId { get; set; }
 }
 
 public class DepositSettlementResultDto
@@ -105,4 +106,6 @@ public class DepositSettlementResultDto
     public decimal BalanceBilledToTenant { get; set; }
     public int? SettlementInvoiceId { get; set; }
     public bool InvoiceCreated { get; set; }
+    public int? RefundExpenseId { get; set; }
+    public bool RefundExpenseCreated { get; set; }
 }

@@ -79,8 +79,8 @@ public class InspectionService : IInspectionService
         if (finalized.HasValue)
         {
             query = finalized.Value
-                ? query.Where(r => r.InvoiceId != null)
-                : query.Where(r => r.InvoiceId == null);
+                ? query.Where(r => r.IsFinalized)
+                : query.Where(r => !r.IsFinalized);
         }
 
         foreach (var rawToken in SearchQueryHelper.Tokenize(search))
@@ -198,7 +198,8 @@ public class InspectionService : IInspectionService
             LeaseId = lease.LeaseId,
             InvoiceId = null,
             InspectionDate = inspectionDate,
-            Description = description
+            Description = description,
+            IsFinalized = false
         };
 
         _context.InspectionReports.Add(report);
@@ -343,6 +344,9 @@ public class InspectionService : IInspectionService
         if (report.Lease.Application.Property.LandlordId != landlordId)
             throw new ForbiddenException("Access denied. You can only manage inspections for your own properties.");
 
+        if (report.IsFinalized || report.InvoiceId.HasValue)
+            throw new ConflictException("This inspection report has already been finalized and is locked.");
+
         var damage = await _context.DamageRecords
             .Include(d => d.MaintenanceRequest)
             .FirstOrDefaultAsync(d => d.ReportId == reportId && d.ItemNo == itemNo, ct);
@@ -401,8 +405,8 @@ public class InspectionService : IInspectionService
         if (report.Lease.Application.Property.LandlordId != landlordId)
             throw new ForbiddenException("Access denied. You can only edit inspections for your own properties.");
 
-        if (report.InvoiceId.HasValue)
-            throw new ConflictException("This inspection deposit settlement is already finalized and can no longer be modified.");
+        if (report.IsFinalized || report.InvoiceId.HasValue)
+            throw new ConflictException("This inspection report has already been finalized and is locked.");
 
         return report;
     }
@@ -443,7 +447,7 @@ public class InspectionService : IInspectionService
                 : 0m,
             SettlementInvoiceId = r.InvoiceId,
             SettlementInvoiceStatus = r.Invoice != null ? r.Invoice.Status : null,
-            IsFinalized = r.InvoiceId != null
+            IsFinalized = r.IsFinalized
         });
     }
 
@@ -481,7 +485,7 @@ public class InspectionService : IInspectionService
                     : 0m,
                 SettlementInvoiceId = r.InvoiceId,
                 SettlementInvoiceStatus = r.Invoice != null ? r.Invoice.Status : null,
-                IsFinalized = r.InvoiceId != null,
+                IsFinalized = r.IsFinalized,
                 Damages = r.DamageRecords
                     .OrderBy(d => d.ItemNo)
                     .Select(d => new DamageRecordDto

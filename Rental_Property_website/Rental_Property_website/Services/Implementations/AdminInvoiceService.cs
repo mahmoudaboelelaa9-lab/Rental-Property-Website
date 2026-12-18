@@ -183,9 +183,24 @@ public class AdminInvoiceService : IAdminInvoiceService
         if (invoice.Status == "Cancelled")
             throw new BadRequestException("Cannot adjust a cancelled invoice.");
 
+        var completedPaid = invoice.RentPayments
+            .Where(p => p.Status == "Completed")
+            .Sum(p => p.AmountPaid);
+
+        if (invoice.Status == "Paid" || completedPaid >= invoice.AmountToPay)
+            throw new BadRequestException(
+                "Cannot adjust a fully paid invoice. Apply discounts to an upcoming unpaid invoice or issue a separate Penalty Adjustment invoice instead.");
+
         var newAmountToPay = invoice.AmountToPay + adjustmentAmount;
         if (newAmountToPay < 0m)
             throw new BadRequestException($"Adjustment would make the invoice amount negative (Current: {invoice.AmountToPay:N2} EGP, Adjustment: {adjustmentAmount:N2} EGP).");
+
+        if (adjustmentAmount < 0m && newAmountToPay < completedPaid)
+        {
+            var remainingBalance = invoice.AmountToPay - completedPaid;
+            throw new BadRequestException(
+                $"Cannot deduct more than the remaining unpaid balance ({remainingBalance:N2} EGP). Apply any extra discount to an upcoming unpaid invoice instead.");
+        }
 
         var now = AppClock.LocalNow;
         var today = AppClock.LocalToday;
@@ -196,10 +211,6 @@ public class AdminInvoiceService : IAdminInvoiceService
         invoice.LastAdjustedBy = adminId;
         invoice.LastAdjustedAt = now;
         invoice.AdjustmentNotes = cleanedReason;
-
-        var completedPaid = invoice.RentPayments
-            .Where(p => p.Status == "Completed")
-            .Sum(p => p.AmountPaid);
 
         invoice.Status = ComputeInvoiceStatus(invoice.AmountToPay, completedPaid, invoice.DueDate, today);
 

@@ -30,9 +30,13 @@ export const AdjustInvoiceModal: React.FC<Props> = ({ invoice, onClose, onAdjust
   const [serverError, setServerError] = useState("");
 
   const currentAmount = invoice?.amountToPay ?? 0;
+  const paidAmount = invoice?.paidAmount ?? 0;
+  const balanceDue = Math.max(0, invoice?.balanceDue ?? currentAmount - paidAmount);
+  const isFullyPaid = Boolean(invoice && (invoice.status === "Paid" || balanceDue <= 0));
+
   const schema = useMemo(
-    () => createAdjustInvoiceSchema(direction, currentAmount),
-    [direction, currentAmount]
+    () => createAdjustInvoiceSchema(direction, balanceDue),
+    [direction, balanceDue]
   );
 
   const {
@@ -55,10 +59,26 @@ export const AdjustInvoiceModal: React.FC<Props> = ({ invoice, onClose, onAdjust
   const signedAdjustment = validNumber ? (direction === "increase" ? rawAmount : -rawAmount) : 0;
   const previewNewAmount = currentAmount + signedAdjustment;
   const wouldBeNegative = validNumber && previewNewAmount < 0;
+  const exceedsRemainingBalance = validNumber && direction === "decrease" && rawAmount > balanceDue;
 
   const onSubmit = async (values: AdjustFormValues) => {
     if (!invoice) return;
     setServerError("");
+
+    if (isFullyPaid) {
+      setServerError(
+        "Cannot adjust a fully paid invoice. Apply discounts to an upcoming unpaid invoice or issue a separate Penalty Adjustment invoice instead."
+      );
+      return;
+    }
+
+    if (direction === "decrease" && values.amount > balanceDue) {
+      setServerError(
+        `Cannot deduct more than the remaining unpaid balance (${balanceDue.toLocaleString()} EGP). Apply any extra discount to an upcoming unpaid invoice instead.`
+      );
+      return;
+    }
+
     const adjustmentAmount = direction === "increase" ? values.amount : -values.amount;
     try {
       await billingApi.adjustAdminInvoice(invoice.invoiceId, {
@@ -90,6 +110,13 @@ export const AdjustInvoiceModal: React.FC<Props> = ({ invoice, onClose, onAdjust
     >
       {invoice && (
         <>
+          {isFullyPaid && (
+            <div className="alert alert-warning" role="alert">
+              Cannot adjust a fully paid invoice. Apply discounts to an upcoming unpaid invoice or
+              issue a separate Penalty Adjustment invoice instead.
+            </div>
+          )}
+
           {serverError && (
             <div className="alert alert-error" role="alert">
               {serverError}
@@ -101,6 +128,7 @@ export const AdjustInvoiceModal: React.FC<Props> = ({ invoice, onClose, onAdjust
               <button
                 type="button"
                 className={`role-option ${direction === "increase" ? "active" : ""}`}
+                disabled={isFullyPaid}
                 onClick={() => setDirection("increase")}
               >
                 Increase Invoice (+)
@@ -108,6 +136,7 @@ export const AdjustInvoiceModal: React.FC<Props> = ({ invoice, onClose, onAdjust
               <button
                 type="button"
                 className={`role-option ${direction === "decrease" ? "active" : ""}`}
+                disabled={isFullyPaid}
                 onClick={() => setDirection("decrease")}
               >
                 Decrease Invoice (-)
@@ -124,15 +153,21 @@ export const AdjustInvoiceModal: React.FC<Props> = ({ invoice, onClose, onAdjust
                 min={0.01}
                 max={
                   direction === "decrease"
-                    ? Math.min(invoice.amountToPay, MAX_NUMERIC_VALUE)
+                    ? Math.min(balanceDue, MAX_NUMERIC_VALUE)
                     : MAX_NUMERIC_VALUE
                 }
                 step="0.01"
+                disabled={isFullyPaid}
                 placeholder="Enter positive amount"
                 onKeyDown={(e) => blockInvalidNumericKeys(e, true)}
                 aria-invalid={Boolean(errors.amount)}
                 {...register("amount")}
               />
+              {direction === "decrease" && !isFullyPaid && (
+                <span className="field-hint">
+                  Max deductible: {balanceDue.toLocaleString()} EGP
+                </span>
+              )}
               {errors.amount && (
                 <span className="field-error" role="alert">
                   {errors.amount.message}
@@ -150,7 +185,17 @@ export const AdjustInvoiceModal: React.FC<Props> = ({ invoice, onClose, onAdjust
                 <span>Current</span>
               </div>
               <div className="spec-box">
-                <strong style={wouldBeNegative ? { color: "var(--badge-red-text)" } : undefined}>
+                <strong>{balanceDue.toLocaleString()} EGP</strong>
+                <span>Remaining Balance</span>
+              </div>
+              <div className="spec-box">
+                <strong
+                  style={
+                    wouldBeNegative || exceedsRemainingBalance
+                      ? { color: "var(--badge-red-text)" }
+                      : undefined
+                  }
+                >
                   {previewNewAmount.toLocaleString()} EGP
                 </strong>
                 <span>New Amount</span>
@@ -163,12 +208,20 @@ export const AdjustInvoiceModal: React.FC<Props> = ({ invoice, onClose, onAdjust
               </div>
             )}
 
+            {!wouldBeNegative && exceedsRemainingBalance && (
+              <div className="alert alert-error" style={{ marginBottom: 0 }}>
+                Cannot deduct more than the remaining unpaid balance ({balanceDue.toLocaleString()}{" "}
+                EGP). Apply any extra discount to an upcoming unpaid invoice instead.
+              </div>
+            )}
+
             <label htmlFor="adjust-invoice-reason">
               Mandatory Reason (logged in Penalty Audit Trail) *
               <textarea
                 id="adjust-invoice-reason"
                 rows={3}
                 maxLength={300}
+                disabled={isFullyPaid}
                 placeholder="Explain why this invoice is being increased or decreased..."
                 aria-invalid={Boolean(errors.reason)}
                 {...register("reason")}
@@ -192,7 +245,7 @@ export const AdjustInvoiceModal: React.FC<Props> = ({ invoice, onClose, onAdjust
               <button
                 type="submit"
                 className={direction === "increase" ? "btn btn-danger" : "btn btn-primary"}
-                disabled={isSubmitting || wouldBeNegative}
+                disabled={isSubmitting || isFullyPaid || wouldBeNegative || exceedsRemainingBalance}
               >
                 {isSubmitting && <InlineSpinner />}
                 {isSubmitting
