@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Rental_Property_website.Validation;
 
 namespace Rental_Property_website.DTOs.Applications;
 
@@ -10,24 +11,27 @@ public class CreateApplicationDto
     [MaxLength(500)]
     public string? Notes { get; set; }
 
+    [LocalDateOnlyBounds(MinIsToday = true, ErrorMessage = "Move-in date cannot be in the past.")]
     public DateOnly? MoveInDate { get; set; }
 
-    [Range(1, 1000000, ErrorMessage = "Monthly rent must be between 1 and 1,000,000 EGP.")]
+    [Range(typeof(decimal), "1", "1000000", ParseLimitsInInvariantCulture = true, ErrorMessage = "Monthly rent must be between 1 and 1,000,000 EGP.")]
     public decimal? MonthlyRent { get; set; }
 }
 
+[DateOnlyRange(nameof(StartDate), nameof(EndDate), WhenProperty = nameof(IsApproved), WhenValue = true, ErrorMessage = "End date must be after start date.")]
 public class DecideApplicationDto
 {
     public bool IsApproved { get; set; }
 
     public DateOnly? StartDate { get; set; }
 
+    [RequiredWhen(nameof(IsApproved), true, ErrorMessage = "End date is required when approving a rental application.")]
     public DateOnly? EndDate { get; set; }
 
     [MaxLength(500)]
     public string? Notes { get; set; }
 
-    [Range(0, 1000000, ErrorMessage = "Security deposit must be between 0 and 1,000,000 EGP.")]
+    [Range(typeof(decimal), "0", "1000000", ParseLimitsInInvariantCulture = true, ErrorMessage = "Security deposit must be between 0 and 1,000,000 EGP.")]
     public decimal? SecurityDeposit { get; set; }
 
     [MaxLength(1000)]

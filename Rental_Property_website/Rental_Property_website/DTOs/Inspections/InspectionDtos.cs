@@ -1,10 +1,11 @@
 using System.ComponentModel.DataAnnotations;
+using Rental_Property_website.Validation;
 
 namespace Rental_Property_website.DTOs.Inspections;
 
 public class CreateInspectionReportDto
 {
-    [Range(1, int.MaxValue)]
+    [Range(1, int.MaxValue, ErrorMessage = "A valid lease must be selected.")]
     public int LeaseId { get; set; }
 
     public DateOnly? InspectionDate { get; set; }
@@ -15,16 +16,16 @@ public class CreateInspectionReportDto
 
 public class DamageRecordInputDto
 {
-    [Required, MaxLength(300)]
+    [Required(ErrorMessage = "Damage description is required."), TrimmedMinLength(3, ErrorMessage = "Damage description must be at least 3 characters."), MaxLength(300)]
     public string Description { get; set; } = string.Empty;
 
-    [Range(typeof(decimal), "0.01", "1000000")]
+    [Range(typeof(decimal), "0.01", "1000000", ParseLimitsInInvariantCulture = true, ErrorMessage = "Damage cost must be between 0.01 and 1,000,000 EGP.")]
     public decimal Cost { get; set; }
 }
 
 public class FinalizeDepositSettlementDto
 {
-    [Range(0, 90)]
+    [Range(0, 90, ErrorMessage = "Settlement invoice due days must be between 0 and 90.")]
     public int DueDays { get; set; } = 7;
 }
 

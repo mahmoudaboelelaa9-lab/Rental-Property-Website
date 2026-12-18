@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Rental_Property_website.Validation;
 
 namespace Rental_Property_website.DTOs.Governance;
 
@@ -9,13 +10,14 @@ public class CreateComplaintDto
     [Range(1, int.MaxValue, ErrorMessage = "Please select a valid lease.")]
     public int LeaseId { get; set; }
 
-    [Required, MinLength(5), MaxLength(500)]
+    [Required(ErrorMessage = "Complaint description is required."), TrimmedMinLength(5, ErrorMessage = "Complaint description must be at least 5 characters."), MaxLength(500)]
     public string Description { get; set; } = string.Empty;
 }
 
 public class UpdateComplaintStatusDto
 {
-    [Required, MaxLength(30)]
+    [Required(ErrorMessage = "Complaint status is required."), MaxLength(30)]
+    [AllowedStringValues("In Progress", "Resolved", "Dismissed", ErrorMessage = "Complaint status must be 'In Progress', 'Resolved', or 'Dismissed'.")]
     public string Status { get; set; } = string.Empty;
 }
 
@@ -63,6 +65,8 @@ public class ComplaintItemDto
 
 // === PENALTIES ===
 
+[MutuallyExclusiveProperties(nameof(TenantId), nameof(LandlordId), ErrorMessage = "A penalty must target either a Tenant or a Landlord, never both.")]
+[CoalescedPositiveInt(nameof(RecipientUserId), nameof(TenantId), nameof(LandlordId), ErrorMessage = "A valid Tenant or Landlord recipient must be specified.")]
 public class CreatePenaltyDto
 {
     public int? ComplaintId { get; set; }
@@ -76,13 +80,14 @@ public class CreatePenaltyDto
 
     public int? LandlordId { get; set; }
 
-    [Required, MaxLength(20)]
+    [Required(ErrorMessage = "Penalty type is required."), MaxLength(20)]
+    [AllowedStringValues("Addition", "Deduction", ErrorMessage = "Financial penalty type must be 'Addition' or 'Deduction'.")]
     public string Type { get; set; } = "Addition";
 
-    [Range(0.01, 1000000, ErrorMessage = "Penalty amount must be between 0.01 and 1,000,000 EGP.")]
+    [Range(typeof(decimal), "0.01", "1000000", ParseLimitsInInvariantCulture = true, ErrorMessage = "Penalty amount must be between 0.01 and 1,000,000 EGP.")]
     public decimal Amount { get; set; }
 
-    [Required, MinLength(3), MaxLength(300)]
+    [Required(ErrorMessage = "Penalty reason is required."), TrimmedMinLength(3, ErrorMessage = "Penalty reason must be at least 3 characters."), MaxLength(300)]
     public string Reason { get; set; } = string.Empty;
 
     /// <summary>
@@ -173,9 +178,11 @@ public class IssueBanDto
 
     public bool IsPermanentBan { get; set; }
 
+    [RequiredWhen(nameof(IsPermanentBan), false, ErrorMessage = "A future ban end date and time is required for a temporary ban.")]
+    [FutureUtcDateTimeWhen(nameof(IsPermanentBan), false, ErrorMessage = "Temporary ban end date and time must be in the future.")]
     public DateTime? BanEndAt { get; set; }
 
-    [Required, MinLength(3), MaxLength(300)]
+    [Required(ErrorMessage = "Ban reason is required."), TrimmedMinLength(3, ErrorMessage = "Ban reason must be at least 3 characters."), MaxLength(300)]
     public string Reason { get; set; } = string.Empty;
 
     public int? ComplaintId { get; set; }

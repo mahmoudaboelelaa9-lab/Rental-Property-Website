@@ -1,25 +1,41 @@
+using System.ComponentModel.DataAnnotations;
 using Rental_Property_website.DTOs.Common;
 
 namespace Rental_Property_website.DTOs.Reviews;
 
 public class UpsertPropertyReviewDto
 {
+    [Range(1, int.MaxValue, ErrorMessage = "A valid property must be selected.")]
     public int PropertyId { get; set; }
+
+    [Range(1, 5, ErrorMessage = "Rating must be a whole number between 1 and 5.")]
     public int Rate { get; set; }
+
+    [MaxLength(500, ErrorMessage = "Comment cannot exceed 500 characters.")]
     public string? Comment { get; set; }
 }
 
 public class UpsertLandlordReviewDto
 {
+    [Range(1, int.MaxValue, ErrorMessage = "A valid landlord must be selected.")]
     public int LandlordId { get; set; }
+
+    [Range(1, 5, ErrorMessage = "Rating must be a whole number between 1 and 5.")]
     public int Rate { get; set; }
+
+    [MaxLength(500, ErrorMessage = "Comment cannot exceed 500 characters.")]
     public string? Comment { get; set; }
 }
 
 public class UpsertTenantReviewDto
 {
+    [Range(1, int.MaxValue, ErrorMessage = "A valid tenant must be selected.")]
     public int TenantId { get; set; }
+
+    [Range(1, 5, ErrorMessage = "Rating must be a whole number between 1 and 5.")]
     public int Rate { get; set; }
+
+    [MaxLength(500, ErrorMessage = "Comment cannot exceed 500 characters.")]
     public string? Comment { get; set; }
 }
 

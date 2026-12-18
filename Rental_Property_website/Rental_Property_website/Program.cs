@@ -2,7 +2,6 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
-using FluentValidation;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.SqlClient;
@@ -14,7 +13,6 @@ using Rental_Property_website.Extensions;
 using Rental_Property_website.Middleware;
 using Rental_Property_website.Options;
 using Rental_Property_website.Security;
-using Rental_Property_website.Validation;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -75,7 +73,7 @@ if (allowedOrigins.Length == 0)
 
 builder.Services.AddControllers(options =>
 {
-    options.Filters.Add<FluentValidationActionFilter>();
+    options.ValidateComplexTypesIfChildValidationFails = true;
 })
     .ConfigureApiBehaviorOptions(options =>
     {
@@ -103,7 +101,6 @@ builder.Services.AddControllers(options =>
         options.JsonSerializerOptions.ReferenceHandler = ReferenceHandler.IgnoreCycles;
     });
 
-builder.Services.AddValidatorsFromAssemblyContaining<Program>();
 builder.Services.AddHttpClient();
 
 builder.Services.AddProblemDetails();

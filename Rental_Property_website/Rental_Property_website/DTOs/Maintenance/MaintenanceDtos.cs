@@ -1,19 +1,20 @@
 using System.ComponentModel.DataAnnotations;
+using Rental_Property_website.Validation;
 
 namespace Rental_Property_website.DTOs.Maintenance;
 
 public class CreateMaintenanceRequestDto
 {
-    [Range(1, int.MaxValue)]
+    [Range(1, int.MaxValue, ErrorMessage = "A valid lease must be selected.")]
     public int LeaseId { get; set; }
 
-    [Required, MaxLength(500)]
+    [Required(ErrorMessage = "Issue description is required."), TrimmedMinLength(5, ErrorMessage = "Issue description must be at least 5 characters."), MaxLength(500)]
     public string Description { get; set; } = string.Empty;
 }
 
 public class StartMaintenanceDto
 {
-    [Range(typeof(decimal), "0.01", "1000000")]
+    [Range(typeof(decimal), "0.01", "1000000", ParseLimitsInInvariantCulture = true, ErrorMessage = "Estimated cost must be between 0.01 and 1,000,000 EGP.")]
     public decimal? EstimatedCost { get; set; }
 
     [MaxLength(200)]
@@ -25,7 +26,7 @@ public class UpdateMaintenanceDto
     [MaxLength(30)]
     public string? Status { get; set; }
 
-    [Range(typeof(decimal), "0.01", "1000000")]
+    [Range(typeof(decimal), "0.01", "1000000", ParseLimitsInInvariantCulture = true, ErrorMessage = "Estimated cost must be between 0.01 and 1,000,000 EGP.")]
     public decimal? EstimatedCost { get; set; }
 
     [MaxLength(200)]
@@ -34,7 +35,7 @@ public class UpdateMaintenanceDto
 
 public class ResolveMaintenanceInternalDto
 {
-    [Range(1, int.MaxValue)]
+    [Range(1, int.MaxValue, ErrorMessage = "Please select a valid service order.")]
     public int ServiceOrderId { get; set; }
 
     [MaxLength(500)]
@@ -48,10 +49,10 @@ public class ResolveMaintenanceInternalDto
 
 public class ResolveMaintenanceExternalDto
 {
-    [Range(typeof(decimal), "0.01", "1000000")]
+    [Range(typeof(decimal), "0.01", "1000000", ParseLimitsInInvariantCulture = true, ErrorMessage = "Repair cost must be between 0.01 and 1,000,000 EGP.")]
     public decimal Amount { get; set; }
 
-    [Required, MaxLength(500)]
+    [Required(ErrorMessage = "Repair description is required."), TrimmedMinLength(3, ErrorMessage = "Repair description must be at least 3 characters."), MaxLength(500)]
     public string Description { get; set; } = string.Empty;
 
     [MaxLength(200)]

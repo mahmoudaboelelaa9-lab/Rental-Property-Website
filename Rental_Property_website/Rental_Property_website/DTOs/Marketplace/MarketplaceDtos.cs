@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Rental_Property_website.Validation;
 
 namespace Rental_Property_website.DTOs.Marketplace;
 
@@ -19,10 +20,10 @@ public class ServicePackageDto
 
 public class CreateServicePackageDto
 {
-    [Required, MaxLength(120)]
+    [Required(ErrorMessage = "Package title is required."), MaxLength(120)]
     public string Title { get; set; } = string.Empty;
 
-    [Required, MaxLength(80)]
+    [Required(ErrorMessage = "Service category is required."), MaxLength(80)]
     public string ServiceCategory { get; set; } = string.Empty;
 
     [MaxLength(500)]
@@ -31,7 +32,7 @@ public class CreateServicePackageDto
     [MaxLength(50)]
     public string? EstimatedTime { get; set; }
 
-    [Range(typeof(decimal), "0.01", "1000000")]
+    [Range(typeof(decimal), "0.01", "1000000", ParseLimitsInInvariantCulture = true, ErrorMessage = "Price must be between 0.01 and 1,000,000 EGP.")]
     public decimal Price { get; set; }
 
     public bool IsActive { get; set; } = true;
@@ -39,10 +40,10 @@ public class CreateServicePackageDto
 
 public class UpdateServicePackageDto
 {
-    [Required, MaxLength(120)]
+    [Required(ErrorMessage = "Package title is required."), MaxLength(120)]
     public string Title { get; set; } = string.Empty;
 
-    [Required, MaxLength(80)]
+    [Required(ErrorMessage = "Service category is required."), MaxLength(80)]
     public string ServiceCategory { get; set; } = string.Empty;
 
     [MaxLength(500)]
@@ -51,7 +52,7 @@ public class UpdateServicePackageDto
     [MaxLength(50)]
     public string? EstimatedTime { get; set; }
 
-    [Range(typeof(decimal), "0.01", "1000000")]
+    [Range(typeof(decimal), "0.01", "1000000", ParseLimitsInInvariantCulture = true, ErrorMessage = "Price must be between 0.01 and 1,000,000 EGP.")]
     public decimal Price { get; set; }
 }
 
@@ -62,24 +63,26 @@ public class ToggleServicePackageDto
 
 public class CreateServiceOrderItemDto
 {
-    [Range(1, int.MaxValue)]
+    [Range(1, int.MaxValue, ErrorMessage = "Every order item must reference a valid service package.")]
     public int PackageId { get; set; }
 
-    [Range(1, 1000)]
+    [Range(1, 1000, ErrorMessage = "Quantity must be between 1 and 1,000.")]
     public int Quantity { get; set; } = 1;
 }
 
 public class CreateServiceOrderDto
 {
+    [Range(1, int.MaxValue, ErrorMessage = "Invalid maintenance request ID.")]
     public int? MaintenanceReqId { get; set; }
 
-    [Required, MinLength(1)]
+    [Required(ErrorMessage = "At least one service package must be included in the order."), MinLength(1, ErrorMessage = "At least one service package must be included in the order.")]
     public List<CreateServiceOrderItemDto> Items { get; set; } = new();
 }
 
 public class UpdateServiceOrderStatusDto
 {
-    [Required, MaxLength(30)]
+    [Required(ErrorMessage = "Service order status is required."), MaxLength(30)]
+    [AllowedStringValues("Pending", "Confirmed", "In Progress", "Completed", "Cancelled", ErrorMessage = "Invalid status. Allowed: Pending, Confirmed, In Progress, Completed, Cancelled.")]
     public string Status { get; set; } = string.Empty;
 }
 
