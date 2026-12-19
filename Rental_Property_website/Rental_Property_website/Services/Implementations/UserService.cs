@@ -7,496 +7,628 @@ using Rental_Property_website.Models;
 using Rental_Property_website.Security;
 using Rental_Property_website.Services.Interfaces;
 
-namespace Rental_Property_website.Services.Implementations;
-
-public class UserService : IUserService
+namespace Rental_Property_website.Services.Implementations
 {
-    private readonly AppDbContext _context;
-    private readonly ITokenService _tokenService;
-    private readonly IUserAuthCache _userAuthCache;
-    private readonly ILogger<UserService> _logger;
-
-    private static readonly Dictionary<string, string> AllowedAdminStatuses = new(StringComparer.OrdinalIgnoreCase)
+    public class UserService : IUserService
     {
-        ["Active"] = "Active",
-        ["Suspended"] = "Suspended",
-        ["Deactivated"] = "Deactivated"
-    };
-
-    private static readonly Dictionary<string, string> FilterAccountStatuses = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["Active"] = "Active",
-        ["Banned"] = "Banned",
-        ["Suspended"] = "Suspended",
-        ["Deactivated"] = "Deactivated"
-    };
-
-    public UserService(
-        AppDbContext context,
-        ITokenService tokenService,
-        IUserAuthCache userAuthCache,
-        ILogger<UserService> logger)
-    {
-        _context = context;
-        _tokenService = tokenService;
-        _userAuthCache = userAuthCache;
-        _logger = logger;
-    }
-
-    private static int? CalculateAge(DateOnly? dob)
-    {
-        if (!dob.HasValue) return null;
-        var today = AppClock.LocalToday;
-        var age = today.Year - dob.Value.Year;
-        if (dob.Value > today.AddYears(-age)) age--;
-        return age;
-    }
-
-    public async Task<UserProfileDto> GetProfileAsync(
-        int userId,
-        int? callerUserId = null,
-        string? callerRole = null,
-        CancellationToken ct = default)
-    {
-        var user = await _context.Users
-            .AsNoTracking()
-            .Where(u => u.UserId == userId)
-            .Select(u => new
-            {
-                u.UserId,
-                u.Fname,
-                u.Lname,
-                FullName = u.Fname + " " + u.Lname,
-                u.UserName,
-                u.Email,
-                u.Phone,
-                u.DateOfBirth,
-                u.AccountStatus,
-                u.IsBanned,
-                u.BanEndAt,
-                u.IsPermanentBan,
-                IsAdmin = u.Admin != null,
-                IsLandlord = u.Landlord != null,
-                IsTenant = u.Tenant != null
-            })
-            .FirstOrDefaultAsync(ct);
-
-        if (user == null)
-            throw new NotFoundException("User not found.");
-
-        var role = user.IsAdmin ? "Admin"
-                 : user.IsLandlord ? "Landlord"
-                 : user.IsTenant ? "Tenant"
-                 : "Unknown";
-
-        var canViewPrivate = (callerUserId.HasValue && callerUserId.Value == userId)
-            || string.Equals(callerRole, "Admin", StringComparison.OrdinalIgnoreCase);
-
-        var reviewCount = 0;
-        var avgRating = 0m;
-        var recentReviews = new List<UserReviewItemDto>();
-
-        if (role == "Landlord")
+        private static readonly Dictionary<string, string> AllowedAdminStatuses = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
-            var rating = await _context.VwLandlordRatings
-                .AsNoTracking()
-                .FirstOrDefaultAsync(r => r.LandlordId == userId, ct);
-            if (rating != null)
-            {
-                reviewCount = rating.ReviewCount ?? 0;
-                avgRating = rating.AvgRating ?? 0m;
-            }
-
-            recentReviews = await _context.LandlordReviews
-                .AsNoTracking()
-                .Where(r => r.LandlordId == userId)
-                .OrderByDescending(r => r.CreatedAt)
-                .Take(10)
-                .Select(r => new UserReviewItemDto
-                {
-                    ReviewerId = r.TenantId,
-                    ReviewerName = r.Tenant.User.Fname + " " + r.Tenant.User.Lname,
-                    Rate = r.Rate,
-                    Comment = r.Comment,
-                    CreatedAt = r.CreatedAt
-                })
-                .ToListAsync(ct);
-        }
-        else if (role == "Tenant")
-        {
-            var rating = await _context.VwTenantRatings
-                .AsNoTracking()
-                .FirstOrDefaultAsync(r => r.TenantId == userId, ct);
-            if (rating != null)
-            {
-                reviewCount = rating.ReviewCount ?? 0;
-                avgRating = rating.AvgRating ?? 0m;
-            }
-
-            recentReviews = await _context.TenantReviews
-                .AsNoTracking()
-                .Where(r => r.TenantId == userId)
-                .OrderByDescending(r => r.CreatedAt)
-                .Take(10)
-                .Select(r => new UserReviewItemDto
-                {
-                    ReviewerId = r.LandlordId,
-                    ReviewerName = r.Landlord.User.Fname + " " + r.Landlord.User.Lname,
-                    Rate = r.Rate,
-                    Comment = r.Comment,
-                    CreatedAt = r.CreatedAt
-                })
-                .ToListAsync(ct);
-        }
-
-        return new UserProfileDto
-        {
-            UserId = user.UserId,
-            FName = user.Fname,
-            LName = user.Lname,
-            FullName = user.FullName,
-            UserName = user.UserName,
-            Email = canViewPrivate ? user.Email : string.Empty,
-            Phone = canViewPrivate || role == "Landlord" ? user.Phone : null,
-            DateOfBirth = canViewPrivate ? user.DateOfBirth : null,
-            Age = canViewPrivate ? CalculateAge(user.DateOfBirth) : null,
-            Role = role,
-            AccountStatus = canViewPrivate
-                ? user.AccountStatus
-                : string.Equals(user.AccountStatus, "Active", StringComparison.OrdinalIgnoreCase)
-                    ? "Active"
-                    : "Unavailable",
-            IsBanned = canViewPrivate && user.IsBanned,
-            BanEndAt = canViewPrivate ? AppClock.AsUtc(user.BanEndAt) : null,
-            IsPermanentBan = canViewPrivate && user.IsPermanentBan,
-            ReviewCount = reviewCount,
-            AvgRating = avgRating,
-            RecentReviews = recentReviews
+            ["Active"] = "Active",
+            ["Suspended"] = "Suspended",
+            ["Deactivated"] = "Deactivated"
         };
-    }
 
-    public async Task<UserProfileDto> UpdateMyProfileAsync(int userId, UpdateProfileDto dto, CancellationToken ct = default)
-    {
-        var user = await _context.Users.FirstOrDefaultAsync(u => u.UserId == userId, ct);
-        if (user == null)
-            throw new NotFoundException("User not found.");
-
-        var fName = dto.FName.Trim();
-        var lName = dto.LName.Trim();
-        if (string.IsNullOrEmpty(fName) || string.IsNullOrEmpty(lName))
-            throw new BadRequestException("First name and last name are required.");
-
-        if (dto.DateOfBirth.HasValue)
+        private static readonly Dictionary<string, string> FilterAccountStatuses = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
-            var today = AppClock.LocalToday;
-            if (dto.DateOfBirth.Value < new DateOnly(1900, 1, 1) || dto.DateOfBirth.Value > today)
-                throw new BadRequestException("Date of birth must be between 1900-01-01 and today.");
+            ["Active"] = "Active",
+            ["Banned"] = "Banned",
+            ["Suspended"] = "Suspended",
+            ["Deactivated"] = "Deactivated"
+        };
+
+        private readonly AppDbContext _context;
+        private readonly ITokenService _tokenService;
+        private readonly IUserAuthCache _userAuthCache;
+        private readonly ILogger<UserService> _logger;
+
+        public UserService(
+            AppDbContext context,
+            ITokenService tokenService,
+            IUserAuthCache userAuthCache,
+            ILogger<UserService> logger)
+        {
+            _context = context;
+            _tokenService = tokenService;
+            _userAuthCache = userAuthCache;
+            _logger = logger;
         }
 
-        user.Fname = fName;
-        user.Lname = lName;
-        user.Phone = string.IsNullOrWhiteSpace(dto.Phone) ? null : dto.Phone.Trim();
-        user.DateOfBirth = dto.DateOfBirth;
-
-        await _context.SaveChangesAsync(ct);
-        _logger.LogInformation("User {UserId} updated their personal profile.", userId);
-
-        return await GetProfileAsync(userId, callerUserId: userId, callerRole: null, ct);
-    }
-
-    public async Task ChangePasswordAsync(int userId, ChangePasswordDto dto, CancellationToken ct = default)
-    {
-        var user = await _context.Users.FirstOrDefaultAsync(u => u.UserId == userId, ct);
-        if (user == null)
-            throw new NotFoundException("User not found.");
-
-        if (!_tokenService.VerifyPassword(user, dto.CurrentPassword))
-            throw new BadRequestException("Current password is incorrect.");
-
-        user.Password = _tokenService.HashPassword(user, dto.NewPassword);
-        await _context.SaveChangesAsync(ct);
-        _logger.LogInformation("User {UserId} changed their password.", userId);
-    }
-
-    public async Task<PagedResult<UserListItemDto>> GetAllUsersAsync(
-        string? role = null,
-        string? status = null,
-        bool? isBanned = null,
-        string? search = null,
-        int page = 1,
-        int pageSize = 25,
-        CancellationToken ct = default)
-    {
-        var safePage = Math.Max(1, page);
-        var safePageSize = Math.Clamp(pageSize, 1, PaginationParams.MaxPageSize);
-
-        var query = _context.Users.AsNoTracking().AsQueryable();
-
-        if (!string.IsNullOrWhiteSpace(role))
+        private sealed class RatingSummary
         {
-            var r = role.Trim().ToLowerInvariant();
-            query = r switch
+            public decimal? AvgRating { get; init; }
+            public int? ReviewCount { get; init; }
+        }
+
+        private static int? CalculateAge(DateOnly? dob)
+        {
+            if (!dob.HasValue)
             {
-                "admin" => query.Where(u => u.Admin != null),
-                "landlord" => query.Where(u => u.Landlord != null),
-                "tenant" => query.Where(u => u.Tenant != null),
-                _ => query
+                return null;
+            }
+
+            var today = AppClock.LocalToday;
+            var age = today.Year - dob.Value.Year;
+            if (dob.Value > today.AddYears(-age))
+            {
+                age--;
+            }
+
+            return age;
+        }
+
+        private static string ResolveRole(bool isAdmin, bool isLandlord, bool isTenant)
+        {
+            if (isAdmin)
+            {
+                return "Admin";
+            }
+
+            if (isLandlord)
+            {
+                return "Landlord";
+            }
+
+            if (isTenant)
+            {
+                return "Tenant";
+            }
+
+            return "Unknown";
+        }
+
+        public async Task<UserProfileDto> GetProfileAsync(
+            int userId,
+            int? callerUserId = null,
+            string? callerRole = null,
+            CancellationToken ct = default)
+        {
+            var user = await _context.Users
+                .AsNoTracking()
+                .Where(u => u.UserId == userId)
+                .Select(u => new
+                {
+                    u.UserId,
+                    u.Fname,
+                    u.Lname,
+                    FullName = u.Fname + " " + u.Lname,
+                    u.UserName,
+                    u.Email,
+                    u.Phone,
+                    u.DateOfBirth,
+                    u.AccountStatus,
+                    u.IsBanned,
+                    u.BanEndAt,
+                    u.IsPermanentBan,
+                    IsAdmin = u.Admin != null,
+                    IsLandlord = u.Landlord != null,
+                    IsTenant = u.Tenant != null
+                })
+                .FirstOrDefaultAsync(ct);
+
+            if (user == null)
+            {
+                throw new NotFoundException("User not found.");
+            }
+
+            var role = ResolveRole(user.IsAdmin, user.IsLandlord, user.IsTenant);
+
+            var canViewPrivate = (callerUserId.HasValue && callerUserId.Value == userId)
+                || string.Equals(callerRole, "Admin", StringComparison.OrdinalIgnoreCase);
+
+            var reviewCount = 0;
+            var avgRating = 0m;
+            var recentReviews = new List<UserReviewItemDto>();
+
+            if (role == "Landlord")
+            {
+                var rating = await _context.VwLandlordRatings
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(r => r.LandlordId == userId, ct);
+
+                if (rating != null)
+                {
+                    reviewCount = rating.ReviewCount ?? 0;
+                    avgRating = rating.AvgRating ?? 0m;
+                }
+
+                recentReviews = await _context.LandlordReviews
+                    .AsNoTracking()
+                    .Where(r => r.LandlordId == userId)
+                    .OrderByDescending(r => r.CreatedAt)
+                    .Take(10)
+                    .Select(r => new UserReviewItemDto
+                    {
+                        ReviewerId = r.TenantId,
+                        ReviewerName = r.Tenant.User.Fname + " " + r.Tenant.User.Lname,
+                        Rate = r.Rate,
+                        Comment = r.Comment,
+                        CreatedAt = r.CreatedAt
+                    })
+                    .ToListAsync(ct);
+            }
+            else if (role == "Tenant")
+            {
+                var rating = await _context.VwTenantRatings
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(r => r.TenantId == userId, ct);
+
+                if (rating != null)
+                {
+                    reviewCount = rating.ReviewCount ?? 0;
+                    avgRating = rating.AvgRating ?? 0m;
+                }
+
+                recentReviews = await _context.TenantReviews
+                    .AsNoTracking()
+                    .Where(r => r.TenantId == userId)
+                    .OrderByDescending(r => r.CreatedAt)
+                    .Take(10)
+                    .Select(r => new UserReviewItemDto
+                    {
+                        ReviewerId = r.LandlordId,
+                        ReviewerName = r.Landlord.User.Fname + " " + r.Landlord.User.Lname,
+                        Rate = r.Rate,
+                        Comment = r.Comment,
+                        CreatedAt = r.CreatedAt
+                    })
+                    .ToListAsync(ct);
+            }
+
+            string visibleStatus;
+            if (canViewPrivate)
+            {
+                visibleStatus = user.AccountStatus;
+            }
+            else if (string.Equals(user.AccountStatus, "Active", StringComparison.OrdinalIgnoreCase))
+            {
+                visibleStatus = "Active";
+            }
+            else
+            {
+                visibleStatus = "Unavailable";
+            }
+
+            var visibleEmail = string.Empty;
+            DateOnly? visibleDob = null;
+            int? visibleAge = null;
+            DateTime? visibleBanEndAt = null;
+            if (canViewPrivate)
+            {
+                visibleEmail = user.Email;
+                visibleDob = user.DateOfBirth;
+                visibleAge = CalculateAge(user.DateOfBirth);
+                visibleBanEndAt = AppClock.AsUtc(user.BanEndAt);
+            }
+
+            string? visiblePhone = null;
+            if (canViewPrivate || role == "Landlord")
+            {
+                visiblePhone = user.Phone;
+            }
+
+            return new UserProfileDto
+            {
+                UserId = user.UserId,
+                FName = user.Fname,
+                LName = user.Lname,
+                FullName = user.FullName,
+                UserName = user.UserName,
+                Email = visibleEmail,
+                Phone = visiblePhone,
+                DateOfBirth = visibleDob,
+                Age = visibleAge,
+                Role = role,
+                AccountStatus = visibleStatus,
+                IsBanned = canViewPrivate && user.IsBanned,
+                BanEndAt = visibleBanEndAt,
+                IsPermanentBan = canViewPrivate && user.IsPermanentBan,
+                ReviewCount = reviewCount,
+                AvgRating = avgRating,
+                RecentReviews = recentReviews
             };
         }
 
-        if (!string.IsNullOrWhiteSpace(status))
+        public async Task<UserProfileDto> UpdateMyProfileAsync(int userId, UpdateProfileDto dto, CancellationToken ct = default)
         {
-            if (!FilterAccountStatuses.TryGetValue(status.Trim(), out var normalizedStatus))
-                throw new BadRequestException("Invalid account status filter.");
+            var user = await _context.Users
+                .FirstOrDefaultAsync(u => u.UserId == userId, ct);
 
-            query = query.Where(u => u.AccountStatus == normalizedStatus);
+            if (user == null)
+            {
+                throw new NotFoundException("User not found.");
+            }
+
+            var fName = dto.FName.Trim();
+            var lName = dto.LName.Trim();
+            if (string.IsNullOrEmpty(fName) || string.IsNullOrEmpty(lName))
+            {
+                throw new BadRequestException("First name and last name are required.");
+            }
+
+            if (dto.DateOfBirth.HasValue)
+            {
+                var today = AppClock.LocalToday;
+                if (dto.DateOfBirth.Value < new DateOnly(1900, 1, 1) || dto.DateOfBirth.Value > today)
+                {
+                    throw new BadRequestException("Date of birth must be between 1900-01-01 and today.");
+                }
+            }
+
+            string? phone = null;
+            if (!string.IsNullOrWhiteSpace(dto.Phone))
+            {
+                phone = dto.Phone.Trim();
+            }
+
+            user.Fname = fName;
+            user.Lname = lName;
+            user.Phone = phone;
+            user.DateOfBirth = dto.DateOfBirth;
+
+            await _context.SaveChangesAsync(ct);
+            _logger.LogInformation("User {UserId} updated their personal profile.", userId);
+
+            return await GetProfileAsync(userId, callerUserId: userId, callerRole: null, ct);
         }
 
-        if (isBanned.HasValue)
-            query = query.Where(u => u.IsBanned == isBanned.Value);
-
-        var searchTokens = SearchQueryHelper.Tokenize(search);
-        foreach (var rawToken in searchTokens)
+        public async Task ChangePasswordAsync(int userId, ChangePasswordDto dto, CancellationToken ct = default)
         {
-            var token = rawToken;
-            query = query.Where(u =>
-                (u.Fname + " " + u.Lname).ToLower().Contains(token) ||
-                u.Fname.ToLower().Contains(token) ||
-                u.Lname.ToLower().Contains(token) ||
-                u.UserName.ToLower().Contains(token) ||
-                u.Email.ToLower().Contains(token));
+            var user = await _context.Users
+                .FirstOrDefaultAsync(u => u.UserId == userId, ct);
+
+            if (user == null)
+            {
+                throw new NotFoundException("User not found.");
+            }
+
+            if (!_tokenService.VerifyPassword(user, dto.CurrentPassword))
+            {
+                throw new BadRequestException("Current password is incorrect.");
+            }
+
+            user.Password = _tokenService.HashPassword(user, dto.NewPassword);
+            await _context.SaveChangesAsync(ct);
+            _logger.LogInformation("User {UserId} changed their password.", userId);
         }
 
-        var totalCount = await query.CountAsync(ct);
-        var users = await query
-            .OrderBy(u => u.UserId)
-            .Skip((safePage - 1) * safePageSize)
-            .Take(safePageSize)
-            .Select(u => new
-            {
-                u.UserId,
-                u.Fname,
-                u.Lname,
-                u.UserName,
-                u.Email,
-                u.Phone,
-                u.AccountStatus,
-                u.IsBanned,
-                u.BanEndAt,
-                u.IsPermanentBan,
-                IsAdmin = u.Admin != null,
-                IsLandlord = u.Landlord != null,
-                IsTenant = u.Tenant != null
-            })
-            .ToListAsync(ct);
-
-        var userIds = users.Select(u => u.UserId).ToList();
-
-        var landlordRatings = userIds.Count > 0
-            ? await _context.VwLandlordRatings
-                .AsNoTracking()
-                .Where(x => userIds.Contains(x.LandlordId))
-                .ToDictionaryAsync(x => x.LandlordId, x => (Avg: (decimal?)x.AvgRating, Count: (int?)x.ReviewCount), ct)
-            : new Dictionary<int, (decimal? Avg, int? Count)>();
-
-        var tenantRatings = userIds.Count > 0
-            ? await _context.VwTenantRatings
-                .AsNoTracking()
-                .Where(x => userIds.Contains(x.TenantId))
-                .ToDictionaryAsync(x => x.TenantId, x => (Avg: (decimal?)x.AvgRating, Count: (int?)x.ReviewCount), ct)
-            : new Dictionary<int, (decimal? Avg, int? Count)>();
-
-        var tenantPenaltyCounts = userIds.Count > 0
-            ? await _context.Penalties
-                .AsNoTracking()
-                .Where(p => p.TenantId != null && userIds.Contains(p.TenantId.Value) && p.Type != "Ban")
-                .GroupBy(p => p.TenantId!.Value)
-                .Select(g => new { UserId = g.Key, Count = g.Count() })
-                .ToDictionaryAsync(x => x.UserId, x => x.Count, ct)
-            : new Dictionary<int, int>();
-
-        var landlordPenaltyCounts = userIds.Count > 0
-            ? await _context.Penalties
-                .AsNoTracking()
-                .Where(p => p.LandlordId != null && userIds.Contains(p.LandlordId.Value) && p.Type != "Ban")
-                .GroupBy(p => p.LandlordId!.Value)
-                .Select(g => new { UserId = g.Key, Count = g.Count() })
-                .ToDictionaryAsync(x => x.UserId, x => x.Count, ct)
-            : new Dictionary<int, int>();
-
-        var items = users.Select(u =>
+        public async Task<PagedResult<UserListItemDto>> GetAllUsersAsync(
+            string? role = null,
+            string? status = null,
+            bool? isBanned = null,
+            string? search = null,
+            int page = 1,
+            int pageSize = 25,
+            CancellationToken ct = default)
         {
-            var userRole = u.IsAdmin ? "Admin"
-                         : u.IsLandlord ? "Landlord"
-                         : u.IsTenant ? "Tenant"
-                         : "Unknown";
+            var safePage = Math.Max(1, page);
+            var safePageSize = Math.Clamp(pageSize, 1, PaginationParams.MaxPageSize);
 
-            decimal? avg = null;
-            int? cnt = null;
-            var penaltyCount = 0;
+            var query = _context.Users
+                .AsNoTracking()
+                .AsQueryable();
 
-            if (userRole == "Landlord")
+            if (!string.IsNullOrWhiteSpace(role))
             {
-                if (landlordRatings.TryGetValue(u.UserId, out var lr))
+                var normalizedRole = role.Trim().ToLowerInvariant();
+                switch (normalizedRole)
                 {
-                    avg = lr.Avg;
-                    cnt = lr.Count;
+                    case "admin":
+                        query = query.Where(u => u.Admin != null);
+                        break;
+                    case "landlord":
+                        query = query.Where(u => u.Landlord != null);
+                        break;
+                    case "tenant":
+                        query = query.Where(u => u.Tenant != null);
+                        break;
                 }
-                landlordPenaltyCounts.TryGetValue(u.UserId, out penaltyCount);
             }
-            else if (userRole == "Tenant")
+
+            if (!string.IsNullOrWhiteSpace(status))
             {
-                if (tenantRatings.TryGetValue(u.UserId, out var tr))
+                if (!FilterAccountStatuses.TryGetValue(status.Trim(), out var normalizedStatus))
                 {
-                    avg = tr.Avg;
-                    cnt = tr.Count;
+                    throw new BadRequestException("Invalid account status filter.");
                 }
-                tenantPenaltyCounts.TryGetValue(u.UserId, out penaltyCount);
+
+                query = query.Where(u => u.AccountStatus == normalizedStatus);
             }
+
+            if (isBanned.HasValue)
+            {
+                query = query.Where(u => u.IsBanned == isBanned.Value);
+            }
+
+            var searchTokens = SearchQueryHelper.Tokenize(search);
+            foreach (var rawToken in searchTokens)
+            {
+                var token = rawToken;
+                query = query.Where(u =>
+                    (u.Fname + " " + u.Lname).ToLower().Contains(token)
+                    || u.Fname.ToLower().Contains(token)
+                    || u.Lname.ToLower().Contains(token)
+                    || u.UserName.ToLower().Contains(token)
+                    || u.Email.ToLower().Contains(token));
+            }
+
+            var totalCount = await query.CountAsync(ct);
+
+            var users = await query
+                .OrderBy(u => u.UserId)
+                .Skip((safePage - 1) * safePageSize)
+                .Take(safePageSize)
+                .Select(u => new
+                {
+                    u.UserId,
+                    u.Fname,
+                    u.Lname,
+                    u.UserName,
+                    u.Email,
+                    u.Phone,
+                    u.AccountStatus,
+                    u.IsBanned,
+                    u.BanEndAt,
+                    u.IsPermanentBan,
+                    IsAdmin = u.Admin != null,
+                    IsLandlord = u.Landlord != null,
+                    IsTenant = u.Tenant != null
+                })
+                .ToListAsync(ct);
+
+            var userIds = users.Select(u => u.UserId).ToList();
+
+            var landlordRatings = new Dictionary<int, RatingSummary>();
+            var tenantRatings = new Dictionary<int, RatingSummary>();
+            var tenantPenaltyCounts = new Dictionary<int, int>();
+            var landlordPenaltyCounts = new Dictionary<int, int>();
+
+            if (userIds.Count > 0)
+            {
+                landlordRatings = await _context.VwLandlordRatings
+                    .AsNoTracking()
+                    .Where(x => userIds.Contains(x.LandlordId))
+                    .ToDictionaryAsync(
+                        x => x.LandlordId,
+                        x => new RatingSummary { AvgRating = x.AvgRating, ReviewCount = x.ReviewCount },
+                        ct);
+
+                tenantRatings = await _context.VwTenantRatings
+                    .AsNoTracking()
+                    .Where(x => userIds.Contains(x.TenantId))
+                    .ToDictionaryAsync(
+                        x => x.TenantId,
+                        x => new RatingSummary { AvgRating = x.AvgRating, ReviewCount = x.ReviewCount },
+                        ct);
+
+                tenantPenaltyCounts = await _context.Penalties
+                    .AsNoTracking()
+                    .Where(p => p.TenantId != null && userIds.Contains(p.TenantId.Value) && p.Type != "Ban")
+                    .GroupBy(p => p.TenantId!.Value)
+                    .Select(g => new { UserId = g.Key, Count = g.Count() })
+                    .ToDictionaryAsync(x => x.UserId, x => x.Count, ct);
+
+                landlordPenaltyCounts = await _context.Penalties
+                    .AsNoTracking()
+                    .Where(p => p.LandlordId != null && userIds.Contains(p.LandlordId.Value) && p.Type != "Ban")
+                    .GroupBy(p => p.LandlordId!.Value)
+                    .Select(g => new { UserId = g.Key, Count = g.Count() })
+                    .ToDictionaryAsync(x => x.UserId, x => x.Count, ct);
+            }
+
+            var items = new List<UserListItemDto>();
+            foreach (var u in users)
+            {
+                var userRole = ResolveRole(u.IsAdmin, u.IsLandlord, u.IsTenant);
+
+                decimal? avg = null;
+                int? cnt = null;
+                var penaltyCount = 0;
+
+                if (userRole == "Landlord")
+                {
+                    if (landlordRatings.TryGetValue(u.UserId, out var landlordRating))
+                    {
+                        avg = landlordRating.AvgRating;
+                        cnt = landlordRating.ReviewCount;
+                    }
+
+                    landlordPenaltyCounts.TryGetValue(u.UserId, out penaltyCount);
+                }
+                else if (userRole == "Tenant")
+                {
+                    if (tenantRatings.TryGetValue(u.UserId, out var tenantRating))
+                    {
+                        avg = tenantRating.AvgRating;
+                        cnt = tenantRating.ReviewCount;
+                    }
+
+                    tenantPenaltyCounts.TryGetValue(u.UserId, out penaltyCount);
+                }
+
+                items.Add(new UserListItemDto
+                {
+                    UserId = u.UserId,
+                    FullName = $"{u.Fname} {u.Lname}",
+                    UserName = u.UserName,
+                    Email = u.Email,
+                    Phone = u.Phone,
+                    Role = userRole,
+                    AccountStatus = u.AccountStatus,
+                    IsBanned = u.IsBanned,
+                    BanEndAt = AppClock.AsUtc(u.BanEndAt),
+                    IsPermanentBan = u.IsPermanentBan,
+                    PriorPenaltyCount = penaltyCount,
+                    AvgRating = avg,
+                    ReviewCount = cnt
+                });
+            }
+
+            return PagedResult<UserListItemDto>.Create(items, totalCount, safePage, safePageSize);
+        }
+
+        public async Task<UserListItemDto> CreateAdminAsync(CreateAdminDto dto, CancellationToken ct = default)
+        {
+            if (dto.DateOfBirth.HasValue)
+            {
+                var today = AppClock.LocalToday;
+                if (dto.DateOfBirth.Value < new DateOnly(1900, 1, 1) || dto.DateOfBirth.Value > today)
+                {
+                    throw new BadRequestException("Date of birth must be between 1900-01-01 and today.");
+                }
+            }
+
+            var normalizedEmail = dto.Email.Trim().ToLowerInvariant();
+            var normalizedUserName = dto.UserName.Trim();
+
+            var emailExists = await _context.Users
+                .AsNoTracking()
+                .AnyAsync(u => u.Email == normalizedEmail, ct);
+
+            if (emailExists)
+            {
+                throw new ConflictException("Email already exists.");
+            }
+
+            var userNameExists = await _context.Users
+                .AsNoTracking()
+                .AnyAsync(u => u.UserName == normalizedUserName, ct);
+
+            if (userNameExists)
+            {
+                throw new ConflictException("Username already exists.");
+            }
+
+            await using var transaction = await _context.Database.BeginTransactionAsync(ct);
+
+            string? phone = null;
+            if (!string.IsNullOrWhiteSpace(dto.Phone))
+            {
+                phone = dto.Phone.Trim();
+            }
+
+            var user = new User
+            {
+                Fname = dto.FName.Trim(),
+                Lname = dto.LName.Trim(),
+                UserName = normalizedUserName,
+                Email = normalizedEmail,
+                Phone = phone,
+                DateOfBirth = dto.DateOfBirth,
+                AccountStatus = "Active",
+                IsBanned = false,
+                IsPermanentBan = false,
+                BanEndAt = null
+            };
+            user.Password = _tokenService.HashPassword(user, dto.Password);
+
+            _context.Users.Add(user);
+            await _context.SaveChangesAsync(ct);
+
+            _context.Admins.Add(new Admin { UserId = user.UserId });
+
+            await _context.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+
+            _logger.LogInformation("Created new Admin account User {UserId} ({UserName}).", user.UserId, user.UserName);
 
             return new UserListItemDto
             {
-                UserId = u.UserId,
-                FullName = $"{u.Fname} {u.Lname}",
-                UserName = u.UserName,
-                Email = u.Email,
-                Phone = u.Phone,
-                Role = userRole,
-                AccountStatus = u.AccountStatus,
-                IsBanned = u.IsBanned,
-                BanEndAt = AppClock.AsUtc(u.BanEndAt),
-                IsPermanentBan = u.IsPermanentBan,
-                PriorPenaltyCount = penaltyCount,
-                AvgRating = avg,
-                ReviewCount = cnt
+                UserId = user.UserId,
+                FullName = $"{user.Fname} {user.Lname}",
+                UserName = user.UserName,
+                Email = user.Email,
+                Phone = user.Phone,
+                Role = "Admin",
+                AccountStatus = user.AccountStatus,
+                IsBanned = false,
+                IsPermanentBan = false,
+                PriorPenaltyCount = 0
             };
-        }).ToList();
-
-        return PagedResult<UserListItemDto>.Create(items, totalCount, safePage, safePageSize);
-    }
-
-    public async Task<UserListItemDto> CreateAdminAsync(CreateAdminDto dto, CancellationToken ct = default)
-    {
-        if (dto.DateOfBirth.HasValue)
-        {
-            var today = AppClock.LocalToday;
-            if (dto.DateOfBirth.Value < new DateOnly(1900, 1, 1) || dto.DateOfBirth.Value > today)
-                throw new BadRequestException("Date of birth must be between 1900-01-01 and today.");
         }
 
-        var normalizedEmail = dto.Email.Trim().ToLowerInvariant();
-        var normalizedUserName = dto.UserName.Trim();
-
-        if (await _context.Users.AsNoTracking().AnyAsync(u => u.Email == normalizedEmail, ct))
-            throw new ConflictException("Email already exists.");
-
-        if (await _context.Users.AsNoTracking().AnyAsync(u => u.UserName == normalizedUserName, ct))
-            throw new ConflictException("Username already exists.");
-
-        await using var transaction = await _context.Database.BeginTransactionAsync(ct);
-
-        var user = new User
+        public async Task<UserListItemDto> UpdateUserStatusAsync(
+            int targetUserId,
+            int actingAdminId,
+            UpdateUserStatusDto dto,
+            CancellationToken ct = default)
         {
-            Fname = dto.FName.Trim(),
-            Lname = dto.LName.Trim(),
-            UserName = normalizedUserName,
-            Email = normalizedEmail,
-            Phone = string.IsNullOrWhiteSpace(dto.Phone) ? null : dto.Phone.Trim(),
-            DateOfBirth = dto.DateOfBirth,
-            AccountStatus = "Active",
-            IsBanned = false,
-            IsPermanentBan = false,
-            BanEndAt = null
-        };
-        user.Password = _tokenService.HashPassword(user, dto.Password);
+            if (targetUserId == actingAdminId)
+            {
+                throw new BadRequestException("You cannot modify your own account status.");
+            }
 
-        _context.Users.Add(user);
-        await _context.SaveChangesAsync(ct);
+            var rawStatus = dto.Status?.Trim() ?? string.Empty;
+            if (rawStatus.Equals("Banned", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new BadRequestException("To ban a user, use the Ban User workflow (requires at least one prior non-ban penalty).");
+            }
 
-        _context.Admins.Add(new Admin { UserId = user.UserId });
+            if (!AllowedAdminStatuses.TryGetValue(rawStatus, out var normalizedStatus))
+            {
+                throw new BadRequestException("Account status must be 'Active', 'Suspended', or 'Deactivated'.");
+            }
 
-        await _context.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
+            var user = await _context.Users
+                .Include(u => u.Admin)
+                .Include(u => u.Landlord)
+                .Include(u => u.Tenant)
+                .FirstOrDefaultAsync(u => u.UserId == targetUserId, ct);
 
-        _logger.LogInformation("Created new Admin account User {UserId} ({UserName}).", user.UserId, user.UserName);
+            if (user == null)
+            {
+                throw new NotFoundException("User not found.");
+            }
 
-        return new UserListItemDto
-        {
-            UserId = user.UserId,
-            FullName = $"{user.Fname} {user.Lname}",
-            UserName = user.UserName,
-            Email = user.Email,
-            Phone = user.Phone,
-            Role = "Admin",
-            AccountStatus = user.AccountStatus,
-            IsBanned = false,
-            IsPermanentBan = false,
-            PriorPenaltyCount = 0
-        };
-    }
+            if (user.Admin != null)
+            {
+                throw new ForbiddenException("Cannot change the account status of an administrator account.");
+            }
 
-    public async Task<UserListItemDto> UpdateUserStatusAsync(
-        int targetUserId,
-        int actingAdminId,
-        UpdateUserStatusDto dto,
-        CancellationToken ct = default)
-    {
-        if (targetUserId == actingAdminId)
-            throw new BadRequestException("You cannot modify your own account status.");
+            if (user.IsBanned)
+            {
+                throw new BadRequestException("This user is currently banned. Lift their active ban before updating account status.");
+            }
 
-        var rawStatus = dto.Status?.Trim() ?? string.Empty;
-        if (rawStatus.Equals("Banned", StringComparison.OrdinalIgnoreCase))
-            throw new BadRequestException("To ban a user, use the Ban User workflow (requires at least one prior non-ban penalty).");
+            user.AccountStatus = normalizedStatus;
+            await _context.SaveChangesAsync(ct);
+            _userAuthCache.Evict(user.UserId);
 
-        if (!AllowedAdminStatuses.TryGetValue(rawStatus, out var normalizedStatus))
-            throw new BadRequestException("Account status must be 'Active', 'Suspended', or 'Deactivated'.");
+            _logger.LogInformation(
+                "Admin {AdminId} updated User {TargetUserId} AccountStatus to {Status}.",
+                actingAdminId,
+                targetUserId,
+                normalizedStatus);
 
-        var user = await _context.Users
-            .Include(u => u.Admin)
-            .Include(u => u.Landlord)
-            .Include(u => u.Tenant)
-            .FirstOrDefaultAsync(u => u.UserId == targetUserId, ct);
+            var priorPenaltyCount = await _context.Penalties
+                .AsNoTracking()
+                .CountAsync(p => (p.TenantId == user.UserId || p.LandlordId == user.UserId) && p.Type != "Ban", ct);
 
-        if (user == null)
-            throw new NotFoundException("User not found.");
+            var role = ResolveRole(user.Admin != null, user.Landlord != null, user.Tenant != null);
 
-        if (user.Admin != null)
-            throw new ForbiddenException("Cannot change the account status of an administrator account.");
-
-        if (user.IsBanned)
-            throw new BadRequestException("This user is currently banned. Lift their active ban before updating account status.");
-
-        user.AccountStatus = normalizedStatus;
-        await _context.SaveChangesAsync(ct);
-        _userAuthCache.Evict(user.UserId);
-
-        _logger.LogInformation(
-            "Admin {AdminId} updated User {TargetUserId} AccountStatus to {Status}.",
-            actingAdminId,
-            targetUserId,
-            normalizedStatus);
-
-        var priorPenaltyCount = await _context.Penalties
-            .AsNoTracking()
-            .CountAsync(p => (p.TenantId == user.UserId || p.LandlordId == user.UserId) && p.Type != "Ban", ct);
-
-        var role = user.Landlord != null ? "Landlord"
-                 : user.Tenant != null ? "Tenant"
-                 : "Unknown";
-
-        return new UserListItemDto
-        {
-            UserId = user.UserId,
-            FullName = $"{user.Fname} {user.Lname}",
-            UserName = user.UserName,
-            Email = user.Email,
-            Phone = user.Phone,
-            Role = role,
-            AccountStatus = user.AccountStatus,
-            IsBanned = user.IsBanned,
-            BanEndAt = AppClock.AsUtc(user.BanEndAt),
-            IsPermanentBan = user.IsPermanentBan,
-            PriorPenaltyCount = priorPenaltyCount
-        };
+            return new UserListItemDto
+            {
+                UserId = user.UserId,
+                FullName = $"{user.Fname} {user.Lname}",
+                UserName = user.UserName,
+                Email = user.Email,
+                Phone = user.Phone,
+                Role = role,
+                AccountStatus = user.AccountStatus,
+                IsBanned = user.IsBanned,
+                BanEndAt = AppClock.AsUtc(user.BanEndAt),
+                IsPermanentBan = user.IsPermanentBan,
+                PriorPenaltyCount = priorPenaltyCount
+            };
+        }
     }
 }
