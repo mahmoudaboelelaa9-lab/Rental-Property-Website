@@ -68,6 +68,16 @@ namespace Rental_Property_website.Services.Implementations
             return result;
         }
 
+        private static string NormalizeGroupLabel(string? value, string fallback)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return fallback;
+            }
+
+            return value.Trim();
+        }
+
         private static RatingBenchmarkGroupDto BuildRatingStats(string entityType, List<RatedEntityItemDto> rows)
         {
             if (rows.Count == 0)
@@ -75,12 +85,20 @@ namespace Rental_Property_website.Services.Implementations
                 return new RatingBenchmarkGroupDto { EntityType = entityType };
             }
 
+            var totalReviews = rows.Sum(r => r.ReviewCount);
+            var weightedAvg = 0m;
+            if (totalReviews > 0)
+            {
+                var weightedSum = rows.Sum(r => r.AvgRating * r.ReviewCount);
+                weightedAvg = decimal.Round(weightedSum / totalReviews, 2);
+            }
+
             return new RatingBenchmarkGroupDto
             {
                 EntityType = entityType,
                 RatedCount = rows.Count,
-                TotalReviews = rows.Sum(r => r.ReviewCount),
-                AvgRating = decimal.Round(rows.Average(r => r.AvgRating), 2),
+                TotalReviews = totalReviews,
+                AvgRating = weightedAvg,
                 MinRating = decimal.Round(rows.Min(r => r.AvgRating), 2),
                 MaxRating = decimal.Round(rows.Max(r => r.AvgRating), 2)
             };
@@ -212,7 +230,37 @@ namespace Rental_Property_website.Services.Implementations
                 invQuery = invQuery.Where(i => i.IssueDate <= query.To.Value);
             }
 
-            var invoices = await invQuery
+            var rawInvoices = await invQuery
+                .Select(i => new
+                {
+                    i.InvoiceId,
+                    i.IssueDate,
+                    i.DueDate,
+                    i.AmountToPay,
+                    i.Status
+                })
+                .ToListAsync(ct);
+
+            var paidByInvoice = new Dictionary<int, decimal>();
+            if (rawInvoices.Count > 0)
+            {
+                var invoiceIds = rawInvoices.Select(i => i.InvoiceId).ToList();
+                var invPaidQuery = _context.RentPayments
+                    .AsNoTracking()
+                    .Where(p => p.Status == "Completed" && invoiceIds.Contains(p.InvoiceId));
+
+                if (query.To.HasValue)
+                {
+                    invPaidQuery = invPaidQuery.Where(p => p.PaymentDate <= query.To.Value);
+                }
+
+                paidByInvoice = await invPaidQuery
+                    .GroupBy(p => p.InvoiceId)
+                    .Select(g => new { InvoiceId = g.Key, Paid = g.Sum(x => x.AmountPaid) })
+                    .ToDictionaryAsync(x => x.InvoiceId, x => x.Paid, ct);
+            }
+
+            var invoices = rawInvoices
                 .Select(i => new
                 {
                     i.InvoiceId,
@@ -220,13 +268,11 @@ namespace Rental_Property_website.Services.Implementations
                     i.DueDate,
                     i.AmountToPay,
                     i.Status,
-                    PaidAmount = i.RentPayments
-                        .Where(p => p.Status == "Completed")
-                        .Sum(p => (decimal?)p.AmountPaid) ?? 0m
+                    PaidAmount = paidByInvoice.GetValueOrDefault(i.InvoiceId)
                 })
-                .ToListAsync(ct);
+                .ToList();
 
-            var todayUtc = DateOnly.FromDateTime(DateTime.UtcNow);
+            var todayLocal = AppClock.LocalToday;
             var count = payments.Count;
 
             var totalCollected = 0m;
@@ -249,7 +295,7 @@ namespace Rental_Property_website.Services.Implementations
                 .Where(i =>
                     i.AmountToPay > i.PaidAmount
                     && (i.Status == "Overdue"
-                        || ((i.Status == "Unpaid" || i.Status == "Partially Paid") && i.DueDate < todayUtc)))
+                        || ((i.Status == "Unpaid" || i.Status == "Partially Paid") && i.DueDate < todayLocal)))
                 .ToList();
 
             var overdueBalance = decimal.Round(
@@ -314,19 +360,14 @@ namespace Rental_Property_website.Services.Implementations
                 .ToListAsync(ct);
 
             var total = props.Count;
-            var districtGroups = props.GroupBy(p =>
-            {
-                if (string.IsNullOrWhiteSpace(p.District))
-                {
-                    return "Unspecified";
-                }
-
-                return p.District.Trim();
-            });
+            var districtGroups = props.GroupBy(
+                p => NormalizeGroupLabel(p.District, "Unspecified"),
+                StringComparer.OrdinalIgnoreCase);
 
             var districts = new List<DistrictPricingItemDto>();
             foreach (var group in districtGroups)
             {
+                var districtLabel = NormalizeGroupLabel(group.First().District, "Unspecified");
                 var totalSize = group.Sum(x => x.Size);
                 var totalPrice = group.Sum(x => x.Price);
                 var avgPricePerSqm = 0m;
@@ -337,7 +378,7 @@ namespace Rental_Property_website.Services.Implementations
 
                 districts.Add(new DistrictPricingItemDto
                 {
-                    District = group.Key,
+                    District = districtLabel,
                     PropertyCount = group.Count(),
                     MinRent = decimal.Round(group.Min(x => x.Price), 2),
                     MaxRent = decimal.Round(group.Max(x => x.Price), 2),
@@ -349,7 +390,7 @@ namespace Rental_Property_website.Services.Implementations
 
             districts = districts
                 .OrderByDescending(d => d.AvgRent)
-                .ThenBy(d => d.District)
+                .ThenBy(d => d.District, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
             var platformAvgRent = 0m;
@@ -385,19 +426,14 @@ namespace Rental_Property_website.Services.Implementations
                 .Select(p => new { p.District, p.Status })
                 .ToListAsync(ct);
 
-            var districtGroups = props.GroupBy(p =>
-            {
-                if (string.IsNullOrWhiteSpace(p.District))
-                {
-                    return "Unspecified";
-                }
-
-                return p.District.Trim();
-            });
+            var districtGroups = props.GroupBy(
+                p => NormalizeGroupLabel(p.District, "Unspecified"),
+                StringComparer.OrdinalIgnoreCase);
 
             var districts = new List<DistrictOccupancyItemDto>();
             foreach (var group in districtGroups)
             {
+                var districtLabel = NormalizeGroupLabel(group.First().District, "Unspecified");
                 var count = group.Count();
                 var rented = group.Count(x => x.Status == "Rented");
                 var avail = group.Count(x => x.Status == "Available");
@@ -407,7 +443,7 @@ namespace Rental_Property_website.Services.Implementations
 
                 districts.Add(new DistrictOccupancyItemDto
                 {
-                    District = group.Key,
+                    District = districtLabel,
                     TotalProperties = count,
                     RentedCount = rented,
                     AvailableCount = avail,
@@ -421,6 +457,7 @@ namespace Rental_Property_website.Services.Implementations
             districts = districts
                 .OrderByDescending(d => d.OccupancyRatePercent)
                 .ThenByDescending(d => d.TotalProperties)
+                .ThenBy(d => d.District, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
             var totalProps = props.Count;
@@ -526,26 +563,18 @@ namespace Rental_Property_website.Services.Implementations
 
             var reqIds = rows.Select(r => r.ReqId).ToList();
             var recordedExpensesTotal = 0m;
-            var expenseByReq = new Dictionary<int, decimal>();
 
             if (reqIds.Count > 0)
             {
-                var expenseRows = await _context.Expenses
+                var expenseAmounts = await _context.Expenses
                     .AsNoTracking()
                     .Where(e =>
                         (e.MaintenanceReqId != null && reqIds.Contains(e.MaintenanceReqId.Value))
                         || (e.Order != null && e.Order.MaintenanceReqId != null && reqIds.Contains(e.Order.MaintenanceReqId.Value)))
-                    .Select(e => new
-                    {
-                        ReqId = e.MaintenanceReqId ?? e.Order!.MaintenanceReqId!.Value,
-                        e.Amount
-                    })
+                    .Select(e => e.Amount)
                     .ToListAsync(ct);
 
-                recordedExpensesTotal = decimal.Round(expenseRows.Sum(e => e.Amount), 2);
-                expenseByReq = expenseRows
-                    .GroupBy(e => e.ReqId)
-                    .ToDictionary(g => g.Key, g => g.Sum(x => x.Amount));
+                recordedExpensesTotal = decimal.Round(expenseAmounts.Sum(), 2);
             }
 
             var total = rows.Count;
@@ -564,40 +593,38 @@ namespace Rental_Property_website.Services.Implementations
                 .Select(r => r.ActualCost!.Value)
                 .ToList();
 
+            var districtGroups = rows.GroupBy(
+                r => NormalizeGroupLabel(r.District, "Unlinked"),
+                StringComparer.OrdinalIgnoreCase);
+
             var byDistrict = new List<DistrictMaintenanceKpiItemDto>();
-            foreach (var group in rows.GroupBy(r => r.District))
+            foreach (var group in districtGroups)
             {
-                var effectiveCosts = new List<decimal>();
-                foreach (var item in group)
-                {
-                    if (item.ActualCost.HasValue)
-                    {
-                        effectiveCosts.Add(item.ActualCost.Value);
-                    }
-                    else if (expenseByReq.TryGetValue(item.ReqId, out var exp))
-                    {
-                        effectiveCosts.Add(exp);
-                    }
-                }
+                var districtLabel = NormalizeGroupLabel(group.First().District, "Unlinked");
+                var districtActualCosts = group
+                    .Where(item => item.ActualCost.HasValue)
+                    .Select(item => item.ActualCost!.Value)
+                    .ToList();
 
                 var avgDistrictCost = 0m;
-                if (effectiveCosts.Count > 0)
+                if (districtActualCosts.Count > 0)
                 {
-                    avgDistrictCost = decimal.Round(effectiveCosts.Average(), 2);
+                    avgDistrictCost = decimal.Round(districtActualCosts.Average(), 2);
                 }
 
                 byDistrict.Add(new DistrictMaintenanceKpiItemDto
                 {
-                    District = group.Key,
+                    District = districtLabel,
                     RequestCount = group.Count(),
                     ResolvedCount = group.Count(x => x.Status == "Resolved" || x.Status == "Closed"),
-                    TotalCost = decimal.Round(effectiveCosts.Sum(), 2),
+                    TotalCost = decimal.Round(districtActualCosts.Sum(), 2),
                     AvgCost = avgDistrictCost
                 });
             }
 
             byDistrict = byDistrict
                 .OrderByDescending(d => d.RequestCount)
+                .ThenBy(d => d.District, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
             var avgResolutionDays = 0m;
@@ -626,7 +653,9 @@ namespace Rental_Property_website.Services.Implementations
                 new LabelCountInput { Label = "In Progress", Count = inProgressCount },
                 new LabelCountInput { Label = "Resolved", Count = resolvedCount },
                 new LabelCountInput { Label = "Closed", Count = closedCount }
-            };
+            }
+            .Where(s => s.Count > 0)
+            .ToList();
 
             return new M6MaintenanceKpisReportDto
             {
@@ -692,9 +721,14 @@ namespace Rental_Property_website.Services.Implementations
             var totalValue = decimal.Round(orderTotals.Sum(), 2);
 
             var allLineItems = nonCancelled.SelectMany(o => o.Items).ToList();
+            var categoryGroups = allLineItems.GroupBy(
+                i => NormalizeGroupLabel(i.Category, "Uncategorized"),
+                StringComparer.OrdinalIgnoreCase);
+
             var categories = new List<MarketplaceCategoryKpiItemDto>();
-            foreach (var group in allLineItems.GroupBy(i => i.Category))
+            foreach (var group in categoryGroups)
             {
+                var categoryLabel = NormalizeGroupLabel(group.First().Category, "Uncategorized");
                 var spend = group.Sum(x => x.Quantity * x.Price);
                 var avgUnitPrice = 0m;
                 if (group.Any())
@@ -704,7 +738,7 @@ namespace Rental_Property_website.Services.Implementations
 
                 categories.Add(new MarketplaceCategoryKpiItemDto
                 {
-                    Category = group.Key,
+                    Category = categoryLabel,
                     LineItemsCount = group.Count(),
                     TotalQuantity = group.Sum(x => x.Quantity),
                     TotalSpend = decimal.Round(spend, 2),
@@ -715,6 +749,7 @@ namespace Rental_Property_website.Services.Implementations
 
             categories = categories
                 .OrderByDescending(c => c.TotalSpend)
+                .ThenBy(c => c.Category, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
             var avgOrderTotal = 0m;
@@ -806,13 +841,26 @@ namespace Rental_Property_website.Services.Implementations
                     p.Type,
                     p.Amount,
                     p.ComplaintId,
-                    p.IsPermanentBan,
-                    p.BanEndAt,
-                    p.BanStatus
+                    p.Source
                 })
                 .ToListAsync(ct);
 
-            var nowUtc = DateTime.UtcNow;
+            var allBans = await _context.Penalties
+                .AsNoTracking()
+                .Where(p => p.Type == "Ban")
+                .Select(p => new
+                {
+                    p.Type,
+                    p.IsPermanentBan,
+                    p.BanEndAt,
+                    p.BanStatus,
+                    UserIsBanned = p.Tenant != null
+                        ? p.Tenant.User.IsBanned
+                        : (p.Landlord != null && p.Landlord.User.IsBanned)
+                })
+                .ToListAsync(ct);
+
+            var nowUtc = AppClock.UtcNowSeconds;
 
             var resolutionHours = complaints
                 .Where(c => c.ResolvedAt.HasValue)
@@ -820,12 +868,69 @@ namespace Rental_Property_website.Services.Implementations
                 .ToList();
 
             var financialPenalties = penalties.Where(p => p.Type != "Ban").ToList();
-            var directPenalties = financialPenalties.Where(p => p.ComplaintId == null).ToList();
-            var complaintPenalties = financialPenalties.Where(p => p.ComplaintId != null).ToList();
-            var bans = penalties.Where(p => p.Type == "Ban").ToList();
-            var activeBans = bans
-                .Where(b => b.BanStatus == "Active" && (b.IsPermanentBan || !b.BanEndAt.HasValue || b.BanEndAt.Value > nowUtc))
-                .ToList();
+            var directPenalties = new List<decimal>();
+            var complaintPenalties = new List<decimal>();
+
+            foreach (var fp in financialPenalties)
+            {
+                var source = fp.Source;
+                if (string.IsNullOrWhiteSpace(source))
+                {
+                    if (fp.ComplaintId.HasValue)
+                    {
+                        source = "Complaint";
+                    }
+                    else
+                    {
+                        source = "Direct";
+                    }
+                }
+
+                if (string.Equals(source, "Complaint", StringComparison.OrdinalIgnoreCase))
+                {
+                    complaintPenalties.Add(fp.Amount);
+                }
+                else
+                {
+                    directPenalties.Add(fp.Amount);
+                }
+            }
+
+            var bansIssuedInRange = penalties.Count(p => p.Type == "Ban");
+
+            var activeBansCount = 0;
+            var permanentBansCount = 0;
+            var temporaryActiveBansCount = 0;
+
+            foreach (var b in allBans)
+            {
+                if (!string.Equals(b.Type, "Ban", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var effectiveBanStatus = b.BanStatus;
+                if (string.IsNullOrWhiteSpace(effectiveBanStatus))
+                {
+                    effectiveBanStatus = "Active";
+                }
+
+                var isNotExpired = b.IsPermanentBan || !b.BanEndAt.HasValue || b.BanEndAt.Value > nowUtc;
+                if (string.Equals(effectiveBanStatus, "Active", StringComparison.OrdinalIgnoreCase)
+                    && isNotExpired
+                    && b.UserIsBanned)
+                {
+                    activeBansCount++;
+                    if (b.IsPermanentBan)
+                    {
+                        permanentBansCount++;
+                    }
+                    else
+                    {
+                        temporaryActiveBansCount++;
+                    }
+                }
+            }
 
             var totalComplaints = complaints.Count;
             var openC = complaints.Count(c => c.Status == "Open");
@@ -836,7 +941,9 @@ namespace Rental_Property_website.Services.Implementations
             var byRole = complaints
                 .GroupBy(c => c.FiledBy)
                 .Select(g => new LabelCountInput { Label = g.Key, Count = g.Count() })
+                .Where(x => x.Count > 0)
                 .OrderByDescending(x => x.Count)
+                .ThenBy(x => x.Label, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
             var totalFinCount = financialPenalties.Count;
@@ -867,13 +974,17 @@ namespace Rental_Property_website.Services.Implementations
                 new LabelCountInput { Label = "In Progress", Count = progC },
                 new LabelCountInput { Label = "Resolved", Count = resC },
                 new LabelCountInput { Label = "Dismissed", Count = disC }
-            };
+            }
+            .Where(x => x.Count > 0)
+            .ToList();
 
             var penaltySourceInputs = new List<LabelCountInput>
             {
                 new LabelCountInput { Label = "Direct", Count = directPenalties.Count },
                 new LabelCountInput { Label = "Complaint", Count = complaintPenalties.Count }
-            };
+            }
+            .Where(x => x.Count > 0)
+            .ToList();
 
             return new M8GovernanceKpisReportDto
             {
@@ -893,13 +1004,13 @@ namespace Rental_Property_website.Services.Implementations
                 MinFinancialPenaltyAmount = minPenaltyAmount,
                 MaxFinancialPenaltyAmount = maxPenaltyAmount,
                 DirectPenaltiesCount = directPenalties.Count,
-                DirectPenaltiesAmount = decimal.Round(directPenalties.Sum(p => p.Amount), 2),
+                DirectPenaltiesAmount = decimal.Round(directPenalties.Sum(), 2),
                 ComplaintPenaltiesCount = complaintPenalties.Count,
-                ComplaintPenaltiesAmount = decimal.Round(complaintPenalties.Sum(p => p.Amount), 2),
-                TotalBansIssued = bans.Count,
-                ActiveBansCount = activeBans.Count,
-                PermanentBansCount = activeBans.Count(b => b.IsPermanentBan),
-                TemporaryActiveBansCount = activeBans.Count(b => !b.IsPermanentBan),
+                ComplaintPenaltiesAmount = decimal.Round(complaintPenalties.Sum(), 2),
+                TotalBansIssued = bansIssuedInRange,
+                ActiveBansCount = activeBansCount,
+                PermanentBansCount = permanentBansCount,
+                TemporaryActiveBansCount = temporaryActiveBansCount,
                 ComplaintsByStatus = ToShareList(complaintStatusInputs, totalComplaints),
                 ComplaintsByRole = ToShareList(byRole, totalComplaints),
                 PenaltiesBySource = ToShareList(penaltySourceInputs, totalFinCount)
@@ -1120,14 +1231,34 @@ namespace Rental_Property_website.Services.Implementations
             var deposits = leases.Select(l => l.SecurityDeposit).ToList();
             var activeLeases = leases.Count(l => l.Status == "Active" || l.Status == "Pending Termination");
 
-            var funnelBase = Math.Max(1, Math.Max(totalViewings, Math.Max(totalApps, leases.Count)));
+            var viewingsScheduledPercent = 0m;
+            if (totalViewings > 0)
+            {
+                viewingsScheduledPercent = 100m;
+            }
+
+            var viewingsCompletedPercent = Pct(completedViewings, totalViewings);
+
+            var applicationsSubmittedPercent = 0m;
+            if (completedViewings > 0)
+            {
+                applicationsSubmittedPercent = Pct(totalApps, completedViewings);
+            }
+            else if (totalApps > 0)
+            {
+                applicationsSubmittedPercent = 100m;
+            }
+
+            var applicationsApprovedPercent = Pct(approvedApps, totalApps);
+            var leasesFromApprovedPercent = Pct(leases.Count, approvedApps);
+
             var funnel = new List<FunnelStageItemDto>
             {
-                new FunnelStageItemDto { Stage = "Viewings Scheduled", Count = totalViewings, ConversionPercent = Pct(totalViewings, funnelBase) },
-                new FunnelStageItemDto { Stage = "Viewings Completed", Count = completedViewings, ConversionPercent = Pct(completedViewings, funnelBase) },
-                new FunnelStageItemDto { Stage = "Applications Submitted", Count = totalApps, ConversionPercent = Pct(totalApps, funnelBase) },
-                new FunnelStageItemDto { Stage = "Applications Approved", Count = approvedApps, ConversionPercent = Pct(approvedApps, funnelBase) },
-                new FunnelStageItemDto { Stage = "Lease Contracts", Count = leases.Count, ConversionPercent = Pct(leases.Count, funnelBase) }
+                new FunnelStageItemDto { Stage = "Viewings Scheduled", Count = totalViewings, ConversionPercent = viewingsScheduledPercent },
+                new FunnelStageItemDto { Stage = "Viewings Completed", Count = completedViewings, ConversionPercent = viewingsCompletedPercent },
+                new FunnelStageItemDto { Stage = "Applications Submitted", Count = totalApps, ConversionPercent = applicationsSubmittedPercent },
+                new FunnelStageItemDto { Stage = "Applications Approved", Count = approvedApps, ConversionPercent = applicationsApprovedPercent },
+                new FunnelStageItemDto { Stage = "Lease Contracts", Count = leases.Count, ConversionPercent = leasesFromApprovedPercent }
             };
 
             var avgLeaseDurationDays = 0m;
@@ -1355,7 +1486,7 @@ namespace Rental_Property_website.Services.Implementations
                             ("District", x => x.District),
                             ("Total Requests", x => x.RequestCount),
                             ("Resolved/Closed", x => x.ResolvedCount),
-                            ("Total Cost (EGP)", x => x.TotalCost),
+                            ("Total Actual Cost (EGP)", x => x.TotalCost),
                             ("Avg Actual Cost (EGP)", x => x.AvgCost)
                         };
 
@@ -1441,7 +1572,7 @@ namespace Rental_Property_website.Services.Implementations
                         {
                             ("Funnel Stage", x => x.Stage),
                             ("Count", x => x.Count),
-                            ("Conversion %", x => x.ConversionPercent)
+                            ("Step Conversion %", x => x.ConversionPercent)
                         };
 
                         var bytes = CsvExportHelper.BuildCsvBytes(r.FunnelStages, columns);

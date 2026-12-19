@@ -71,12 +71,67 @@ namespace Rental_Property_website.Services.Implementations
             return row;
         }
 
+        private sealed class DistrictStatusTypeGroupKey : IEquatable<DistrictStatusTypeGroupKey>
+        {
+            public string District { get; }
+            public string Status { get; }
+            public string Type { get; }
+
+            public DistrictStatusTypeGroupKey(string district, string status, string type)
+            {
+                District = district;
+                Status = status;
+                Type = type;
+            }
+
+            public bool Equals(DistrictStatusTypeGroupKey? other)
+            {
+                if (other == null)
+                {
+                    return false;
+                }
+
+                return string.Equals(District, other.District, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(Status, other.Status, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(Type, other.Type, StringComparison.OrdinalIgnoreCase);
+            }
+
+            public override bool Equals(object? obj)
+            {
+                return Equals(obj as DistrictStatusTypeGroupKey);
+            }
+
+            public override int GetHashCode()
+            {
+                return HashCode.Combine(
+                    StringComparer.OrdinalIgnoreCase.GetHashCode(District),
+                    StringComparer.OrdinalIgnoreCase.GetHashCode(Status),
+                    StringComparer.OrdinalIgnoreCase.GetHashCode(Type));
+            }
+        }
+
+        private static string NormalizeDistrictLabel(string? district, string fallback = "Unspecified")
+        {
+            if (string.IsNullOrWhiteSpace(district))
+            {
+                return fallback;
+            }
+
+            return district.Trim();
+        }
+
         // D1: District Invoices Breakdown (Admin-only)
         private async Task<List<D1DistrictInvoiceRowDto>> QueryDistrictInvoiceRowsAsync(
             DistrictInvoicesReportQuery query,
             CancellationToken ct)
         {
-            var todayUtc = DateOnly.FromDateTime(DateTime.UtcNow);
+            var todayLocal = AppClock.LocalToday;
+            string? requestedStatus = null;
+            if (!string.IsNullOrWhiteSpace(query.Status))
+            {
+                requestedStatus = TenantInvoiceService.NormalizeStatus(query.Status);
+            }
+
             var invQuery = _context.Invoices
                 .AsNoTracking()
                 .AsQueryable();
@@ -85,28 +140,6 @@ namespace Rental_Property_website.Services.Implementations
             {
                 var normalizedDistrict = query.District.Trim().ToLower();
                 invQuery = invQuery.Where(i => i.Lease.Application.Property.District.ToLower().Contains(normalizedDistrict));
-            }
-
-            if (!string.IsNullOrWhiteSpace(query.Status))
-            {
-                var st = TenantInvoiceService.NormalizeStatus(query.Status);
-                switch (st)
-                {
-                    case "Overdue":
-                        invQuery = invQuery.Where(i =>
-                            i.Status == "Overdue"
-                            || ((i.Status == "Unpaid" || i.Status == "Partially Paid") && i.DueDate < todayUtc));
-                        break;
-                    case "Unpaid":
-                        invQuery = invQuery.Where(i => i.Status == "Unpaid" && i.DueDate >= todayUtc);
-                        break;
-                    case "Partially Paid":
-                        invQuery = invQuery.Where(i => i.Status == "Partially Paid" && i.DueDate >= todayUtc);
-                        break;
-                    default:
-                        invQuery = invQuery.Where(i => i.Status == st);
-                        break;
-                }
             }
 
             if (!string.IsNullOrWhiteSpace(query.Type))
@@ -144,21 +177,31 @@ namespace Rental_Property_website.Services.Implementations
             {
                 var effectiveStatus = x.Status;
                 if ((x.Status == "Unpaid" || x.Status == "Partially Paid")
-                    && x.DueDate < todayUtc
+                    && x.DueDate < todayLocal
                     && x.AmountToPay > x.PaidAmount)
                 {
                     effectiveStatus = "Overdue";
                 }
+                else if (x.Status == "Overdue" && x.PaidAmount >= x.AmountToPay)
+                {
+                    effectiveStatus = "Paid";
+                }
+
+                if (requestedStatus != null
+                    && !string.Equals(effectiveStatus, requestedStatus, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
 
                 var balanceDue = 0m;
-                if (effectiveStatus != "Cancelled")
+                if (!string.Equals(effectiveStatus, "Cancelled", StringComparison.OrdinalIgnoreCase))
                 {
                     balanceDue = Math.Max(0m, x.AmountToPay - x.PaidAmount);
                 }
 
                 normalized.Add(new NormalizedDistrictInvoiceRow
                 {
-                    District = x.District,
+                    District = NormalizeDistrictLabel(x.District),
                     Status = effectiveStatus,
                     Type = x.Type,
                     AmountToPay = x.AmountToPay,
@@ -168,12 +211,12 @@ namespace Rental_Property_website.Services.Implementations
             }
 
             var grouped = normalized
-                .GroupBy(x => new { x.District, x.Status, x.Type })
+                .GroupBy(x => new DistrictStatusTypeGroupKey(x.District, x.Status, x.Type))
                 .Select(g => new D1DistrictInvoiceRowDto
                 {
-                    District = g.Key.District,
-                    Status = g.Key.Status,
-                    Type = g.Key.Type,
+                    District = g.First().District,
+                    Status = g.First().Status,
+                    Type = g.First().Type,
                     InvoiceCount = g.Count(),
                     BilledTotal = decimal.Round(g.Sum(x => x.AmountToPay), 2),
                     PaidTotal = decimal.Round(g.Sum(x => x.PaidAmount), 2),
@@ -189,72 +232,123 @@ namespace Rental_Property_website.Services.Implementations
                 case "district":
                     if (asc)
                     {
-                        ordered = grouped.OrderBy(r => r.District).ThenBy(r => r.Status);
+                        ordered = grouped
+                            .OrderBy(r => r.District, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.Status, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.Type, StringComparer.OrdinalIgnoreCase);
                     }
                     else
                     {
-                        ordered = grouped.OrderByDescending(r => r.District).ThenBy(r => r.Status);
+                        ordered = grouped
+                            .OrderByDescending(r => r.District, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.Status, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.Type, StringComparer.OrdinalIgnoreCase);
                     }
                     break;
                 case "status":
                     if (asc)
                     {
-                        ordered = grouped.OrderBy(r => r.Status).ThenBy(r => r.District);
+                        ordered = grouped
+                            .OrderBy(r => r.Status, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.District, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.Type, StringComparer.OrdinalIgnoreCase);
                     }
                     else
                     {
-                        ordered = grouped.OrderByDescending(r => r.Status).ThenBy(r => r.District);
+                        ordered = grouped
+                            .OrderByDescending(r => r.Status, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.District, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.Type, StringComparer.OrdinalIgnoreCase);
                     }
                     break;
                 case "type":
                     if (asc)
                     {
-                        ordered = grouped.OrderBy(r => r.Type).ThenBy(r => r.District);
+                        ordered = grouped
+                            .OrderBy(r => r.Type, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.District, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.Status, StringComparer.OrdinalIgnoreCase);
                     }
                     else
                     {
-                        ordered = grouped.OrderByDescending(r => r.Type).ThenBy(r => r.District);
+                        ordered = grouped
+                            .OrderByDescending(r => r.Type, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.District, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.Status, StringComparer.OrdinalIgnoreCase);
                     }
                     break;
                 case "count":
                 case "invoicecount":
                     if (asc)
                     {
-                        ordered = grouped.OrderBy(r => r.InvoiceCount);
+                        ordered = grouped
+                            .OrderBy(r => r.InvoiceCount)
+                            .ThenBy(r => r.District, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.Status, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.Type, StringComparer.OrdinalIgnoreCase);
                     }
                     else
                     {
-                        ordered = grouped.OrderByDescending(r => r.InvoiceCount);
+                        ordered = grouped
+                            .OrderByDescending(r => r.InvoiceCount)
+                            .ThenBy(r => r.District, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.Status, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.Type, StringComparer.OrdinalIgnoreCase);
                     }
                     break;
                 case "paidtotal":
                     if (asc)
                     {
-                        ordered = grouped.OrderBy(r => r.PaidTotal);
+                        ordered = grouped
+                            .OrderBy(r => r.PaidTotal)
+                            .ThenBy(r => r.District, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.Status, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.Type, StringComparer.OrdinalIgnoreCase);
                     }
                     else
                     {
-                        ordered = grouped.OrderByDescending(r => r.PaidTotal);
+                        ordered = grouped
+                            .OrderByDescending(r => r.PaidTotal)
+                            .ThenBy(r => r.District, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.Status, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.Type, StringComparer.OrdinalIgnoreCase);
                     }
                     break;
                 case "balancedue":
                     if (asc)
                     {
-                        ordered = grouped.OrderBy(r => r.BalanceDue);
+                        ordered = grouped
+                            .OrderBy(r => r.BalanceDue)
+                            .ThenBy(r => r.District, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.Status, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.Type, StringComparer.OrdinalIgnoreCase);
                     }
                     else
                     {
-                        ordered = grouped.OrderByDescending(r => r.BalanceDue);
+                        ordered = grouped
+                            .OrderByDescending(r => r.BalanceDue)
+                            .ThenBy(r => r.District, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.Status, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.Type, StringComparer.OrdinalIgnoreCase);
                     }
                     break;
+                case "billedtotal":
                 default:
                     if (asc)
                     {
-                        ordered = grouped.OrderBy(r => r.BilledTotal).ThenBy(r => r.District);
+                        ordered = grouped
+                            .OrderBy(r => r.BilledTotal)
+                            .ThenBy(r => r.District, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.Status, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.Type, StringComparer.OrdinalIgnoreCase);
                     }
                     else
                     {
-                        ordered = grouped.OrderByDescending(r => r.BilledTotal).ThenBy(r => r.District);
+                        ordered = grouped
+                            .OrderByDescending(r => r.BilledTotal)
+                            .ThenBy(r => r.District, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.Status, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.Type, StringComparer.OrdinalIgnoreCase);
                     }
                     break;
             }
@@ -267,25 +361,29 @@ namespace Rental_Property_website.Services.Implementations
             CancellationToken ct = default)
         {
             var rows = await QueryDistrictInvoiceRowsAsync(query, ct);
+            var nonCancelledRows = rows
+                .Where(r => !string.Equals(r.Status, "Cancelled", StringComparison.OrdinalIgnoreCase))
+                .ToList();
 
             var summary = new D1DistrictInvoiceSummaryDto
             {
                 TotalInvoices = rows.Sum(r => r.InvoiceCount),
-                TotalBilled = decimal.Round(rows.Sum(r => r.BilledTotal), 2),
-                TotalPaid = decimal.Round(rows.Sum(r => r.PaidTotal), 2),
-                TotalBalanceDue = decimal.Round(rows.Sum(r => r.BalanceDue), 2)
+                TotalBilled = decimal.Round(nonCancelledRows.Sum(r => r.BilledTotal), 2),
+                TotalPaid = decimal.Round(nonCancelledRows.Sum(r => r.PaidTotal), 2),
+                TotalBalanceDue = decimal.Round(nonCancelledRows.Sum(r => r.BalanceDue), 2)
             };
 
-            var districtChart = rows
-                .GroupBy(r => r.District)
+            var districtChart = nonCancelledRows
+                .GroupBy(r => r.District, StringComparer.OrdinalIgnoreCase)
                 .Select(g => new DistrictBillingChartItemDto
                 {
-                    District = g.Key,
+                    District = g.First().District,
                     BilledTotal = decimal.Round(g.Sum(x => x.BilledTotal), 2),
                     PaidTotal = decimal.Round(g.Sum(x => x.PaidTotal), 2),
                     BalanceDue = decimal.Round(g.Sum(x => x.BalanceDue), 2)
                 })
                 .OrderByDescending(c => c.BilledTotal)
+                .ThenBy(c => c.District, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
             var pageRows = rows.Skip(query.Skip).Take(query.PageSize).ToList();
@@ -559,51 +657,178 @@ namespace Rental_Property_website.Services.Implementations
                 case "propertyaddress":
                     if (asc)
                     {
-                        ordered = computed.OrderBy(r => r.PropertyAddress).ThenByDescending(r => r.YearMonth);
+                        ordered = computed
+                            .OrderBy(r => r.PropertyAddress, StringComparer.OrdinalIgnoreCase)
+                            .ThenByDescending(r => r.YearMonth)
+                            .ThenBy(r => r.PropertyId);
                     }
                     else
                     {
-                        ordered = computed.OrderByDescending(r => r.PropertyAddress).ThenByDescending(r => r.YearMonth);
+                        ordered = computed
+                            .OrderByDescending(r => r.PropertyAddress, StringComparer.OrdinalIgnoreCase)
+                            .ThenByDescending(r => r.YearMonth)
+                            .ThenBy(r => r.PropertyId);
+                    }
+                    break;
+                case "district":
+                    if (asc)
+                    {
+                        ordered = computed
+                            .OrderBy(r => r.District, StringComparer.OrdinalIgnoreCase)
+                            .ThenByDescending(r => r.YearMonth)
+                            .ThenBy(r => r.PropertyAddress, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.PropertyId);
+                    }
+                    else
+                    {
+                        ordered = computed
+                            .OrderByDescending(r => r.District, StringComparer.OrdinalIgnoreCase)
+                            .ThenByDescending(r => r.YearMonth)
+                            .ThenBy(r => r.PropertyAddress, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.PropertyId);
                     }
                     break;
                 case "rentcollected":
                     if (asc)
                     {
-                        ordered = computed.OrderBy(r => r.RentCollected);
+                        ordered = computed
+                            .OrderBy(r => r.RentCollected)
+                            .ThenByDescending(r => r.YearMonth)
+                            .ThenBy(r => r.PropertyAddress, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.PropertyId);
                     }
                     else
                     {
-                        ordered = computed.OrderByDescending(r => r.RentCollected);
+                        ordered = computed
+                            .OrderByDescending(r => r.RentCollected)
+                            .ThenByDescending(r => r.YearMonth)
+                            .ThenBy(r => r.PropertyAddress, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.PropertyId);
+                    }
+                    break;
+                case "maintenanceexpenses":
+                    if (asc)
+                    {
+                        ordered = computed
+                            .OrderBy(r => r.MaintenanceExpenses)
+                            .ThenByDescending(r => r.YearMonth)
+                            .ThenBy(r => r.PropertyAddress, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.PropertyId);
+                    }
+                    else
+                    {
+                        ordered = computed
+                            .OrderByDescending(r => r.MaintenanceExpenses)
+                            .ThenByDescending(r => r.YearMonth)
+                            .ThenBy(r => r.PropertyAddress, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.PropertyId);
+                    }
+                    break;
+                case "serviceorderexpenses":
+                    if (asc)
+                    {
+                        ordered = computed
+                            .OrderBy(r => r.ServiceOrderExpenses)
+                            .ThenByDescending(r => r.YearMonth)
+                            .ThenBy(r => r.PropertyAddress, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.PropertyId);
+                    }
+                    else
+                    {
+                        ordered = computed
+                            .OrderByDescending(r => r.ServiceOrderExpenses)
+                            .ThenByDescending(r => r.YearMonth)
+                            .ThenBy(r => r.PropertyAddress, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.PropertyId);
+                    }
+                    break;
+                case "penaltyexpenses":
+                    if (asc)
+                    {
+                        ordered = computed
+                            .OrderBy(r => r.PenaltyExpenses)
+                            .ThenByDescending(r => r.YearMonth)
+                            .ThenBy(r => r.PropertyAddress, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.PropertyId);
+                    }
+                    else
+                    {
+                        ordered = computed
+                            .OrderByDescending(r => r.PenaltyExpenses)
+                            .ThenByDescending(r => r.YearMonth)
+                            .ThenBy(r => r.PropertyAddress, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.PropertyId);
+                    }
+                    break;
+                case "otherexpenses":
+                    if (asc)
+                    {
+                        ordered = computed
+                            .OrderBy(r => r.OtherExpenses)
+                            .ThenByDescending(r => r.YearMonth)
+                            .ThenBy(r => r.PropertyAddress, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.PropertyId);
+                    }
+                    else
+                    {
+                        ordered = computed
+                            .OrderByDescending(r => r.OtherExpenses)
+                            .ThenByDescending(r => r.YearMonth)
+                            .ThenBy(r => r.PropertyAddress, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.PropertyId);
                     }
                     break;
                 case "totalexpenses":
                     if (asc)
                     {
-                        ordered = computed.OrderBy(r => r.TotalExpenses);
+                        ordered = computed
+                            .OrderBy(r => r.TotalExpenses)
+                            .ThenByDescending(r => r.YearMonth)
+                            .ThenBy(r => r.PropertyAddress, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.PropertyId);
                     }
                     else
                     {
-                        ordered = computed.OrderByDescending(r => r.TotalExpenses);
+                        ordered = computed
+                            .OrderByDescending(r => r.TotalExpenses)
+                            .ThenByDescending(r => r.YearMonth)
+                            .ThenBy(r => r.PropertyAddress, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.PropertyId);
                     }
                     break;
                 case "netcashflow":
                     if (asc)
                     {
-                        ordered = computed.OrderBy(r => r.NetCashFlow);
+                        ordered = computed
+                            .OrderBy(r => r.NetCashFlow)
+                            .ThenByDescending(r => r.YearMonth)
+                            .ThenBy(r => r.PropertyAddress, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.PropertyId);
                     }
                     else
                     {
-                        ordered = computed.OrderByDescending(r => r.NetCashFlow);
+                        ordered = computed
+                            .OrderByDescending(r => r.NetCashFlow)
+                            .ThenByDescending(r => r.YearMonth)
+                            .ThenBy(r => r.PropertyAddress, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.PropertyId);
                     }
                     break;
+                case "yearmonth":
                 default:
                     if (asc)
                     {
-                        ordered = computed.OrderBy(r => r.YearMonth).ThenBy(r => r.PropertyAddress);
+                        ordered = computed
+                            .OrderBy(r => r.YearMonth)
+                            .ThenBy(r => r.PropertyAddress, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.PropertyId);
                     }
                     else
                     {
-                        ordered = computed.OrderByDescending(r => r.YearMonth).ThenBy(r => r.PropertyAddress);
+                        ordered = computed
+                            .OrderByDescending(r => r.YearMonth)
+                            .ThenBy(r => r.PropertyAddress, StringComparer.OrdinalIgnoreCase)
+                            .ThenBy(r => r.PropertyId);
                     }
                     break;
             }
@@ -668,12 +893,12 @@ namespace Rental_Property_website.Services.Implementations
 
             var totalExp = await expQuery.SumAsync(e => (decimal?)e.Amount, ct) ?? 0m;
 
-            var todayUtc = DateOnly.FromDateTime(DateTime.UtcNow);
+            var todayLocal = AppClock.LocalToday;
             var overdueQuery = _context.Invoices
                 .AsNoTracking()
                 .Where(i =>
                     i.Lease.Application.Property.LandlordId == landlordId
-                    && (i.Status == "Overdue" || ((i.Status == "Unpaid" || i.Status == "Partially Paid") && i.DueDate < todayUtc)));
+                    && (i.Status == "Overdue" || ((i.Status == "Unpaid" || i.Status == "Partially Paid") && i.DueDate < todayLocal)));
 
             if (propertyId.HasValue)
             {
@@ -820,8 +1045,8 @@ namespace Rental_Property_website.Services.Implementations
 
             if (!string.IsNullOrWhiteSpace(query.Status))
             {
-                var st = query.Status.Trim();
-                reqQuery = reqQuery.Where(m => m.Status == st);
+                var normalizedStatus = query.Status.Trim().ToLower();
+                reqQuery = reqQuery.Where(m => m.Status.ToLower() == normalizedStatus);
             }
 
             if (query.From.HasValue)
@@ -930,53 +1155,180 @@ namespace Rental_Property_website.Services.Implementations
                 case "propertyaddress":
                     if (asc)
                     {
-                        ordered = rows.OrderBy(r => r.PropertyAddress).ThenByDescending(r => r.RequestDate);
+                        ordered = rows
+                            .OrderBy(r => r.PropertyAddress, StringComparer.OrdinalIgnoreCase)
+                            .ThenByDescending(r => r.RequestDate)
+                            .ThenByDescending(r => r.ReqId);
                     }
                     else
                     {
-                        ordered = rows.OrderByDescending(r => r.PropertyAddress).ThenByDescending(r => r.RequestDate);
+                        ordered = rows
+                            .OrderByDescending(r => r.PropertyAddress, StringComparer.OrdinalIgnoreCase)
+                            .ThenByDescending(r => r.RequestDate)
+                            .ThenByDescending(r => r.ReqId);
+                    }
+                    break;
+                case "district":
+                    if (asc)
+                    {
+                        ordered = rows
+                            .OrderBy(r => r.District, StringComparer.OrdinalIgnoreCase)
+                            .ThenByDescending(r => r.RequestDate)
+                            .ThenByDescending(r => r.ReqId);
+                    }
+                    else
+                    {
+                        ordered = rows
+                            .OrderByDescending(r => r.District, StringComparer.OrdinalIgnoreCase)
+                            .ThenByDescending(r => r.RequestDate)
+                            .ThenByDescending(r => r.ReqId);
+                    }
+                    break;
+                case "landlordname":
+                    if (asc)
+                    {
+                        ordered = rows
+                            .OrderBy(r => r.LandlordName, StringComparer.OrdinalIgnoreCase)
+                            .ThenByDescending(r => r.RequestDate)
+                            .ThenByDescending(r => r.ReqId);
+                    }
+                    else
+                    {
+                        ordered = rows
+                            .OrderByDescending(r => r.LandlordName, StringComparer.OrdinalIgnoreCase)
+                            .ThenByDescending(r => r.RequestDate)
+                            .ThenByDescending(r => r.ReqId);
+                    }
+                    break;
+                case "tenantname":
+                    if (asc)
+                    {
+                        ordered = rows
+                            .OrderBy(r => r.TenantName, StringComparer.OrdinalIgnoreCase)
+                            .ThenByDescending(r => r.RequestDate)
+                            .ThenByDescending(r => r.ReqId);
+                    }
+                    else
+                    {
+                        ordered = rows
+                            .OrderByDescending(r => r.TenantName, StringComparer.OrdinalIgnoreCase)
+                            .ThenByDescending(r => r.RequestDate)
+                            .ThenByDescending(r => r.ReqId);
                     }
                     break;
                 case "status":
                     if (asc)
                     {
-                        ordered = rows.OrderBy(r => r.Status).ThenByDescending(r => r.RequestDate);
+                        ordered = rows
+                            .OrderBy(r => r.Status, StringComparer.OrdinalIgnoreCase)
+                            .ThenByDescending(r => r.RequestDate)
+                            .ThenByDescending(r => r.ReqId);
                     }
                     else
                     {
-                        ordered = rows.OrderByDescending(r => r.Status).ThenByDescending(r => r.RequestDate);
+                        ordered = rows
+                            .OrderByDescending(r => r.Status, StringComparer.OrdinalIgnoreCase)
+                            .ThenByDescending(r => r.RequestDate)
+                            .ThenByDescending(r => r.ReqId);
+                    }
+                    break;
+                case "estimatedcost":
+                    if (asc)
+                    {
+                        ordered = rows
+                            .OrderBy(r => r.EstimatedCost ?? 0m)
+                            .ThenByDescending(r => r.RequestDate)
+                            .ThenByDescending(r => r.ReqId);
+                    }
+                    else
+                    {
+                        ordered = rows
+                            .OrderByDescending(r => r.EstimatedCost ?? 0m)
+                            .ThenByDescending(r => r.RequestDate)
+                            .ThenByDescending(r => r.ReqId);
                     }
                     break;
                 case "actualcost":
                     if (asc)
                     {
-                        ordered = rows.OrderBy(r => r.ActualCost ?? 0m);
+                        ordered = rows
+                            .OrderBy(r => r.ActualCost ?? 0m)
+                            .ThenByDescending(r => r.RequestDate)
+                            .ThenByDescending(r => r.ReqId);
                     }
                     else
                     {
-                        ordered = rows.OrderByDescending(r => r.ActualCost ?? 0m);
+                        ordered = rows
+                            .OrderByDescending(r => r.ActualCost ?? 0m)
+                            .ThenByDescending(r => r.RequestDate)
+                            .ThenByDescending(r => r.ReqId);
                     }
                     break;
                 case "recordedexpense":
                     if (asc)
                     {
-                        ordered = rows.OrderBy(r => r.RecordedExpense);
+                        ordered = rows
+                            .OrderBy(r => r.RecordedExpense)
+                            .ThenByDescending(r => r.RequestDate)
+                            .ThenByDescending(r => r.ReqId);
                     }
                     else
                     {
-                        ordered = rows.OrderByDescending(r => r.RecordedExpense);
+                        ordered = rows
+                            .OrderByDescending(r => r.RecordedExpense)
+                            .ThenByDescending(r => r.RequestDate)
+                            .ThenByDescending(r => r.ReqId);
+                    }
+                    break;
+                case "resolveddate":
+                    if (asc)
+                    {
+                        ordered = rows
+                            .OrderBy(r => r.ResolvedDate ?? DateOnly.MaxValue)
+                            .ThenByDescending(r => r.RequestDate)
+                            .ThenByDescending(r => r.ReqId);
+                    }
+                    else
+                    {
+                        ordered = rows
+                            .OrderByDescending(r => r.ResolvedDate ?? DateOnly.MinValue)
+                            .ThenByDescending(r => r.RequestDate)
+                            .ThenByDescending(r => r.ReqId);
+                    }
+                    break;
+                case "resolutionmethod":
+                    if (asc)
+                    {
+                        ordered = rows
+                            .OrderBy(r => r.ResolutionMethod ?? string.Empty, StringComparer.OrdinalIgnoreCase)
+                            .ThenByDescending(r => r.RequestDate)
+                            .ThenByDescending(r => r.ReqId);
+                    }
+                    else
+                    {
+                        ordered = rows
+                            .OrderByDescending(r => r.ResolutionMethod ?? string.Empty, StringComparer.OrdinalIgnoreCase)
+                            .ThenByDescending(r => r.RequestDate)
+                            .ThenByDescending(r => r.ReqId);
                     }
                     break;
                 case "resolutiondays":
                     if (asc)
                     {
-                        ordered = rows.OrderBy(r => r.ResolutionDays ?? int.MaxValue);
+                        ordered = rows
+                            .OrderBy(r => r.ResolutionDays ?? int.MaxValue)
+                            .ThenByDescending(r => r.RequestDate)
+                            .ThenByDescending(r => r.ReqId);
                     }
                     else
                     {
-                        ordered = rows.OrderByDescending(r => r.ResolutionDays ?? -1);
+                        ordered = rows
+                            .OrderByDescending(r => r.ResolutionDays ?? -1)
+                            .ThenByDescending(r => r.RequestDate)
+                            .ThenByDescending(r => r.ReqId);
                     }
                     break;
+                case "requestdate":
                 default:
                     if (asc)
                     {
@@ -1030,7 +1382,9 @@ namespace Rental_Property_website.Services.Implementations
                     TotalActualCost = decimal.Round(g.Sum(x => x.ActualCost ?? 0m), 2),
                     TotalRecordedExpense = decimal.Round(g.Sum(x => x.RecordedExpense), 2)
                 })
-                .OrderByDescending(c => c.TotalRecordedExpense + c.TotalActualCost)
+                .OrderByDescending(c => Math.Max(c.TotalRecordedExpense, c.TotalActualCost))
+                .ThenByDescending(c => c.RequestsCount)
+                .ThenBy(c => c.PropertyAddress, StringComparer.OrdinalIgnoreCase)
                 .Take(12)
                 .ToList();
 
@@ -1150,13 +1504,15 @@ namespace Rental_Property_website.Services.Implementations
                     || (p.Landlord != null && (
                         (p.Landlord.User.Fname + " " + p.Landlord.User.Lname).ToLower().Contains(token)
                         || p.Landlord.User.UserName.ToLower().Contains(token)))
-                    || (p.Complaint != null && p.Complaint.Lease.Application.Property.Address.ToLower().Contains(token)));
+                    || (p.Complaint != null && p.Complaint.Lease.Application.Property.Address.ToLower().Contains(token))
+                    || (p.Invoice != null && p.Invoice.Lease.Application.Property.Address.ToLower().Contains(token)));
             }
 
             var raw = await penQuery
                 .Select(p => new
                 {
                     p.PenaltyId,
+                    p.ComplaintId,
                     RecipientRole = p.TenantId != null ? "Tenant" : "Landlord",
                     RecipientName = p.Tenant != null
                         ? p.Tenant.User.Fname + " " + p.Tenant.User.Lname
@@ -1165,7 +1521,7 @@ namespace Rental_Property_website.Services.Implementations
                         ? p.Tenant.User.UserName
                         : (p.Landlord != null ? p.Landlord.User.UserName : string.Empty),
                     PenaltyType = p.Type,
-                    Source = p.ComplaintId != null ? "Complaint" : "Direct",
+                    p.Source,
                     IssuingAdminName = p.Admin.User.Fname + " " + p.Admin.User.Lname,
                     p.Reason,
                     p.Amount,
@@ -1180,11 +1536,24 @@ namespace Rental_Property_website.Services.Implementations
                 })
                 .ToListAsync(ct);
 
-            var nowUtc = DateTime.UtcNow;
+            var nowUtc = AppClock.UtcNowSeconds;
 
             var rows = new List<D4GovernanceLedgerRowDto>();
             foreach (var p in raw)
             {
+                var source = p.Source;
+                if (string.IsNullOrWhiteSpace(source))
+                {
+                    if (p.ComplaintId.HasValue)
+                    {
+                        source = "Complaint";
+                    }
+                    else
+                    {
+                        source = "Direct";
+                    }
+                }
+
                 var banSummary = "—";
                 if (p.PenaltyType == "Ban")
                 {
@@ -1204,8 +1573,16 @@ namespace Rental_Property_website.Services.Implementations
                     }
                 }
 
-                var effectiveBanStatus = p.BanStatus ?? "Active";
-                if (effectiveBanStatus == "Active" && !p.IsPermanentBan && p.BanEndAt.HasValue && p.BanEndAt.Value <= nowUtc)
+                var effectiveBanStatus = p.BanStatus;
+                if (string.IsNullOrWhiteSpace(effectiveBanStatus))
+                {
+                    effectiveBanStatus = "Active";
+                }
+
+                if (string.Equals(effectiveBanStatus, "Active", StringComparison.OrdinalIgnoreCase)
+                    && !p.IsPermanentBan
+                    && p.BanEndAt.HasValue
+                    && p.BanEndAt.Value <= nowUtc)
                 {
                     effectiveBanStatus = "Expired";
                 }
@@ -1223,7 +1600,7 @@ namespace Rental_Property_website.Services.Implementations
                     RecipientName = p.RecipientName,
                     RecipientUserName = p.RecipientUserName,
                     PenaltyType = p.PenaltyType,
-                    Source = p.Source,
+                    Source = source,
                     IssuingAdminName = p.IssuingAdminName,
                     Reason = p.Reason,
                     Amount = p.Amount,
@@ -1243,53 +1620,132 @@ namespace Rental_Property_website.Services.Implementations
                 case "recipientrole":
                     if (asc)
                     {
-                        ordered = rows.OrderBy(r => r.RecipientRole).ThenByDescending(r => r.IssuedAt);
+                        ordered = rows
+                            .OrderBy(r => r.RecipientRole, StringComparer.OrdinalIgnoreCase)
+                            .ThenByDescending(r => r.IssuedAt)
+                            .ThenByDescending(r => r.PenaltyId);
                     }
                     else
                     {
-                        ordered = rows.OrderByDescending(r => r.RecipientRole).ThenByDescending(r => r.IssuedAt);
+                        ordered = rows
+                            .OrderByDescending(r => r.RecipientRole, StringComparer.OrdinalIgnoreCase)
+                            .ThenByDescending(r => r.IssuedAt)
+                            .ThenByDescending(r => r.PenaltyId);
                     }
                     break;
                 case "recipientname":
                     if (asc)
                     {
-                        ordered = rows.OrderBy(r => r.RecipientName).ThenByDescending(r => r.IssuedAt);
+                        ordered = rows
+                            .OrderBy(r => r.RecipientName, StringComparer.OrdinalIgnoreCase)
+                            .ThenByDescending(r => r.IssuedAt)
+                            .ThenByDescending(r => r.PenaltyId);
                     }
                     else
                     {
-                        ordered = rows.OrderByDescending(r => r.RecipientName).ThenByDescending(r => r.IssuedAt);
+                        ordered = rows
+                            .OrderByDescending(r => r.RecipientName, StringComparer.OrdinalIgnoreCase)
+                            .ThenByDescending(r => r.IssuedAt)
+                            .ThenByDescending(r => r.PenaltyId);
                     }
                     break;
                 case "penaltytype":
                     if (asc)
                     {
-                        ordered = rows.OrderBy(r => r.PenaltyType).ThenByDescending(r => r.IssuedAt);
+                        ordered = rows
+                            .OrderBy(r => r.PenaltyType, StringComparer.OrdinalIgnoreCase)
+                            .ThenByDescending(r => r.IssuedAt)
+                            .ThenByDescending(r => r.PenaltyId);
                     }
                     else
                     {
-                        ordered = rows.OrderByDescending(r => r.PenaltyType).ThenByDescending(r => r.IssuedAt);
+                        ordered = rows
+                            .OrderByDescending(r => r.PenaltyType, StringComparer.OrdinalIgnoreCase)
+                            .ThenByDescending(r => r.IssuedAt)
+                            .ThenByDescending(r => r.PenaltyId);
                     }
                     break;
                 case "source":
                     if (asc)
                     {
-                        ordered = rows.OrderBy(r => r.Source).ThenByDescending(r => r.IssuedAt);
+                        ordered = rows
+                            .OrderBy(r => r.Source, StringComparer.OrdinalIgnoreCase)
+                            .ThenByDescending(r => r.IssuedAt)
+                            .ThenByDescending(r => r.PenaltyId);
                     }
                     else
                     {
-                        ordered = rows.OrderByDescending(r => r.Source).ThenByDescending(r => r.IssuedAt);
+                        ordered = rows
+                            .OrderByDescending(r => r.Source, StringComparer.OrdinalIgnoreCase)
+                            .ThenByDescending(r => r.IssuedAt)
+                            .ThenByDescending(r => r.PenaltyId);
+                    }
+                    break;
+                case "issuingadminname":
+                    if (asc)
+                    {
+                        ordered = rows
+                            .OrderBy(r => r.IssuingAdminName, StringComparer.OrdinalIgnoreCase)
+                            .ThenByDescending(r => r.IssuedAt)
+                            .ThenByDescending(r => r.PenaltyId);
+                    }
+                    else
+                    {
+                        ordered = rows
+                            .OrderByDescending(r => r.IssuingAdminName, StringComparer.OrdinalIgnoreCase)
+                            .ThenByDescending(r => r.IssuedAt)
+                            .ThenByDescending(r => r.PenaltyId);
+                    }
+                    break;
+                case "propertyaddress":
+                    if (asc)
+                    {
+                        ordered = rows
+                            .OrderBy(r => r.PropertyAddress ?? string.Empty, StringComparer.OrdinalIgnoreCase)
+                            .ThenByDescending(r => r.IssuedAt)
+                            .ThenByDescending(r => r.PenaltyId);
+                    }
+                    else
+                    {
+                        ordered = rows
+                            .OrderByDescending(r => r.PropertyAddress ?? string.Empty, StringComparer.OrdinalIgnoreCase)
+                            .ThenByDescending(r => r.IssuedAt)
+                            .ThenByDescending(r => r.PenaltyId);
+                    }
+                    break;
+                case "status":
+                    if (asc)
+                    {
+                        ordered = rows
+                            .OrderBy(r => r.Status, StringComparer.OrdinalIgnoreCase)
+                            .ThenByDescending(r => r.IssuedAt)
+                            .ThenByDescending(r => r.PenaltyId);
+                    }
+                    else
+                    {
+                        ordered = rows
+                            .OrderByDescending(r => r.Status, StringComparer.OrdinalIgnoreCase)
+                            .ThenByDescending(r => r.IssuedAt)
+                            .ThenByDescending(r => r.PenaltyId);
                     }
                     break;
                 case "amount":
                     if (asc)
                     {
-                        ordered = rows.OrderBy(r => r.Amount).ThenByDescending(r => r.IssuedAt);
+                        ordered = rows
+                            .OrderBy(r => r.Amount)
+                            .ThenByDescending(r => r.IssuedAt)
+                            .ThenByDescending(r => r.PenaltyId);
                     }
                     else
                     {
-                        ordered = rows.OrderByDescending(r => r.Amount).ThenByDescending(r => r.IssuedAt);
+                        ordered = rows
+                            .OrderByDescending(r => r.Amount)
+                            .ThenByDescending(r => r.IssuedAt)
+                            .ThenByDescending(r => r.PenaltyId);
                     }
                     break;
+                case "issuedat":
                 default:
                     if (asc)
                     {

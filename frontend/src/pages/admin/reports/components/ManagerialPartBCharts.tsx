@@ -87,13 +87,13 @@ export const ManagerialPartBCharts: React.FC<Props> = ({
               <Legend />
               <Bar
                 dataKey="totalCost"
-                name="Total Cost (EGP)"
+                name="Total Actual Cost (EGP)"
                 fill="var(--chart-4)"
                 radius={[4, 4, 0, 0]}
               />
               <Bar
                 dataKey="avgCost"
-                name="Avg Cost (EGP)"
+                name="Avg Actual Cost (EGP)"
                 fill="var(--chart-3)"
                 radius={[4, 4, 0, 0]}
               />
@@ -159,7 +159,8 @@ export const ManagerialPartBCharts: React.FC<Props> = ({
           !m8 ||
           (m8.totalComplaints === 0 &&
             m8.totalFinancialPenaltiesCount === 0 &&
-            m8.totalBansIssued === 0)
+            m8.totalBansIssued === 0 &&
+            m8.activeBansCount === 0)
         }
         kpis={
           m8
@@ -224,7 +225,16 @@ export const ManagerialPartBCharts: React.FC<Props> = ({
               <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" />
               <XAxis dataKey="stage" />
               <YAxis />
-              <Tooltip formatter={(val) => formatNumberTooltip(val)} />
+              <Tooltip
+                formatter={(val, _name, item) => {
+                  const pct = (item?.payload as { conversionPercent?: number } | undefined)
+                    ?.conversionPercent;
+                  const base = formatNumberTooltip(val);
+                  return typeof pct === "number"
+                    ? `${base} (${formatPercentage(pct)} step conversion)`
+                    : base;
+                }}
+              />
               <Legend />
               <Bar dataKey="count" name="Volume" fill="var(--chart-6)" radius={[4, 4, 0, 0]} />
             </BarChart>
@@ -268,8 +278,8 @@ export const ManagerialPartBCharts: React.FC<Props> = ({
                     </tr>
                   </thead>
                   <tbody>
-                    {m9.landlords.slice(0, 10).map((item) => (
-                      <tr key={item.landlordName}>
+                    {m9.landlords.slice(0, 10).map((item, idx) => (
+                      <tr key={`${item.landlordName}-${idx}`}>
                         <td>
                           <strong>{item.landlordName}</strong>
                         </td>

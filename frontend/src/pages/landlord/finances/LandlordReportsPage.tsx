@@ -86,7 +86,8 @@ export const LandlordReportsPage: React.FC = () => {
           );
         default:
           return (
-            (a.totalRecordedExpense + a.totalActualCost - (b.totalRecordedExpense + b.totalActualCost)) *
+            (Math.max(a.totalRecordedExpense, a.totalActualCost) -
+              Math.max(b.totalRecordedExpense, b.totalActualCost)) *
             dir
           );
       }
