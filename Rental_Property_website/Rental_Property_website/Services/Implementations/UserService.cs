@@ -377,15 +377,6 @@ public class UserService : IUserService
 
     public async Task<UserListItemDto> CreateAdminAsync(CreateAdminDto dto, CancellationToken ct = default)
     {
-        var roleInput = string.IsNullOrWhiteSpace(dto.Role) ? "Admin" : dto.Role.Trim();
-        string targetRole;
-        if (roleInput.Equals("Admin", StringComparison.OrdinalIgnoreCase))
-            targetRole = "Admin";
-        else if (roleInput.Equals("Landlord", StringComparison.OrdinalIgnoreCase))
-            targetRole = "Landlord";
-        else
-            throw new BadRequestException("Admins can only create Admin or Landlord accounts.");
-
         if (dto.DateOfBirth.HasValue)
         {
             var today = AppClock.LocalToday;
@@ -422,15 +413,12 @@ public class UserService : IUserService
         _context.Users.Add(user);
         await _context.SaveChangesAsync(ct);
 
-        if (targetRole == "Admin")
-            _context.Admins.Add(new Admin { UserId = user.UserId });
-        else
-            _context.Landlords.Add(new Landlord { UserId = user.UserId });
+        _context.Admins.Add(new Admin { UserId = user.UserId });
 
         await _context.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
 
-        _logger.LogInformation("Created new {Role} account User {UserId} ({UserName}).", targetRole, user.UserId, user.UserName);
+        _logger.LogInformation("Created new Admin account User {UserId} ({UserName}).", user.UserId, user.UserName);
 
         return new UserListItemDto
         {
@@ -439,7 +427,7 @@ public class UserService : IUserService
             UserName = user.UserName,
             Email = user.Email,
             Phone = user.Phone,
-            Role = targetRole,
+            Role = "Admin",
             AccountStatus = user.AccountStatus,
             IsBanned = false,
             IsPermanentBan = false,

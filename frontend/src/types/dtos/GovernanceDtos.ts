@@ -1,6 +1,11 @@
 export type ComplaintStatus = "Open" | "In Progress" | "Resolved" | "Dismissed";
 export type PenaltyType = "Addition" | "Deduction" | "Ban";
 export type PenaltySource = "Direct" | "Complaint";
+export type PenaltyInvoiceAction =
+  | "None"
+  | "DecreaseTenantInvoice"
+  | "LandlordExpense"
+  | "AddTenantInvoice";
 
 export interface ComplaintLeaseOption {
   leaseId: number;
@@ -62,10 +67,11 @@ export interface CreatePenaltyPayload {
   type: "Addition" | "Deduction";
   amount: number;
   reason: string;
-  applyToInvoice?: boolean;
-  invoiceId?: number | null;
-  leaseId?: number | null;
+  invoiceAction?: PenaltyInvoiceAction;
+  targetInvoiceId?: number | null;
+  newInvoiceDueDate?: string | null;
   dueDays?: number;
+  newInvoiceDescription?: string | null;
 }
 
 export interface PenaltyItem {
@@ -93,6 +99,7 @@ export interface PenaltyItem {
   banLiftedAt?: string | null;
   banLiftedByName?: string | null;
   expenseId?: number | null;
+  expenseCategory?: string | null;
 }
 
 export interface AdminPenaltiesFilter {
@@ -111,8 +118,10 @@ export interface TenantPenaltyInvoiceOption {
   district: string;
   type: string;
   status: string;
+  issueDate: string;
   dueDate: string;
   amountToPay: number;
+  paidAmount: number;
   balanceDue: number;
 }
 

@@ -11,19 +11,6 @@ public class PayInvoiceDto
     public string Method { get; set; } = string.Empty;
 }
 
-public class AdjustInvoiceDto
-{
-    [Required]
-    [Range(-1000000, 1000000, ErrorMessage = "Adjustment amount must be between -1,000,000 and 1,000,000 EGP.")]
-    public decimal AdjustmentAmount { get; set; }
-
-    [Required, MinLength(3), MaxLength(300)]
-    public string Reason { get; set; } = string.Empty;
-
-    [Range(1, int.MaxValue, ErrorMessage = "Invalid complaint ID.")]
-    public int? ComplaintId { get; set; }
-}
-
 public class UpdateInvoiceStatusDto
 {
     [Required, MaxLength(30)]
@@ -42,12 +29,9 @@ public class TenantInvoiceItemDto
     public DateOnly DueDate { get; set; }
     public string Type { get; set; } = string.Empty;
     public string Status { get; set; } = string.Empty;
-    public decimal OriginalAmount { get; set; }
-    public decimal AdjustmentTotal { get; set; }
     public decimal AmountToPay { get; set; }
     public decimal PaidAmount { get; set; }
     public decimal BalanceDue { get; set; }
-    public string? AdjustmentNotes { get; set; }
 }
 
 public class InvoicePaymentItemDto
@@ -87,14 +71,9 @@ public class InvoiceDetailDto
     public DateOnly DueDate { get; set; }
     public string Type { get; set; } = string.Empty;
     public string Status { get; set; } = string.Empty;
-    public decimal OriginalAmount { get; set; }
-    public decimal AdjustmentTotal { get; set; }
     public decimal AmountToPay { get; set; }
     public decimal PaidAmount { get; set; }
     public decimal BalanceDue { get; set; }
-    public string? AdjustmentNotes { get; set; }
-    public DateTime? LastAdjustedAt { get; set; }
-    public string? LastAdjustedByName { get; set; }
     public List<InvoicePaymentItemDto> Payments { get; set; } = new();
     public List<InvoicePenaltyAuditDto> Penalties { get; set; } = new();
 }
@@ -160,12 +139,7 @@ public class AdminInvoiceItemDto
     public DateOnly DueDate { get; set; }
     public string Type { get; set; } = string.Empty;
     public string Status { get; set; } = string.Empty;
-    public decimal OriginalAmount { get; set; }
-    public decimal AdjustmentTotal { get; set; }
     public decimal AmountToPay { get; set; }
     public decimal PaidAmount { get; set; }
     public decimal BalanceDue { get; set; }
-    public string? AdjustmentNotes { get; set; }
-    public DateTime? LastAdjustedAt { get; set; }
-    public string? LastAdjustedByName { get; set; }
 }

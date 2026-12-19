@@ -42,18 +42,6 @@ export const d1Columns: DataTableColumn<D1DistrictInvoiceRow>[] = [
     render: (r) => r.invoiceCount,
   },
   {
-    key: "orig",
-    header: "Original",
-    align: "right",
-    render: (r) => formatCurrency(r.originalTotal),
-  },
-  {
-    key: "adj",
-    header: "Adjustments",
-    align: "right",
-    render: (r) => formatCurrency(r.netAdjustments),
-  },
-  {
     key: "billed",
     header: "Billed Total",
     sortKey: "billedtotal",
@@ -202,7 +190,9 @@ export const d4Columns: DataTableColumn<D4GovernanceLedgerRow>[] = [
     key: "type",
     header: "Penalty Type",
     sortKey: "penaltytype",
-    render: (r) => <StatusBadge status={r.penaltyType} />,
+    render: (r) => (
+      <StatusBadge status={r.penaltyType !== "Ban" && r.amount === 0 ? "Warning" : r.penaltyType} />
+    ),
   },
   { key: "source", header: "Source", sortKey: "source", render: (r) => r.source },
   { key: "admin", header: "Issuing Admin", render: (r) => r.issuingAdminName },
@@ -212,7 +202,12 @@ export const d4Columns: DataTableColumn<D4GovernanceLedgerRow>[] = [
     header: "Amount",
     sortKey: "amount",
     align: "right",
-    render: (r) => formatCurrency(r.amount),
+    render: (r) =>
+      r.penaltyType === "Ban"
+        ? "—"
+        : r.amount === 0
+          ? "No Financial Charge"
+          : formatCurrency(r.amount),
   },
   {
     key: "ban",

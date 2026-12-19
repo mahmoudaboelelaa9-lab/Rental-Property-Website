@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { createAdjustInvoiceSchema, createPayInvoiceSchema } from "../billingSchemas";
+import { createPayInvoiceSchema } from "../billingSchemas";
+import {
+  issuePenaltyReasonSchema,
+  issuePenaltySchema,
+  validatePenaltySubmission,
+} from "../governanceSchemas";
 import {
   createInspectionSchema,
   damageRecordSchema,
@@ -10,7 +15,7 @@ import { createMaintenanceSchema, resolveExternalSchema } from "../maintenanceSc
 import { expenseFormSchema, servicePackageSchema } from "../marketplaceSchemas";
 import { amenityFormSchema, propertyFormSchema } from "../propertySchemas";
 import { submitReviewSchema } from "../reviewSchemas";
-import { changePasswordSchema, updateProfileSchema } from "../userSchemas";
+import { changePasswordSchema, createAdminSchema, updateProfileSchema } from "../userSchemas";
 
 describe("domainSchemas", () => {
   it("updateProfileSchema excludes userName and requires fName/lName", () => {
@@ -19,6 +24,30 @@ describe("domainSchemas", () => {
       updateProfileSchema.safeParse({ fName: "Omar", lName: "Ali", phone: "01000000000" }).success
     ).toBe(true);
     expect(updateProfileSchema.safeParse({ fName: "", lName: "Ali" }).success).toBe(false);
+  });
+
+  it("createAdminSchema excludes role and validates Admin creation fields", () => {
+    expect("role" in createAdminSchema.shape).toBe(false);
+    expect(
+      createAdminSchema.safeParse({
+        fName: "Nadia",
+        lName: "Samir",
+        userName: "admin_nadia",
+        email: "nadia.admin@example.com",
+        password: "Password123",
+        phone: "01012345678",
+        dateOfBirth: "1992-05-10",
+      }).success
+    ).toBe(true);
+    expect(
+      createAdminSchema.safeParse({
+        fName: "Nadia",
+        lName: "Samir",
+        userName: "ad",
+        email: "invalid-email",
+        password: "123",
+      }).success
+    ).toBe(false);
   });
 
   it("changePasswordSchema rejects mismatched confirmation passwords", () => {
@@ -83,10 +112,144 @@ describe("domainSchemas", () => {
     expect(coOccupantSchema.safeParse({ fName: "", lName: "Hassan" }).success).toBe(false);
   });
 
-  it("createAdjustInvoiceSchema prevents decrease exceeding current amount", () => {
-    const schema = createAdjustInvoiceSchema("decrease", 500);
-    expect(schema.safeParse({ amount: 600, reason: "Too large deduction" }).success).toBe(false);
-    expect(schema.safeParse({ amount: 250, reason: "Partial waiver" }).success).toBe(true);
+  it("validatePenaltySubmission enforces Penalty Only (0 EGP) and directional complaint financial actions", () => {
+    expect(issuePenaltyReasonSchema.safeParse({ reason: "Noise violation" }).success).toBe(true);
+    expect(issuePenaltySchema.safeParse({ amount: 0, reason: "Formal warning" }).success).toBe(
+      true
+    );
+
+    // Option A: Penalty Only (Amount = 0) works for both complaint directions & direct
+    expect(
+      validatePenaltySubmission({
+        isComplaintLinked: true,
+        complaintFiledBy: "Tenant",
+        hasFinancialAction: false,
+        invoiceAction: "None",
+        amount: 0,
+        todayIso: "2026-12-19",
+      })
+    ).toBeNull();
+
+    expect(
+      validatePenaltySubmission({
+        isComplaintLinked: true,
+        complaintFiledBy: "Landlord",
+        hasFinancialAction: false,
+        invoiceAction: "None",
+        amount: 50,
+        todayIso: "2026-12-19",
+      })
+    ).toMatch(/amount = 0/i);
+
+    // Direct penalty blocks complaint financial actions
+    expect(
+      validatePenaltySubmission({
+        isComplaintLinked: false,
+        complaintFiledBy: null,
+        hasFinancialAction: true,
+        invoiceAction: "LandlordExpense",
+        amount: 200,
+        todayIso: "2026-12-19",
+      })
+    ).toMatch(/complaint-linked/i);
+
+    // Case 1 (Filed by Tenant -> accused Landlord): DecreaseTenantInvoice & LandlordExpense allowed; AddTenantInvoice blocked
+    expect(
+      validatePenaltySubmission({
+        isComplaintLinked: true,
+        complaintFiledBy: "Tenant",
+        hasFinancialAction: true,
+        invoiceAction: "AddTenantInvoice",
+        amount: 300,
+        todayIso: "2026-12-19",
+      })
+    ).toMatch(/filed by a Landlord/i);
+
+    expect(
+      validatePenaltySubmission({
+        isComplaintLinked: true,
+        complaintFiledBy: "Tenant",
+        hasFinancialAction: true,
+        invoiceAction: "DecreaseTenantInvoice",
+        targetInvoiceId: 10,
+        selectedInvoiceBalanceDue: 500,
+        amount: 600,
+        todayIso: "2026-12-19",
+      })
+    ).toMatch(/remaining unpaid balance/i);
+
+    expect(
+      validatePenaltySubmission({
+        isComplaintLinked: true,
+        complaintFiledBy: "Tenant",
+        hasFinancialAction: true,
+        invoiceAction: "DecreaseTenantInvoice",
+        targetInvoiceId: 10,
+        selectedInvoiceBalanceDue: 500,
+        amount: 250,
+        todayIso: "2026-12-19",
+      })
+    ).toBeNull();
+
+    expect(
+      validatePenaltySubmission({
+        isComplaintLinked: true,
+        complaintFiledBy: "Tenant",
+        hasFinancialAction: true,
+        invoiceAction: "LandlordExpense",
+        amount: 350,
+        todayIso: "2026-12-19",
+      })
+    ).toBeNull();
+
+    // Case 2 (Filed by Landlord -> accused Tenant): ONLY AddTenantInvoice allowed; Decrease & LandlordExpense blocked
+    expect(
+      validatePenaltySubmission({
+        isComplaintLinked: true,
+        complaintFiledBy: "Landlord",
+        hasFinancialAction: true,
+        invoiceAction: "DecreaseTenantInvoice",
+        targetInvoiceId: 10,
+        selectedInvoiceBalanceDue: 500,
+        amount: 100,
+        todayIso: "2026-12-19",
+      })
+    ).toMatch(/Add New Invoice to Tenant/i);
+
+    expect(
+      validatePenaltySubmission({
+        isComplaintLinked: true,
+        complaintFiledBy: "Landlord",
+        hasFinancialAction: true,
+        invoiceAction: "LandlordExpense",
+        amount: 100,
+        todayIso: "2026-12-19",
+      })
+    ).toMatch(/Add New Invoice to Tenant/i);
+
+    expect(
+      validatePenaltySubmission({
+        isComplaintLinked: true,
+        complaintFiledBy: "Landlord",
+        hasFinancialAction: true,
+        invoiceAction: "AddTenantInvoice",
+        amount: 400,
+        newInvoiceDueDate: "2026-12-18",
+        todayIso: "2026-12-19",
+      })
+    ).toMatch(/earlier than today/i);
+
+    expect(
+      validatePenaltySubmission({
+        isComplaintLinked: true,
+        complaintFiledBy: "Landlord",
+        hasFinancialAction: true,
+        invoiceAction: "AddTenantInvoice",
+        amount: 400,
+        newInvoiceDueDate: "2026-12-26",
+        todayIso: "2026-12-19",
+      })
+    ).toBeNull();
   });
 
   it("createPayInvoiceSchema caps payment at remaining balance and validates method", () => {

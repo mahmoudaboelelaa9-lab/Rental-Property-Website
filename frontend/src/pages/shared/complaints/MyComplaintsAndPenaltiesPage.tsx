@@ -251,7 +251,9 @@ export const MyComplaintsAndPenaltiesPage: React.FC<Props> = ({ role, view }) =>
                         <StatusBadge status={p.source} />
                       </td>
                       <td>
-                        <StatusBadge status={p.type} />
+                        <StatusBadge
+                          status={p.type !== "Ban" && p.amount === 0 ? "Warning" : p.type}
+                        />
                       </td>
                       <td>
                         {p.type === "Ban" ? (
@@ -269,6 +271,10 @@ export const MyComplaintsAndPenaltiesPage: React.FC<Props> = ({ role, view }) =>
                               </div>
                             )}
                           </div>
+                        ) : p.amount === 0 ? (
+                          <span className="field-hint" style={{ fontWeight: 600 }}>
+                            No Financial Charge
+                          </span>
                         ) : (
                           <strong>
                             {p.type === "Addition" ? "+" : "-"}
@@ -280,7 +286,9 @@ export const MyComplaintsAndPenaltiesPage: React.FC<Props> = ({ role, view }) =>
                       <td>
                         {p.invoiceSummary && <div>{p.invoiceSummary}</div>}
                         {p.expenseId && (
-                          <div className="field-hint">Recorded under Landlord Expenses</div>
+                          <div className="field-hint">
+                            Recorded under Landlord Expenses ({p.expenseCategory || "Other"})
+                          </div>
                         )}
                         {p.complaintSummary && (
                           <div className="field-hint">Complaint: {p.complaintSummary}</div>

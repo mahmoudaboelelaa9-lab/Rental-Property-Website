@@ -8,7 +8,6 @@ interface AdminInvoicesTableProps {
   items: AdminInvoiceItem[];
   loadingDetail: boolean;
   onOpenDetail: (invoiceId: number) => void;
-  onOpenAdjust: (invoice: AdminInvoiceItem) => void;
   onOpenCancel: (invoice: AdminInvoiceItem) => void;
 }
 
@@ -16,7 +15,6 @@ export const AdminInvoicesTable: React.FC<AdminInvoicesTableProps> = ({
   items,
   loadingDetail,
   onOpenDetail,
-  onOpenAdjust,
   onOpenCancel,
 }) => {
   return (
@@ -28,7 +26,7 @@ export const AdminInvoicesTable: React.FC<AdminInvoicesTableProps> = ({
             <th>Property</th>
             <th>Type</th>
             <th>Issue / Due</th>
-            <th>Original / Adjusted</th>
+            <th>Amount</th>
             <th>Paid / Balance</th>
             <th>Status</th>
             <th>Actions</th>
@@ -37,7 +35,6 @@ export const AdminInvoicesTable: React.FC<AdminInvoicesTableProps> = ({
         <tbody>
           {items.map((inv) => {
             const isCancelled = inv.status === "Cancelled";
-            const isPaid = inv.status === "Paid" || inv.balanceDue <= 0;
             const canCancel = !isCancelled && inv.paidAmount === 0;
 
             return (
@@ -59,12 +56,6 @@ export const AdminInvoicesTable: React.FC<AdminInvoicesTableProps> = ({
                 </td>
                 <td>
                   <strong>{inv.amountToPay.toLocaleString()} EGP</strong>
-                  <div className="field-hint">
-                    Orig: {inv.originalAmount.toLocaleString()}
-                    {inv.adjustmentTotal !== 0
-                      ? ` (${inv.adjustmentTotal > 0 ? "+" : ""}${inv.adjustmentTotal.toLocaleString()})`
-                      : ""}
-                  </div>
                 </td>
                 <td>
                   Paid: {inv.paidAmount.toLocaleString()} EGP
@@ -85,23 +76,6 @@ export const AdminInvoicesTable: React.FC<AdminInvoicesTableProps> = ({
                     >
                       Payments
                     </button>
-                    {!isCancelled && (
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        disabled={isPaid}
-                        title={
-                          isPaid
-                            ? "Cannot adjust a fully paid invoice. Apply discounts to an upcoming unpaid invoice or issue a separate Penalty Adjustment invoice instead."
-                            : "Adjust invoice amount (+/-)"
-                        }
-                        onClick={() => {
-                          if (!isPaid) onOpenAdjust(inv);
-                        }}
-                      >
-                        Adjust (+/-)
-                      </button>
-                    )}
                     {canCancel && (
                       <button
                         type="button"

@@ -16,21 +16,6 @@ public interface IAdminInvoiceService
         int pageSize = 20,
         CancellationToken ct = default);
 
-    Task<InvoiceDetailDto> AdjustInvoiceAsync(
-        int invoiceId,
-        int adminId,
-        AdjustInvoiceDto dto,
-        CancellationToken ct = default);
-
-    Task<InvoiceDetailDto> AdjustInvoiceInternalAsync(
-        int invoiceId,
-        int adminId,
-        decimal adjustmentAmount,
-        string reason,
-        int? complaintId,
-        bool recordPenalty = true,
-        CancellationToken ct = default);
-
     Task<InvoiceDetailDto> UpdateInvoiceStatusAsync(
         int invoiceId,
         int adminId,

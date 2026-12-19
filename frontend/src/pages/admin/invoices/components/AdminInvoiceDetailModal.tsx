@@ -38,15 +38,8 @@ export const AdminInvoiceDetailModal: React.FC<AdminInvoiceDetailModalProps> = (
 
           <div className="spec-boxes" style={{ marginBottom: "1rem" }}>
             <div className="spec-box">
-              <strong>{invoice.originalAmount.toLocaleString()} EGP</strong>
-              <span>Original</span>
-            </div>
-            <div className="spec-box">
-              <strong>
-                {invoice.adjustmentTotal >= 0 ? "+" : ""}
-                {invoice.adjustmentTotal.toLocaleString()} EGP
-              </strong>
-              <span>Net Adj.</span>
+              <strong>{invoice.amountToPay.toLocaleString()} EGP</strong>
+              <span>Amount To Pay</span>
             </div>
             <div className="spec-box">
               <strong>{invoice.paidAmount.toLocaleString()} EGP</strong>
@@ -109,7 +102,7 @@ export const AdminInvoiceDetailModal: React.FC<AdminInvoiceDetailModalProps> = (
           {invoice.penalties.length > 0 && (
             <>
               <hr className="divider" />
-              <h4>Adjustment & Penalty Audit ({invoice.penalties.length})</h4>
+              <h4>Linked Penalties ({invoice.penalties.length})</h4>
               <div className="table-wrap" style={{ marginTop: "0.5rem" }}>
                 <table>
                   <thead>
@@ -126,8 +119,9 @@ export const AdminInvoiceDetailModal: React.FC<AdminInvoiceDetailModalProps> = (
                       <tr key={pen.penaltyId}>
                         <td>{pen.type}</td>
                         <td>
-                          {pen.type === "Deduction" ? "-" : "+"}
-                          {pen.amount.toLocaleString()} EGP
+                          {pen.amount === 0
+                            ? "No Financial Charge"
+                            : `${pen.type === "Deduction" ? "-" : "+"}${pen.amount.toLocaleString()} EGP`}
                         </td>
                         <td>{pen.source}</td>
                         <td>{pen.adminName}</td>

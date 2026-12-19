@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 
 namespace Rental_Property_website.DTOs.Users;
 
@@ -25,6 +26,7 @@ public class ChangePasswordDto
     public string NewPassword { get; set; } = string.Empty;
 }
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public class CreateAdminDto
 {
     [Required, MaxLength(50)]
@@ -46,9 +48,6 @@ public class CreateAdminDto
     public string? Phone { get; set; }
 
     public DateOnly? DateOfBirth { get; set; }
-
-    [MaxLength(20)]
-    public string Role { get; set; } = "Admin";
 }
 
 public class UpdateUserStatusDto

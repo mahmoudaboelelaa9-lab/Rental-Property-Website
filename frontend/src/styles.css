@@ -1420,7 +1420,8 @@ textarea:focus {
 .status-in-progress,
 .status-suspended,
 .status-complaint,
-.status-maintenance {
+.status-maintenance,
+.status-warning {
   background: var(--badge-amber-bg);
   color: var(--badge-amber-text);
 }

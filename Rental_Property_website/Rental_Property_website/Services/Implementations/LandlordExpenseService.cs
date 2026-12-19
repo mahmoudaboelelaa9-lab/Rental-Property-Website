@@ -117,6 +117,9 @@ public class LandlordExpenseService : ILandlordExpenseService
         if (IsDepositRefundExpense(expense))
             throw new BadRequestException("System-generated deposit refund expenses cannot be edited or deleted.");
 
+        if (expense.PenaltyId.HasValue)
+            throw new BadRequestException("System-generated penalty expenses are read-only and cannot be edited or deleted.");
+
         if (!IsManualExpense(expense))
             throw new BadRequestException($"System-generated '{expense.Category}' expenses are read-only and cannot be edited.");
 
@@ -144,6 +147,9 @@ public class LandlordExpenseService : ILandlordExpenseService
 
         if (IsDepositRefundExpense(expense))
             throw new BadRequestException("System-generated deposit refund expenses cannot be edited or deleted.");
+
+        if (expense.PenaltyId.HasValue)
+            throw new BadRequestException("System-generated penalty expenses are read-only and cannot be edited or deleted.");
 
         if (!IsManualExpense(expense))
             throw new BadRequestException($"System-generated '{expense.Category}' expenses are read-only and cannot be deleted.");

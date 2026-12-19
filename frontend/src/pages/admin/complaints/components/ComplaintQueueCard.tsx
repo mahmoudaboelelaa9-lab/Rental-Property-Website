@@ -11,7 +11,6 @@ interface ComplaintQueueCardProps {
   ) => void;
   onPenalty: (complaint: ComplaintItem) => void;
   onBan: (complaint: ComplaintItem) => void;
-  onAdjustInvoice: (complaint: ComplaintItem) => void;
 }
 
 export const ComplaintQueueCard: React.FC<ComplaintQueueCardProps> = ({
@@ -19,7 +18,6 @@ export const ComplaintQueueCard: React.FC<ComplaintQueueCardProps> = ({
   onTransition,
   onPenalty,
   onBan,
-  onAdjustInvoice,
 }) => {
   const isResolved = c.status === "Resolved";
   const isDismissed = c.status === "Dismissed";
@@ -108,13 +106,6 @@ export const ComplaintQueueCard: React.FC<ComplaintQueueCardProps> = ({
               </button>
               <button type="button" className="btn btn-danger btn-sm" onClick={() => onBan(c)}>
                 Ban User
-              </button>
-              <button
-                type="button"
-                className="btn btn-outline btn-sm"
-                onClick={() => onAdjustInvoice(c)}
-              >
-                Adjust Tenant Invoice
               </button>
             </div>
           </>

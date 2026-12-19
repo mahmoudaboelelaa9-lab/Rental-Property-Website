@@ -278,17 +278,6 @@ namespace Rental_Property_website.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("InvoiceId"));
 
-                    b.Property<string>("AdjustmentNotes")
-                        .HasMaxLength(300)
-                        .HasColumnType("nvarchar(300)")
-                        .HasColumnName("Adjustment_Notes");
-
-                    b.Property<decimal>("AdjustmentTotal")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("decimal(12, 2)")
-                        .HasDefaultValue(0m)
-                        .HasColumnName("Adjustment_Total");
-
                     b.Property<decimal>("AmountToPay")
                         .HasColumnType("decimal(12, 2)")
                         .HasColumnName("Amount_To_Pay");
@@ -303,22 +292,9 @@ namespace Rental_Property_website.Migrations
                         .HasColumnName("Issue_Date")
                         .HasDefaultValueSql("(CONVERT([date],getdate()))");
 
-                    b.Property<DateTime?>("LastAdjustedAt")
-                        .HasPrecision(0)
-                        .HasColumnType("datetime2(0)")
-                        .HasColumnName("Last_Adjusted_At");
-
-                    b.Property<int?>("LastAdjustedBy")
-                        .HasColumnType("int")
-                        .HasColumnName("Last_Adjusted_By");
-
                     b.Property<int>("LeaseId")
                         .HasColumnType("int")
                         .HasColumnName("Lease_ID");
-
-                    b.Property<decimal?>("OriginalAmount")
-                        .HasColumnType("decimal(12, 2)")
-                        .HasColumnName("Original_Amount");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -333,8 +309,6 @@ namespace Rental_Property_website.Migrations
                         .HasColumnType("nvarchar(30)");
 
                     b.HasKey("InvoiceId");
-
-                    b.HasIndex("LastAdjustedBy");
 
                     b.HasIndex("LeaseId");
 
@@ -1364,18 +1338,11 @@ namespace Rental_Property_website.Migrations
 
             modelBuilder.Entity("Rental_Property_website.Models.Invoice", b =>
                 {
-                    b.HasOne("Rental_Property_website.Models.Admin", "LastAdjustedByNavigation")
-                        .WithMany("AdjustedInvoices")
-                        .HasForeignKey("LastAdjustedBy")
-                        .HasConstraintName("FK_Invoices_LastAdjustedBy");
-
                     b.HasOne("Rental_Property_website.Models.LeaseContract", "Lease")
                         .WithMany("Invoices")
                         .HasForeignKey("LeaseId")
                         .IsRequired()
                         .HasConstraintName("FK_Invoices_Lease");
-
-                    b.Navigation("LastAdjustedByNavigation");
 
                     b.Navigation("Lease");
                 });
@@ -1670,8 +1637,6 @@ namespace Rental_Property_website.Migrations
 
             modelBuilder.Entity("Rental_Property_website.Models.Admin", b =>
                 {
-                    b.Navigation("AdjustedInvoices");
-
                     b.Navigation("Complaints");
 
                     b.Navigation("IssuedPenalties");

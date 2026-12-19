@@ -362,8 +362,6 @@ public class D1DistrictInvoiceRowDto
     public string Status { get; set; } = string.Empty;
     public string Type { get; set; } = string.Empty;
     public int InvoiceCount { get; set; }
-    public decimal OriginalTotal { get; set; }
-    public decimal NetAdjustments { get; set; }
     public decimal BilledTotal { get; set; }
     public decimal PaidTotal { get; set; }
     public decimal BalanceDue { get; set; }
@@ -372,8 +370,6 @@ public class D1DistrictInvoiceRowDto
 public class D1DistrictInvoiceSummaryDto
 {
     public int TotalInvoices { get; set; }
-    public decimal TotalOriginal { get; set; }
-    public decimal TotalAdjustments { get; set; }
     public decimal TotalBilled { get; set; }
     public decimal TotalPaid { get; set; }
     public decimal TotalBalanceDue { get; set; }

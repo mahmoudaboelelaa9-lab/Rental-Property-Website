@@ -37,6 +37,14 @@ public sealed class UpdateComplaintStatusDtoValidator : AbstractValidator<Update
 
 public sealed class CreatePenaltyDtoValidator : AbstractValidator<CreatePenaltyDto>
 {
+    private static readonly HashSet<string> ValidInvoiceActions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "None", "DecreaseTenantInvoice", "LandlordExpense", "AddTenantInvoice"
+    };
+
+    private static string NormalizeAction(string? raw) =>
+        string.IsNullOrWhiteSpace(raw) ? "None" : raw.Trim();
+
     public CreatePenaltyDtoValidator()
     {
         RuleFor(x => x.Type)
@@ -47,11 +55,21 @@ public sealed class CreatePenaltyDtoValidator : AbstractValidator<CreatePenaltyD
                 return string.Equals(trimmed, "Addition", StringComparison.OrdinalIgnoreCase)
                     || string.Equals(trimmed, "Deduction", StringComparison.OrdinalIgnoreCase);
             })
-            .WithMessage("Financial penalty type must be 'Addition' or 'Deduction'.");
+            .WithMessage("Penalty type must be 'Addition' or 'Deduction'.");
+
+        RuleFor(x => x.Amount)
+            .InclusiveBetween(0m, 1_000_000m)
+            .WithMessage("Penalty amount must be between 0 and 1,000,000 EGP.");
+
+        RuleFor(x => x.Amount)
+            .Equal(0m)
+            .When(x => x.ComplaintId.HasValue && NormalizeAction(x.InvoiceAction).Equals("None", StringComparison.OrdinalIgnoreCase))
+            .WithMessage("A non-financial 'Penalty Only' complaint record must have Amount = 0.");
 
         RuleFor(x => x.Amount)
             .InclusiveBetween(0.01m, 1_000_000m)
-            .WithMessage("Penalty amount must be between 0.01 and 1,000,000 EGP.");
+            .When(x => !NormalizeAction(x.InvoiceAction).Equals("None", StringComparison.OrdinalIgnoreCase))
+            .WithMessage("Financial action amount must be between 0.01 and 1,000,000 EGP.");
 
         RuleFor(x => x.Reason)
             .NotEmpty().WithMessage("Penalty reason is required.")
@@ -62,6 +80,41 @@ public sealed class CreatePenaltyDtoValidator : AbstractValidator<CreatePenaltyD
         RuleFor(x => x.DueDays)
             .InclusiveBetween(0, 365)
             .WithMessage("Due days must be between 0 and 365.");
+
+        RuleFor(x => x.InvoiceAction)
+            .Must(a => string.IsNullOrWhiteSpace(a) || ValidInvoiceActions.Contains(a.Trim()))
+            .WithMessage("Financial action must be 'None', 'DecreaseTenantInvoice', 'LandlordExpense', or 'AddTenantInvoice'.");
+
+        RuleFor(x => x)
+            .Must(x =>
+            {
+                var action = NormalizeAction(x.InvoiceAction);
+                return x.ComplaintId.HasValue
+                    || (action.Equals("None", StringComparison.OrdinalIgnoreCase)
+                        && !x.TargetInvoiceId.HasValue
+                        && !x.NewInvoiceDueDate.HasValue);
+            })
+            .WithMessage("Complaint financial actions ('DecreaseTenantInvoice', 'LandlordExpense', or 'AddTenantInvoice') are only allowed on complaint-linked penalties.");
+
+        RuleFor(x => x.TargetInvoiceId)
+            .NotNull().GreaterThan(0)
+            .When(x => NormalizeAction(x.InvoiceAction).Equals("DecreaseTenantInvoice", StringComparison.OrdinalIgnoreCase))
+            .WithMessage("Please select an unpaid tenant invoice to decrease.");
+
+        RuleFor(x => x.TargetInvoiceId)
+            .Null()
+            .When(x => !NormalizeAction(x.InvoiceAction).Equals("DecreaseTenantInvoice", StringComparison.OrdinalIgnoreCase))
+            .WithMessage("Target invoice can only be specified when decreasing an unpaid tenant invoice.");
+
+        RuleFor(x => x.NewInvoiceDueDate)
+            .Null()
+            .When(x => !NormalizeAction(x.InvoiceAction).Equals("AddTenantInvoice", StringComparison.OrdinalIgnoreCase))
+            .WithMessage("Invoice due date can only be specified when adding a new tenant invoice.");
+
+        RuleFor(x => x.NewInvoiceDescription)
+            .MaximumLength(200)
+            .When(x => !string.IsNullOrWhiteSpace(x.NewInvoiceDescription))
+            .WithMessage("Invoice description cannot exceed 200 characters.");
 
         RuleFor(x => x)
             .Must(x => !(x.TenantId.HasValue && x.LandlordId.HasValue))

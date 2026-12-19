@@ -101,156 +101,17 @@ public class AdminInvoiceService : IAdminInvoiceService
                 DueDate = i.DueDate,
                 Type = i.Type,
                 Status = i.Status,
-                OriginalAmount = i.OriginalAmount ?? i.AmountToPay,
-                AdjustmentTotal = i.AdjustmentTotal,
                 AmountToPay = i.AmountToPay,
                 PaidAmount = i.RentPayments
                     .Where(p => p.Status == "Completed")
                     .Sum(p => (decimal?)p.AmountPaid) ?? 0m,
                 BalanceDue = i.AmountToPay - (i.RentPayments
                     .Where(p => p.Status == "Completed")
-                    .Sum(p => (decimal?)p.AmountPaid) ?? 0m),
-                AdjustmentNotes = i.AdjustmentNotes,
-                LastAdjustedAt = i.LastAdjustedAt,
-                LastAdjustedByName = i.LastAdjustedByNavigation != null
-                    ? i.LastAdjustedByNavigation.User.Fname + " " + i.LastAdjustedByNavigation.User.Lname
-                    : null
+                    .Sum(p => (decimal?)p.AmountPaid) ?? 0m)
             })
             .ToListAsync(ct);
 
         return PagedResult<AdminInvoiceItemDto>.Create(items, totalCount, safePage, safePageSize);
-    }
-
-    public Task<InvoiceDetailDto> AdjustInvoiceAsync(
-        int invoiceId,
-        int adminId,
-        AdjustInvoiceDto dto,
-        CancellationToken ct = default)
-        => AdjustInvoiceInternalAsync(
-            invoiceId,
-            adminId,
-            dto.AdjustmentAmount,
-            dto.Reason,
-            dto.ComplaintId,
-            recordPenalty: true,
-            ct);
-
-    public async Task<InvoiceDetailDto> AdjustInvoiceInternalAsync(
-        int invoiceId,
-        int adminId,
-        decimal adjustmentAmount,
-        string reason,
-        int? complaintId,
-        bool recordPenalty = true,
-        CancellationToken ct = default)
-    {
-        if (!await _context.Admins.AsNoTracking().AnyAsync(a => a.UserId == adminId, ct))
-            throw new ForbiddenException("Access denied. Only admins can adjust tenant invoices.");
-
-        if (adjustmentAmount == 0m)
-            throw new BadRequestException("Adjustment amount cannot be zero.");
-
-        if (Math.Abs(adjustmentAmount) > 1000000m)
-            throw new BadRequestException("Adjustment magnitude cannot exceed 1,000,000 EGP.");
-
-        var cleanedReason = reason?.Trim() ?? string.Empty;
-        if (string.IsNullOrWhiteSpace(cleanedReason))
-            throw new BadRequestException("A reason is required for every invoice adjustment.");
-
-        if (cleanedReason.Length > 300)
-            throw new BadRequestException("Adjustment reason cannot exceed 300 characters.");
-
-        if (complaintId.HasValue && !await _context.Complaints.AsNoTracking().AnyAsync(c => c.ComplaintId == complaintId.Value, ct))
-            throw new NotFoundException("Referenced complaint was not found.");
-
-        var ownsTransaction = _context.Database.CurrentTransaction == null;
-        await using var tx = ownsTransaction ? await _context.Database.BeginTransactionAsync(ct) : null;
-
-        await _context.Database.ExecuteSqlRawAsync(
-            "SELECT [Invoice_ID] FROM [dbo].[Invoices] WITH (UPDLOCK, HOLDLOCK) WHERE [Invoice_ID] = @InvoiceId",
-            [new SqlParameter("@InvoiceId", SqlDbType.Int) { Value = invoiceId }],
-            ct);
-
-        var invoice = await _context.Invoices
-            .Include(i => i.Lease)
-                .ThenInclude(l => l.Application)
-            .Include(i => i.RentPayments)
-            .FirstOrDefaultAsync(i => i.InvoiceId == invoiceId, ct);
-
-        if (invoice == null)
-            throw new NotFoundException("Invoice not found.");
-
-        if (invoice.Status == "Cancelled")
-            throw new BadRequestException("Cannot adjust a cancelled invoice.");
-
-        var completedPaid = invoice.RentPayments
-            .Where(p => p.Status == "Completed")
-            .Sum(p => p.AmountPaid);
-
-        if (invoice.Status == "Paid" || completedPaid >= invoice.AmountToPay)
-            throw new BadRequestException(
-                "Cannot adjust a fully paid invoice. Apply discounts to an upcoming unpaid invoice or issue a separate Penalty Adjustment invoice instead.");
-
-        var newAmountToPay = invoice.AmountToPay + adjustmentAmount;
-        if (newAmountToPay < 0m)
-            throw new BadRequestException($"Adjustment would make the invoice amount negative (Current: {invoice.AmountToPay:N2} EGP, Adjustment: {adjustmentAmount:N2} EGP).");
-
-        if (adjustmentAmount < 0m && newAmountToPay < completedPaid)
-        {
-            var remainingBalance = invoice.AmountToPay - completedPaid;
-            throw new BadRequestException(
-                $"Cannot deduct more than the remaining unpaid balance ({remainingBalance:N2} EGP). Apply any extra discount to an upcoming unpaid invoice instead.");
-        }
-
-        var now = AppClock.LocalNow;
-        var today = AppClock.LocalToday;
-
-        invoice.OriginalAmount ??= invoice.AmountToPay;
-        invoice.AdjustmentTotal += adjustmentAmount;
-        invoice.AmountToPay = newAmountToPay;
-        invoice.LastAdjustedBy = adminId;
-        invoice.LastAdjustedAt = now;
-        invoice.AdjustmentNotes = cleanedReason;
-
-        invoice.Status = ComputeInvoiceStatus(invoice.AmountToPay, completedPaid, invoice.DueDate, today);
-
-        if (recordPenalty)
-        {
-            var tenantId = invoice.Lease.Application.TenantId;
-            _context.Penalties.Add(new Penalty
-            {
-                TenantId = tenantId,
-                LandlordId = null,
-                InvoiceId = invoice.InvoiceId,
-                ComplaintId = complaintId,
-                AdminId = adminId,
-                Type = adjustmentAmount > 0m ? "Addition" : "Deduction",
-                Amount = Math.Abs(adjustmentAmount),
-                Reason = cleanedReason,
-                IssuedAt = now,
-                IsPermanentBan = false,
-                BanStartAt = null,
-                BanEndAt = null,
-                BanStatus = null,
-                BanLiftedAt = null,
-                BanLiftedBy = null
-            });
-        }
-
-        await _context.SaveChangesAsync(ct);
-
-        if (tx != null)
-            await tx.CommitAsync(ct);
-
-        _logger.LogInformation(
-            "Admin {AdminId} adjusted Invoice {InvoiceId} by {Adjustment} EGP (NewAmount: {NewAmount}, NewStatus: {Status}).",
-            adminId,
-            invoiceId,
-            adjustmentAmount,
-            invoice.AmountToPay,
-            invoice.Status);
-
-        return await TenantInvoiceService.LoadInvoiceDetailOrThrowAsync(_context, invoice.InvoiceId, ct);
     }
 
     public async Task<InvoiceDetailDto> UpdateInvoiceStatusAsync(

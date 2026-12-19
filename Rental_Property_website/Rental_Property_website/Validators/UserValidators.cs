@@ -53,12 +53,6 @@ public sealed class CreateAdminDtoValidator : AbstractValidator<CreateAdminDto>
             .MaximumLength(20)
             .When(x => !string.IsNullOrWhiteSpace(x.Phone));
 
-        RuleFor(x => x.Role)
-            .Must(r => string.IsNullOrWhiteSpace(r)
-                || r.Trim().Equals("Admin", StringComparison.OrdinalIgnoreCase)
-                || r.Trim().Equals("Landlord", StringComparison.OrdinalIgnoreCase))
-            .WithMessage("Admins can only create Admin or Landlord accounts.");
-
         RuleFor(x => x.DateOfBirth)
             .Must(dob => !dob.HasValue || (dob.Value >= new DateOnly(1900, 1, 1) && dob.Value <= AppClock.LocalToday))
             .WithMessage("Date of birth must be between 1900-01-01 and today.");
