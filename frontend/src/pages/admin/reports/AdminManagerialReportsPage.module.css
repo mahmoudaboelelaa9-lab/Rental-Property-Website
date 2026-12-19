@@ -8,6 +8,8 @@
   justify-content: space-between;
   align-items: flex-end;
   gap: 1rem;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .dateControls {
@@ -15,6 +17,8 @@
   flex-wrap: wrap;
   gap: 0.75rem;
   align-items: flex-end;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .dateField {
@@ -23,18 +27,28 @@
   gap: 0.25rem;
   font-size: 0.82rem;
   font-weight: 600;
+  min-width: 0;
+}
+
+.dateField input {
+  max-width: 100%;
+  min-width: 0;
 }
 
 .presetsRow {
   display: flex;
   flex-wrap: wrap;
   gap: 0.45rem;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .sectionTabs {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .tabBtn {
@@ -67,22 +81,28 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 1.25rem;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .fullSpan {
   grid-column: 1 / -1;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .miniTableWrap {
   overflow-x: auto;
+  max-width: 100%;
   margin-top: 0.75rem;
 }
 
 .splitGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 0.85rem;
   margin-top: 0.5rem;
+  min-width: 0;
 }
 
 .subBox {
@@ -90,6 +110,7 @@
   border-radius: 8px;
   padding: 0.75rem;
   background: var(--surface-muted-color);
+  min-width: 0;
 }
 
 .subBox h4 {
@@ -113,6 +134,13 @@
   align-items: center;
   gap: 0.5rem;
   font-size: 0.84rem;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.rankItem > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .rankMeta {
@@ -122,7 +150,7 @@
 
 @media (max-width: 1024px) {
   .reportsGrid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -130,5 +158,22 @@
   .filterBar {
     flex-direction: column;
     align-items: stretch;
+    padding: 0.85rem;
+  }
+
+  .dateControls {
+    width: 100%;
+  }
+
+  .dateField {
+    flex: 1 1 130px;
+  }
+
+  .dateField input {
+    width: 100%;
+  }
+
+  .splitGrid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

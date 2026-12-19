@@ -6,8 +6,11 @@ import { ErrorState } from "../../../../components/common/ErrorState";
 import { BaseModal } from "../../../../components/modal/BaseModal";
 import { FormSkeleton, InlineSpinner, Skeleton } from "../../../../components/skeleton";
 import { StatusBadge } from "../../../../components/StatusBadge";
-import { OPTIONS_FETCH_PAGE_SIZE } from "../../../../constants/pagination";
 import { MAX_NUMERIC_VALUE } from "../../../../constants/validation";
+import {
+  fetchAllUnresolvedComplaints,
+  useAdminUsersPicker,
+} from "../../../../hooks/useAdminUsersPicker";
 import { useToast } from "../../../../hooks/useToast";
 import { queryClient } from "../../../../hooks/queryClient";
 import { queryKeys } from "../../../../hooks/queryKeys";
@@ -17,12 +20,12 @@ import {
 } from "../../../../schemas/governanceSchemas";
 import { getErrorMessage } from "../../../../utils/ErrorHandling";
 import { blockInvalidNumericKeys } from "../../../../utils/validation";
-import { usersApi } from "../../../../services/apis/shared/UserAPIs";
 import { governanceApi } from "../../../../services/apis/shared/GovernanceAPIs";
 import type {
   ComplaintItem,
   PenaltyInvoiceAction,
 } from "../../../../types/dtos/GovernanceDtos";
+import type { UserListItem } from "../../../../types/dtos/UserDtos";
 import { PenaltyTargetSection, type LockedAccusedParty } from "./PenaltyTargetSection";
 
 interface Props {
@@ -95,6 +98,7 @@ const IssuePenaltyContent: React.FC<{
   );
   const [recipientFilter, setRecipientFilter] = useState("");
   const [recipientUserId, setRecipientUserId] = useState(initialRecipient);
+  const [pinnedRecipient, setPinnedRecipient] = useState<UserListItem | null>(null);
 
   // Step 2: First choice (Option A: Penalty Only vs Option B: With Financial Action)
   const [hasFinancialAction, setHasFinancialAction] = useState(false);
@@ -113,18 +117,11 @@ const IssuePenaltyContent: React.FC<{
   const [newInvoiceDueDate, setNewInvoiceDueDate] = useState(defaultDueDateIso);
   const [serverError, setServerError] = useState("");
 
-  const optionsQuery = useQuery({
-    queryKey: ["governance", "penalty-modal-options"],
-    queryFn: async ({ signal }) => {
-      const [usersRes, complaintsRes] = await Promise.all([
-        usersApi.getAllUsers({ page: 1, pageSize: OPTIONS_FETCH_PAGE_SIZE }, signal),
-        governanceApi.getAdminComplaints({ page: 1, pageSize: OPTIONS_FETCH_PAGE_SIZE }, signal),
-      ]);
-      return {
-        users: usersRes.items.filter((u) => u.role === "Tenant" || u.role === "Landlord"),
-        complaints: complaintsRes.items.filter((c) => c.status !== "Resolved"),
-      };
-    },
+  const usersPicker = useAdminUsersPicker(recipientFilter, !isLockedToComplaint && mode === "Direct");
+
+  const complaintsQuery = useQuery({
+    queryKey: ["governance", "penalty-modal-complaints"],
+    queryFn: ({ signal }) => fetchAllUnresolvedComplaints(signal),
     enabled: !isLockedToComplaint,
   });
 
@@ -137,8 +134,14 @@ const IssuePenaltyContent: React.FC<{
     defaultValues: { reason: "" },
   });
 
-  const users = useMemo(() => optionsQuery.data?.users ?? [], [optionsQuery.data]);
-  const complaints = useMemo(() => optionsQuery.data?.complaints ?? [], [optionsQuery.data]);
+  const users = useMemo(() => {
+    const items = usersPicker.users;
+    if (pinnedRecipient && !items.some((u) => u.userId === pinnedRecipient.userId)) {
+      return [pinnedRecipient, ...items];
+    }
+    return items;
+  }, [usersPicker.users, pinnedRecipient]);
+  const complaints = useMemo(() => complaintsQuery.data ?? [], [complaintsQuery.data]);
 
   const activeComplaint = useMemo<ComplaintItem | null>(() => {
     if (preselectedComplaint) return preselectedComplaint;
@@ -264,6 +267,10 @@ const IssuePenaltyContent: React.FC<{
 
   const handleRecipientChange = (nextId: string) => {
     setRecipientUserId(nextId);
+    const match = users.find((u) => String(u.userId) === nextId) ?? null;
+    if (match) {
+      setPinnedRecipient(match);
+    }
     setServerError("");
   };
 
@@ -350,14 +357,35 @@ const IssuePenaltyContent: React.FC<{
     }
   };
 
-  if (!isLockedToComplaint && optionsQuery.isPending) {
+  const initialPending =
+    !isLockedToComplaint &&
+    ((mode === "Direct" && usersPicker.isPending && users.length === 0) ||
+      (mode === "Complaint" && complaintsQuery.isPending && complaints.length === 0));
+
+  const initialError = !isLockedToComplaint
+    ? mode === "Direct" && usersPicker.isError && users.length === 0
+      ? usersPicker.error
+      : mode === "Complaint" && complaintsQuery.isError && complaints.length === 0
+        ? complaintsQuery.error
+        : null
+    : null;
+
+  if (initialPending) {
     return (
       <FormSkeleton fields={4} twoColumn={false} label="Loading recipients and complaints..." />
     );
   }
 
-  if (!isLockedToComplaint && optionsQuery.isError) {
-    return <ErrorState error={optionsQuery.error} onRetry={() => void optionsQuery.refetch()} />;
+  if (initialError) {
+    return (
+      <ErrorState
+        error={initialError}
+        onRetry={() => {
+          usersPicker.refetch();
+          void complaintsQuery.refetch();
+        }}
+      />
+    );
   }
 
   const maxAmount =
@@ -407,6 +435,10 @@ const IssuePenaltyContent: React.FC<{
           filteredUsers={filteredUsers}
           recipientUserId={recipientUserId}
           onRecipientChange={handleRecipientChange}
+          hasMoreUsers={!isLockedToComplaint && mode === "Direct" && usersPicker.hasMore}
+          isLoadingMoreUsers={usersPicker.isLoadingMore}
+          isSearchingUsers={!isLockedToComplaint && mode === "Direct" && usersPicker.isFetching}
+          onLoadMoreUsers={usersPicker.loadMore}
         />
 
         {/* 2. FIRST CHOICE: Penalty Only vs. Penalty with Financial Action */}

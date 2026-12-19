@@ -1,51 +1,54 @@
 using Rental_Property_website.Data;
 
-namespace Rental_Property_website.Services.BackgroundJobs;
-
-public sealed class ViewingLifecycleBackgroundService : BackgroundService
+namespace Rental_Property_website.Services.BackgroundJobs
 {
-    private static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
-    private readonly IServiceScopeFactory _scopeFactory;
-    private readonly ILogger<ViewingLifecycleBackgroundService> _logger;
-
-    public ViewingLifecycleBackgroundService(
-        IServiceScopeFactory scopeFactory,
-        ILogger<ViewingLifecycleBackgroundService> logger)
+    public sealed class ViewingLifecycleBackgroundService : BackgroundService
     {
-        _scopeFactory = scopeFactory;
-        _logger = logger;
-    }
+        private static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        await RunSyncSafeAsync(stoppingToken);
+        private readonly IServiceScopeFactory _scopeFactory;
+        private readonly ILogger<ViewingLifecycleBackgroundService> _logger;
 
-        using var timer = new PeriodicTimer(Interval);
-        while (await timer.WaitForNextTickAsync(stoppingToken))
+        public ViewingLifecycleBackgroundService(
+            IServiceScopeFactory scopeFactory,
+            ILogger<ViewingLifecycleBackgroundService> logger)
+        {
+            _scopeFactory = scopeFactory;
+            _logger = logger;
+        }
+
+        protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
             await RunSyncSafeAsync(stoppingToken);
-        }
-    }
 
-    private async Task RunSyncSafeAsync(CancellationToken ct)
-    {
-        try
-        {
-            await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var updated = await ViewingLifecycleHelper.SyncElapsedViewingsAsync(db, ct);
-            if (updated > 0)
+            using var timer = new PeriodicTimer(Interval);
+            while (await timer.WaitForNextTickAsync(stoppingToken))
             {
-                _logger.LogInformation("Auto-transitioned {Count} elapsed property viewing(s).", updated);
+                await RunSyncSafeAsync(stoppingToken);
             }
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+
+        private async Task RunSyncSafeAsync(CancellationToken ct)
         {
-            // Graceful shutdown
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Failed to sync elapsed property viewings.");
+            try
+            {
+                await using var scope = _scopeFactory.CreateAsyncScope();
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var updated = await ViewingLifecycleHelper.SyncElapsedViewingsAsync(db, ct);
+
+                if (updated > 0)
+                {
+                    _logger.LogInformation("Auto-transitioned {Count} elapsed property viewing(s).", updated);
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                // Graceful shutdown
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to sync elapsed property viewings.");
+            }
         }
     }
 }

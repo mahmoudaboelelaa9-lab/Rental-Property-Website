@@ -29,12 +29,14 @@ export const d2Columns: DataTableColumn<D2PropertyStatementRow>[] = [
   {
     key: "maint",
     header: "Maintenance",
+    sortKey: "maintenanceexpenses",
     align: "right",
     render: (r) => formatCurrency(r.maintenanceExpenses),
   },
   {
     key: "orders",
     header: "Service Orders",
+    sortKey: "serviceorderexpenses",
     align: "right",
     render: (r) => formatCurrency(r.serviceOrderExpenses),
   },

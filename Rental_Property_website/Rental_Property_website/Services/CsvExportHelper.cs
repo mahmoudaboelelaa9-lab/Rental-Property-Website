@@ -1,99 +1,139 @@
 using System.Globalization;
 using System.Text;
 
-namespace Rental_Property_website.Services;
-
-/// <summary>
-/// RFC 4180 CSV builder with UTF-8 BOM output and CSV formula-injection neutralization.
-/// </summary>
-public static class CsvExportHelper
+namespace Rental_Property_website.Services
 {
-    private static readonly char[] FormulaTriggerChars = ['=', '+', '-', '@', '\t', '\r'];
-
-    public static string SanitizeCell(object? value)
+    /// <summary>
+    /// RFC 4180 CSV builder with UTF-8 BOM output and CSV formula-injection neutralization.
+    /// </summary>
+    public static class CsvExportHelper
     {
-        if (value == null)
-            return string.Empty;
+        private static readonly char[] FormulaTriggerChars = new char[] { '=', '+', '-', '@', '\t', '\r' };
+        private static readonly char[] Rfc4180SpecialChars = new char[] { ',', '"', '\r', '\n' };
 
-        string raw = value switch
+        public static string SanitizeCell(object? value)
         {
-            DateOnly d => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-            DateTime dt => dt.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
-            DateTimeOffset dto => dto.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
-            decimal dec => dec.ToString("0.##", CultureInfo.InvariantCulture),
-            double dbl => dbl.ToString("0.##", CultureInfo.InvariantCulture),
-            float flt => flt.ToString("0.##", CultureInfo.InvariantCulture),
-            IFormattable fmt => fmt.ToString(null, CultureInfo.InvariantCulture),
-            _ => value.ToString() ?? string.Empty
-        };
+            if (value == null)
+            {
+                return string.Empty;
+            }
 
-        if (raw.Length > 0 && Array.IndexOf(FormulaTriggerChars, raw[0]) >= 0)
-        {
-            // Keep clean negative numbers readable only when strictly numeric? No —
-            // strict formula injection protection neutralizes any leading trigger char.
-            return $"'{raw}";
+            string raw;
+            if (value is DateOnly d)
+            {
+                raw = d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            }
+            else if (value is DateTime dt)
+            {
+                raw = dt.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+            }
+            else if (value is DateTimeOffset dto)
+            {
+                raw = dto.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+            }
+            else if (value is decimal dec)
+            {
+                raw = dec.ToString("0.##", CultureInfo.InvariantCulture);
+            }
+            else if (value is double dbl)
+            {
+                raw = dbl.ToString("0.##", CultureInfo.InvariantCulture);
+            }
+            else if (value is float flt)
+            {
+                raw = flt.ToString("0.##", CultureInfo.InvariantCulture);
+            }
+            else if (value is IFormattable fmt)
+            {
+                raw = fmt.ToString(null, CultureInfo.InvariantCulture);
+            }
+            else
+            {
+                raw = value.ToString() ?? string.Empty;
+            }
+
+            if (raw.Length > 0 && Array.IndexOf(FormulaTriggerChars, raw[0]) >= 0)
+            {
+                // Strict formula injection protection neutralizes any leading trigger char.
+                return $"'{raw}";
+            }
+
+            return raw;
         }
 
-        return raw;
-    }
-
-    public static string EscapeRfc4180(string sanitized)
-    {
-        if (string.IsNullOrEmpty(sanitized))
-            return string.Empty;
-
-        if (sanitized.IndexOfAny([',', '"', '\r', '\n']) >= 0)
+        public static string EscapeRfc4180(string sanitized)
         {
-            return $"\"{sanitized.Replace("\"", "\"\"")}\"";
+            if (string.IsNullOrEmpty(sanitized))
+            {
+                return string.Empty;
+            }
+
+            if (sanitized.IndexOfAny(Rfc4180SpecialChars) >= 0)
+            {
+                return $"\"{sanitized.Replace("\"", "\"\"")}\"";
+            }
+
+            return sanitized;
         }
 
-        return sanitized;
-    }
-
-    public static byte[] BuildCsvBytes<T>(
-        IEnumerable<T> rows,
-        IReadOnlyList<(string Header, Func<T, object?> Selector)> columns)
-    {
-        var sb = new StringBuilder();
-
-        for (var i = 0; i < columns.Count; i++)
+        public static byte[] BuildCsvBytes<T>(
+            IEnumerable<T> rows,
+            IReadOnlyList<(string Header, Func<T, object?> Selector)> columns)
         {
-            if (i > 0) sb.Append(',');
-            sb.Append(EscapeRfc4180(SanitizeCell(columns[i].Header)));
-        }
-        sb.Append("\r\n");
+            var sb = new StringBuilder();
 
-        foreach (var row in rows)
-        {
             for (var i = 0; i < columns.Count; i++)
             {
-                if (i > 0) sb.Append(',');
-                var val = columns[i].Selector(row);
-                sb.Append(EscapeRfc4180(SanitizeCell(val)));
+                if (i > 0)
+                {
+                    sb.Append(',');
+                }
+
+                sb.Append(EscapeRfc4180(SanitizeCell(columns[i].Header)));
             }
+
             sb.Append("\r\n");
+
+            foreach (var row in rows)
+            {
+                for (var i = 0; i < columns.Count; i++)
+                {
+                    if (i > 0)
+                    {
+                        sb.Append(',');
+                    }
+
+                    var val = columns[i].Selector(row);
+                    sb.Append(EscapeRfc4180(SanitizeCell(val)));
+                }
+
+                sb.Append("\r\n");
+            }
+
+            var preamble = Encoding.UTF8.GetPreamble();
+            var body = Encoding.UTF8.GetBytes(sb.ToString());
+            var result = new byte[preamble.Length + body.Length];
+            Buffer.BlockCopy(preamble, 0, result, 0, preamble.Length);
+            Buffer.BlockCopy(body, 0, result, preamble.Length, body.Length);
+            return result;
         }
 
-        var preamble = Encoding.UTF8.GetPreamble();
-        var body = Encoding.UTF8.GetBytes(sb.ToString());
-        var result = new byte[preamble.Length + body.Length];
-        Buffer.BlockCopy(preamble, 0, result, 0, preamble.Length);
-        Buffer.BlockCopy(body, 0, result, preamble.Length, body.Length);
-        return result;
-    }
+        public static string BuildSafeFileName(string baseName)
+        {
+            var source = baseName ?? "report";
+            var chars = source
+                .Trim()
+                .ToLowerInvariant()
+                .Select(c => char.IsAsciiLetterOrDigit(c) || c == '-' || c == '_' ? c : '-')
+                .ToArray();
 
-    public static string BuildSafeFileName(string baseName)
-    {
-        var safeBase = new string((baseName ?? "report")
-            .Trim()
-            .ToLowerInvariant()
-            .Select(c => char.IsAsciiLetterOrDigit(c) || c == '-' || c == '_' ? c : '-')
-            .ToArray())
-            .Trim('-');
+            var safeBase = new string(chars).Trim('-');
+            if (string.IsNullOrWhiteSpace(safeBase))
+            {
+                safeBase = "report";
+            }
 
-        if (string.IsNullOrWhiteSpace(safeBase))
-            safeBase = "report";
-
-        return $"{safeBase}_{DateTime.UtcNow:yyyyMMdd_HHmmss}.csv";
+            return $"{safeBase}_{DateTime.UtcNow:yyyyMMdd_HHmmss}.csv";
+        }
     }
 }

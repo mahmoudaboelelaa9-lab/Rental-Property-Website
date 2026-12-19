@@ -5,15 +5,19 @@ import { useForm, useWatch } from "react-hook-form";
 import { ErrorState } from "../../../../components/common/ErrorState";
 import { BaseModal } from "../../../../components/modal/BaseModal";
 import { FormSkeleton, InlineSpinner } from "../../../../components/skeleton";
-import { OPTIONS_FETCH_PAGE_SIZE } from "../../../../constants/pagination";
+import {
+  fetchAllUnresolvedComplaints,
+  fetchComplaintParticipants,
+  useAdminUsersPicker,
+} from "../../../../hooks/useAdminUsersPicker";
 import { useToast } from "../../../../hooks/useToast";
 import { queryClient } from "../../../../hooks/queryClient";
 import { queryKeys } from "../../../../hooks/queryKeys";
 import { issueBanSchema } from "../../../../schemas/governanceSchemas";
 import { getErrorMessage } from "../../../../utils/ErrorHandling";
-import { usersApi } from "../../../../services/apis/shared/UserAPIs";
 import { governanceApi } from "../../../../services/apis/shared/GovernanceAPIs";
 import type { ComplaintItem } from "../../../../types/dtos/GovernanceDtos";
+import type { UserListItem } from "../../../../types/dtos/UserDtos";
 import { BanTargetSelector, type LockedBanParty } from "./BanTargetSelector";
 
 interface Props {
@@ -70,22 +74,28 @@ const IssueBanContent: React.FC<{
 
   const [userFilter, setUserFilter] = useState("");
   const [selectedUserId, setSelectedUserId] = useState<string>(initialUserId);
+  const [pinnedUser, setPinnedUser] = useState<UserListItem | null>(null);
   const [serverError, setServerError] = useState("");
 
-  const optionsQuery = useQuery({
-    queryKey: ["governance", "ban-modal-options", preselectedComplaint?.complaintId ?? "all"],
-    queryFn: async ({ signal }) => {
-      const [usersRes, complaintsRes] = await Promise.all([
-        usersApi.getAllUsers({ page: 1, pageSize: OPTIONS_FETCH_PAGE_SIZE }, signal),
-        isLockedToComplaint
-          ? Promise.resolve(null)
-          : governanceApi.getAdminComplaints(
-              { page: 1, pageSize: OPTIONS_FETCH_PAGE_SIZE },
-              signal
-            ),
-      ]);
-      return { usersRes, complaintsRes };
+  const usersPicker = useAdminUsersPicker(userFilter, !isLockedToComplaint);
+
+  const lockedParticipantsQuery = useQuery({
+    queryKey: ["governance", "ban-modal-locked", preselectedComplaint?.complaintId ?? "none"],
+    queryFn: ({ signal }) => {
+      const allowedIds = new Set([preselectedComplaint!.tenantId, preselectedComplaint!.landlordId]);
+      return fetchComplaintParticipants(
+        [preselectedComplaint!.againstName, preselectedComplaint!.filedByName],
+        allowedIds,
+        signal
+      );
     },
+    enabled: isLockedToComplaint,
+  });
+
+  const complaintsQuery = useQuery({
+    queryKey: ["governance", "ban-modal-complaints"],
+    queryFn: ({ signal }) => fetchAllUnresolvedComplaints(signal),
+    enabled: !isLockedToComplaint,
   });
 
   const {
@@ -105,17 +115,17 @@ const IssueBanContent: React.FC<{
   });
 
   const users = useMemo(() => {
-    const items = optionsQuery.data?.usersRes.items ?? [];
-    if (preselectedComplaint) {
-      const allowedIds = new Set([preselectedComplaint.tenantId, preselectedComplaint.landlordId]);
-      return items.filter((u) => allowedIds.has(u.userId));
+    if (isLockedToComplaint) {
+      return lockedParticipantsQuery.data ?? [];
     }
-    return items.filter((u) => u.role === "Tenant" || u.role === "Landlord");
-  }, [optionsQuery.data, preselectedComplaint]);
+    const items = usersPicker.users;
+    if (pinnedUser && !items.some((u) => u.userId === pinnedUser.userId)) {
+      return [pinnedUser, ...items];
+    }
+    return items;
+  }, [isLockedToComplaint, lockedParticipantsQuery.data, usersPicker.users, pinnedUser]);
 
-  const complaints = useMemo(() => {
-    return (optionsQuery.data?.complaintsRes?.items ?? []).filter((c) => c.status !== "Resolved");
-  }, [optionsQuery.data]);
+  const complaints = useMemo(() => complaintsQuery.data ?? [], [complaintsQuery.data]);
 
   const lockedParties = useMemo<LockedBanParty[]>(() => {
     if (!preselectedComplaint) return [];
@@ -228,12 +238,43 @@ const IssueBanContent: React.FC<{
     }
   };
 
-  if (optionsQuery.isPending) {
+  const handleSelectUserId = (nextId: string) => {
+    setSelectedUserId(nextId);
+    const match = users.find((u) => String(u.userId) === nextId) ?? null;
+    if (match) {
+      setPinnedUser(match);
+    }
+  };
+
+  const initialPending = isLockedToComplaint
+    ? lockedParticipantsQuery.isPending
+    : usersPicker.isPending && users.length === 0;
+
+  const initialError = isLockedToComplaint
+    ? lockedParticipantsQuery.isError
+      ? lockedParticipantsQuery.error
+      : null
+    : usersPicker.isError && users.length === 0
+      ? usersPicker.error
+      : null;
+
+  if (initialPending) {
     return <FormSkeleton fields={4} twoColumn={false} label="Loading eligible accounts..." />;
   }
 
-  if (optionsQuery.isError) {
-    return <ErrorState error={optionsQuery.error} onRetry={() => void optionsQuery.refetch()} />;
+  if (initialError) {
+    return (
+      <ErrorState
+        error={initialError}
+        onRetry={() => {
+          if (isLockedToComplaint) {
+            void lockedParticipantsQuery.refetch();
+          } else {
+            usersPicker.refetch();
+          }
+        }}
+      />
+    );
   }
 
   return (
@@ -252,7 +293,11 @@ const IssueBanContent: React.FC<{
           onUserFilterChange={setUserFilter}
           filteredUsers={filteredUsers}
           selectedUserId={selectedUserId}
-          onSelectUserId={setSelectedUserId}
+          onSelectUserId={handleSelectUserId}
+          hasMoreUsers={!isLockedToComplaint && usersPicker.hasMore}
+          isLoadingMoreUsers={usersPicker.isLoadingMore}
+          isSearchingUsers={!isLockedToComplaint && usersPicker.isFetching}
+          onLoadMoreUsers={usersPicker.loadMore}
         />
 
         {lacksPriorPenalty && (
