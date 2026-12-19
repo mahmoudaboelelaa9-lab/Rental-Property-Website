@@ -1,51 +1,54 @@
 using Rental_Property_website.Services.Interfaces;
 
-namespace Rental_Property_website.Services.BackgroundJobs;
-
-public sealed class BanExpiryBackgroundService : BackgroundService
+namespace Rental_Property_website.Services.BackgroundJobs
 {
-    private static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
-    private readonly IServiceScopeFactory _scopeFactory;
-    private readonly ILogger<BanExpiryBackgroundService> _logger;
-
-    public BanExpiryBackgroundService(
-        IServiceScopeFactory scopeFactory,
-        ILogger<BanExpiryBackgroundService> logger)
+    public sealed class BanExpiryBackgroundService : BackgroundService
     {
-        _scopeFactory = scopeFactory;
-        _logger = logger;
-    }
+        private static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        await RunSyncSafeAsync(stoppingToken);
+        private readonly IServiceScopeFactory _scopeFactory;
+        private readonly ILogger<BanExpiryBackgroundService> _logger;
 
-        using var timer = new PeriodicTimer(Interval);
-        while (await timer.WaitForNextTickAsync(stoppingToken))
+        public BanExpiryBackgroundService(
+            IServiceScopeFactory scopeFactory,
+            ILogger<BanExpiryBackgroundService> logger)
+        {
+            _scopeFactory = scopeFactory;
+            _logger = logger;
+        }
+
+        protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
             await RunSyncSafeAsync(stoppingToken);
-        }
-    }
 
-    private async Task RunSyncSafeAsync(CancellationToken ct)
-    {
-        try
-        {
-            await using var scope = _scopeFactory.CreateAsyncScope();
-            var banService = scope.ServiceProvider.GetRequiredService<IBanService>();
-            var expiredCount = await banService.SyncExpiredBansAsync(ct);
-            if (expiredCount > 0)
+            using var timer = new PeriodicTimer(Interval);
+            while (await timer.WaitForNextTickAsync(stoppingToken))
             {
-                _logger.LogInformation("Automatically unbanned {Count} user(s) whose temporary ban expired.", expiredCount);
+                await RunSyncSafeAsync(stoppingToken);
             }
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+
+        private async Task RunSyncSafeAsync(CancellationToken ct)
         {
-            // Graceful shutdown
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Failed to sync expired temporary bans.");
+            try
+            {
+                await using var scope = _scopeFactory.CreateAsyncScope();
+                var banService = scope.ServiceProvider.GetRequiredService<IBanService>();
+                var expiredCount = await banService.SyncExpiredBansAsync(ct);
+
+                if (expiredCount > 0)
+                {
+                    _logger.LogInformation("Automatically unbanned {Count} user(s) whose temporary ban expired.", expiredCount);
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                // Graceful shutdown
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to sync expired temporary bans.");
+            }
         }
     }
 }

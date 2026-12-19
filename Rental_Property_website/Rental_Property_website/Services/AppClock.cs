@@ -1,66 +1,117 @@
-namespace Rental_Property_website.Services;
-
-public static class AppClock
+namespace Rental_Property_website.Services
 {
-    private static readonly TimeZoneInfo EgyptTimeZone = ResolveEgyptTimeZone();
-
-    private static TimeZoneInfo ResolveEgyptTimeZone()
+    public static class AppClock
     {
-        try
+        private static readonly TimeZoneInfo EgyptTimeZone = ResolveEgyptTimeZone();
+
+        private static TimeZoneInfo ResolveEgyptTimeZone()
         {
-            return TimeZoneInfo.FindSystemTimeZoneById("Egypt Standard Time");
+            try
+            {
+                return TimeZoneInfo.FindSystemTimeZoneById("Egypt Standard Time");
+            }
+            catch (TimeZoneNotFoundException)
+            {
+            }
+            catch (InvalidTimeZoneException)
+            {
+            }
+
+            try
+            {
+                return TimeZoneInfo.FindSystemTimeZoneById("Africa/Cairo");
+            }
+            catch (TimeZoneNotFoundException)
+            {
+            }
+            catch (InvalidTimeZoneException)
+            {
+            }
+
+            return TimeZoneInfo.Local;
         }
-        catch (TimeZoneNotFoundException) { }
-        catch (InvalidTimeZoneException) { }
 
-        try
+        public static DateTime LocalNow
         {
-            return TimeZoneInfo.FindSystemTimeZoneById("Africa/Cairo");
+            get { return TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, EgyptTimeZone); }
         }
-        catch (TimeZoneNotFoundException) { }
-        catch (InvalidTimeZoneException) { }
 
-        return TimeZoneInfo.Local;
-    }
-
-    public static DateTime LocalNow => TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, EgyptTimeZone);
-
-    public static DateTime LocalNowSeconds => TruncateToSeconds(LocalNow);
-
-    public static DateOnly LocalToday => DateOnly.FromDateTime(LocalNow);
-
-    public static DateTime UtcNowSeconds => TruncateToSeconds(DateTime.UtcNow, DateTimeKind.Utc);
-
-    public static DateTime ToLocalTime(DateTime value)
-    {
-        var converted = value.Kind switch
+        public static DateTime LocalNowSeconds
         {
-            DateTimeKind.Utc => TimeZoneInfo.ConvertTimeFromUtc(value, EgyptTimeZone),
-            DateTimeKind.Local => TimeZoneInfo.ConvertTime(value, EgyptTimeZone),
-            _ => value
-        };
-        return TruncateToSeconds(converted);
-    }
+            get { return TruncateToSeconds(LocalNow); }
+        }
 
-    public static DateTime ToUtc(DateTime value)
-    {
-        var utc = value.Kind switch
+        public static DateOnly LocalToday
         {
-            DateTimeKind.Utc => value,
-            DateTimeKind.Local => value.ToUniversalTime(),
-            _ => TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(value, DateTimeKind.Unspecified), EgyptTimeZone)
-        };
-        return TruncateToSeconds(utc, DateTimeKind.Utc);
+            get { return DateOnly.FromDateTime(LocalNow); }
+        }
+
+        public static DateTime UtcNowSeconds
+        {
+            get { return TruncateToSeconds(DateTime.UtcNow, DateTimeKind.Utc); }
+        }
+
+        public static DateTime ToLocalTime(DateTime value)
+        {
+            DateTime converted;
+            switch (value.Kind)
+            {
+                case DateTimeKind.Utc:
+                    converted = TimeZoneInfo.ConvertTimeFromUtc(value, EgyptTimeZone);
+                    break;
+                case DateTimeKind.Local:
+                    converted = TimeZoneInfo.ConvertTime(value, EgyptTimeZone);
+                    break;
+                default:
+                    converted = value;
+                    break;
+            }
+
+            return TruncateToSeconds(converted);
+        }
+
+        public static DateTime ToUtc(DateTime value)
+        {
+            DateTime utc;
+            switch (value.Kind)
+            {
+                case DateTimeKind.Utc:
+                    utc = value;
+                    break;
+                case DateTimeKind.Local:
+                    utc = value.ToUniversalTime();
+                    break;
+                default:
+                    utc = TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(value, DateTimeKind.Unspecified), EgyptTimeZone);
+                    break;
+            }
+
+            return TruncateToSeconds(utc, DateTimeKind.Utc);
+        }
+
+        public static DateTime AsUtc(DateTime value)
+        {
+            return DateTime.SpecifyKind(value, DateTimeKind.Utc);
+        }
+
+        public static DateTime? AsUtc(DateTime? value)
+        {
+            if (!value.HasValue)
+            {
+                return null;
+            }
+
+            return DateTime.SpecifyKind(value.Value, DateTimeKind.Utc);
+        }
+
+        public static DateTime TruncateToSeconds(DateTime value)
+        {
+            return TruncateToSeconds(value, DateTimeKind.Unspecified);
+        }
+
+        public static DateTime TruncateToSeconds(DateTime value, DateTimeKind kind)
+        {
+            return new DateTime(value.Year, value.Month, value.Day, value.Hour, value.Minute, value.Second, kind);
+        }
     }
-
-    public static DateTime AsUtc(DateTime value) => DateTime.SpecifyKind(value, DateTimeKind.Utc);
-
-    public static DateTime? AsUtc(DateTime? value)
-        => value.HasValue ? DateTime.SpecifyKind(value.Value, DateTimeKind.Utc) : null;
-
-    public static DateTime TruncateToSeconds(DateTime value)
-        => TruncateToSeconds(value, DateTimeKind.Unspecified);
-
-    public static DateTime TruncateToSeconds(DateTime value, DateTimeKind kind)
-        => new(value.Year, value.Month, value.Day, value.Hour, value.Minute, value.Second, kind);
 }
