@@ -7,51 +7,76 @@ using Rental_Property_website.DTOs.Auth;
 using Rental_Property_website.Security;
 using Rental_Property_website.Services.Interfaces;
 
-namespace Rental_Property_website.Controllers;
-
-[Route("api/auth")]
-[ApiController]
-[AllowAnonymous]
-public class AuthController : ControllerBase
+namespace Rental_Property_website.Controllers
 {
-    private readonly IAuthService _authService;
-
-    public AuthController(IAuthService authService)
+    [Route("api/auth")]
+    [ApiController]
+    [AllowAnonymous]
+    public class AuthController : ControllerBase
     {
-        _authService = authService;
-    }
+        private readonly IAuthService _authService;
 
-    [HttpPost("register")]
-    [EnableRateLimiting(RateLimitPolicies.OtpEmail)]
-    public async Task<ActionResult<RegisterPendingResponseDto>> Register([FromBody] RegisterDto dto, CancellationToken ct)
-        => Ok(await _authService.RegisterAsync(dto, ct));
+        public AuthController(IAuthService authService)
+        {
+            _authService = authService;
+        }
 
-    [HttpPost("verify-otp")]
-    [EnableRateLimiting(RateLimitPolicies.AuthStrict)]
-    public async Task<ActionResult<AuthResponseDto>> VerifyOtp([FromBody] VerifyOtpDto dto, CancellationToken ct)
-        => Ok(await _authService.VerifyOtpAsync(dto, ct));
+        [HttpPost("register")]
+        [EnableRateLimiting(RateLimitPolicies.OtpEmail)]
+        public async Task<ActionResult<RegisterPendingResponseDto>> Register(
+            [FromBody] RegisterDto dto,
+            CancellationToken ct)
+        {
+            var response = await _authService.RegisterAsync(dto, ct);
 
-    [HttpPost("resend-otp")]
-    [EnableRateLimiting(RateLimitPolicies.OtpEmail)]
-    public async Task<IActionResult> ResendOtp([FromBody] ResendOtpDto dto, CancellationToken ct)
-        => Ok(new { message = await _authService.ResendOtpAsync(dto, ct) });
+            return Ok(response);
+        }
 
-    [HttpPost("login")]
-    [EnableRateLimiting(RateLimitPolicies.AuthStrict)]
-    public async Task<ActionResult<AuthResponseDto>> Login([FromBody] LoginDto dto, CancellationToken ct)
-        => Ok(await _authService.LoginAsync(dto, ct));
+        [HttpPost("verify-otp")]
+        [EnableRateLimiting(RateLimitPolicies.AuthStrict)]
+        public async Task<ActionResult<AuthResponseDto>> VerifyOtp(
+            [FromBody] VerifyOtpDto dto,
+            CancellationToken ct)
+        {
+            var response = await _authService.VerifyOtpAsync(dto, ct);
 
-    [HttpPost("logout")]
-    [Authorize]
-    public IActionResult Logout()
-    {
-        var jti = User.FindFirstValue(JwtRegisteredClaimNames.Jti);
-        var expRaw = User.FindFirstValue(JwtRegisteredClaimNames.Exp);
-        DateTimeOffset? expiresAtUtc = long.TryParse(expRaw, out var expSeconds)
-            ? DateTimeOffset.FromUnixTimeSeconds(expSeconds)
-            : null;
+            return Ok(response);
+        }
 
-        _authService.Logout(jti, expiresAtUtc);
-        return Ok(new { message = "Logged out successfully." });
+        [HttpPost("resend-otp")]
+        [EnableRateLimiting(RateLimitPolicies.OtpEmail)]
+        public async Task<IActionResult> ResendOtp([FromBody] ResendOtpDto dto, CancellationToken ct)
+        {
+            var message = await _authService.ResendOtpAsync(dto, ct);
+
+            return Ok(new { message });
+        }
+
+        [HttpPost("login")]
+        [EnableRateLimiting(RateLimitPolicies.AuthStrict)]
+        public async Task<ActionResult<AuthResponseDto>> Login([FromBody] LoginDto dto, CancellationToken ct)
+        {
+            var response = await _authService.LoginAsync(dto, ct);
+
+            return Ok(response);
+        }
+
+        [HttpPost("logout")]
+        [Authorize]
+        public IActionResult Logout()
+        {
+            var jti = User.FindFirstValue(JwtRegisteredClaimNames.Jti);
+            var expRaw = User.FindFirstValue(JwtRegisteredClaimNames.Exp);
+
+            DateTimeOffset? expiresAtUtc = null;
+            if (long.TryParse(expRaw, out var expSeconds))
+            {
+                expiresAtUtc = DateTimeOffset.FromUnixTimeSeconds(expSeconds);
+            }
+
+            _authService.Logout(jti, expiresAtUtc);
+
+            return Ok(new { message = "Logged out successfully." });
+        }
     }
 }

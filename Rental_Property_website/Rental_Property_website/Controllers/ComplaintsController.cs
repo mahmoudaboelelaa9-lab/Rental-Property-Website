@@ -5,63 +5,90 @@ using Rental_Property_website.DTOs.Governance;
 using Rental_Property_website.Extensions;
 using Rental_Property_website.Services.Interfaces;
 
-namespace Rental_Property_website.Controllers;
-
-[ApiController]
-public class ComplaintsController : ControllerBase
+namespace Rental_Property_website.Controllers
 {
-    private readonly IComplaintService _complaintService;
-
-    public ComplaintsController(IComplaintService complaintService)
+    [ApiController]
+    public class ComplaintsController : ControllerBase
     {
-        _complaintService = complaintService;
+        private readonly IComplaintService _complaintService;
+
+        public ComplaintsController(IComplaintService complaintService)
+        {
+            _complaintService = complaintService;
+        }
+
+        [HttpPost("api/complaints")]
+        [Authorize(Roles = "Tenant,Landlord")]
+        public async Task<ActionResult<ComplaintItemDto>> FileComplaint(
+            [FromBody] CreateComplaintDto dto,
+            CancellationToken ct)
+        {
+            var userId = User.GetRequiredUserId();
+            var role = User.GetRole();
+            var created = await _complaintService.FileComplaintAsync(userId, role, dto, ct);
+
+            return Created($"/api/complaints/{created.ComplaintId}", created);
+        }
+
+        [HttpGet("api/complaints/mine")]
+        [Authorize(Roles = "Tenant,Landlord")]
+        public async Task<ActionResult<PagedResult<ComplaintItemDto>>> GetMyComplaints(
+            [FromQuery] PaginationParams? pagination = null,
+            CancellationToken ct = default)
+        {
+            var userId = User.GetRequiredUserId();
+            var role = User.GetRole();
+            var paging = pagination ?? new PaginationParams();
+            var complaints = await _complaintService.GetMyComplaintsAsync(userId, role, paging, ct);
+
+            return Ok(complaints);
+        }
+
+        [HttpGet("api/complaints/my-leases")]
+        [Authorize(Roles = "Tenant,Landlord")]
+        public async Task<ActionResult<List<ComplaintLeaseOptionDto>>> GetMyComplaintLeases(CancellationToken ct)
+        {
+            var userId = User.GetRequiredUserId();
+            var role = User.GetRole();
+            var leases = await _complaintService.GetMyComplaintLeaseOptionsAsync(userId, role, ct);
+
+            return Ok(leases);
+        }
+
+        [HttpGet("api/admin/complaints")]
+        [Authorize(Roles = "Admin")]
+        public async Task<ActionResult<PagedResult<ComplaintItemDto>>> GetAdminComplaints(
+            [FromQuery] string? status = null,
+            [FromQuery] string? filedBy = null,
+            [FromQuery] string? district = null,
+            [FromQuery] string? search = null,
+            [FromQuery] int page = 1,
+            [FromQuery] int pageSize = 20,
+            CancellationToken ct = default)
+        {
+            var complaints = await _complaintService.GetAdminComplaintsAsync(
+                status,
+                filedBy,
+                district,
+                search,
+                page,
+                pageSize,
+                ct);
+
+            return Ok(complaints);
+        }
+
+        [HttpPatch("api/admin/complaints/{id:int}/status")]
+        [Authorize(Roles = "Admin")]
+        public async Task<ActionResult<ComplaintItemDto>> UpdateComplaintStatus(
+            int id,
+            [FromBody] UpdateComplaintStatusDto dto,
+            CancellationToken ct)
+        {
+            var adminId = User.GetRequiredUserId();
+            var updated = await _complaintService.UpdateComplaintStatusAsync(id, adminId, dto, ct);
+
+            return Ok(updated);
+        }
     }
-
-    [HttpPost("api/complaints")]
-    [Authorize(Roles = "Tenant,Landlord")]
-    public async Task<ActionResult<ComplaintItemDto>> FileComplaint([FromBody] CreateComplaintDto dto, CancellationToken ct)
-    {
-        var created = await _complaintService.FileComplaintAsync(
-            User.GetRequiredUserId(),
-            User.GetRole(),
-            dto,
-            ct);
-        return Created($"/api/complaints/{created.ComplaintId}", created);
-    }
-
-    [HttpGet("api/complaints/mine")]
-    [Authorize(Roles = "Tenant,Landlord")]
-    public async Task<ActionResult<PagedResult<ComplaintItemDto>>> GetMyComplaints(
-        [FromQuery] PaginationParams? pagination = null,
-        CancellationToken ct = default)
-        => Ok(await _complaintService.GetMyComplaintsAsync(
-            User.GetRequiredUserId(),
-            User.GetRole(),
-            pagination ?? new PaginationParams(),
-            ct));
-
-    [HttpGet("api/complaints/my-leases")]
-    [Authorize(Roles = "Tenant,Landlord")]
-    public async Task<ActionResult<List<ComplaintLeaseOptionDto>>> GetMyComplaintLeases(CancellationToken ct)
-        => Ok(await _complaintService.GetMyComplaintLeaseOptionsAsync(User.GetRequiredUserId(), User.GetRole(), ct));
-
-    [HttpGet("api/admin/complaints")]
-    [Authorize(Roles = "Admin")]
-    public async Task<ActionResult<PagedResult<ComplaintItemDto>>> GetAdminComplaints(
-        [FromQuery] string? status = null,
-        [FromQuery] string? filedBy = null,
-        [FromQuery] string? district = null,
-        [FromQuery] string? search = null,
-        [FromQuery] int page = 1,
-        [FromQuery] int pageSize = 20,
-        CancellationToken ct = default)
-        => Ok(await _complaintService.GetAdminComplaintsAsync(status, filedBy, district, search, page, pageSize, ct));
-
-    [HttpPatch("api/admin/complaints/{id:int}/status")]
-    [Authorize(Roles = "Admin")]
-    public async Task<ActionResult<ComplaintItemDto>> UpdateComplaintStatus(
-        int id,
-        [FromBody] UpdateComplaintStatusDto dto,
-        CancellationToken ct)
-        => Ok(await _complaintService.UpdateComplaintStatusAsync(id, User.GetRequiredUserId(), dto, ct));
 }
