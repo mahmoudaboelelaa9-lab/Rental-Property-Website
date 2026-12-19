@@ -21,7 +21,7 @@ export default tseslint.config(
         "warn",
         {
           allowConstantExport: true,
-          allowExportNames: ["useAuth", "useBanBanner", "useTheme"],
+          allowExportNames: ["useAuth", "useBanBanner"],
         },
       ],
       "no-console": "error",

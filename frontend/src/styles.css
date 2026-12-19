@@ -59,61 +59,6 @@
   --alert-success-border: #bbf7d0;
 }
 
-[data-theme="dark"] {
-  color-scheme: dark;
-
-  /* Surfaces */
-  --bg-page: #0b1120;
-  --bg-card: #111827;
-  --bg-subtle: #1e293b;
-  --bg-hover: #263348;
-  --bg-input: #0f172a;
-  --bg-navbar: rgba(15, 23, 42, 0.9);
-
-  /* Text (High Contrast) */
-  --text-heading: #f8fafc;
-  --text-body: #f1f5f9;
-  --text-secondary: #e2e8f0;
-  --text-muted: #cbd5e1;
-
-  /* Borders & Shadows */
-  --border-default: #334155;
-  --border-subtle: #1e293b;
-  --border-input: #475569;
-  --shadow-card: 0 2px 8px rgba(0, 0, 0, 0.35);
-  --shadow-nav: 0 1px 3px rgba(0, 0, 0, 0.4);
-  --shadow-dropdown: 0 12px 28px rgba(0, 0, 0, 0.55);
-
-  /* Brand & Accents */
-  --primary: #3b82f6;
-  --primary-hover: #2563eb;
-  --link: #93c5fd;
-  --focus-ring: rgba(96, 165, 250, 0.45);
-  --accent-soft-bg: rgba(59, 130, 246, 0.2);
-  --accent-soft-text: #bfdbfe;
-  --accent-soft-border: rgba(96, 165, 250, 0.4);
-
-  /* Semantic Status & Role Badges */
-  --badge-green-bg: rgba(34, 197, 94, 0.2);
-  --badge-green-text: #86efac;
-  --badge-amber-bg: rgba(245, 158, 11, 0.2);
-  --badge-amber-text: #fde68a;
-  --badge-red-bg: rgba(239, 68, 68, 0.22);
-  --badge-red-text: #fecaca;
-  --badge-blue-bg: rgba(59, 130, 246, 0.22);
-  --badge-blue-text: #bfdbfe;
-  --badge-orange-bg: rgba(249, 115, 22, 0.22);
-  --badge-orange-text: #fed7aa;
-
-  /* Alerts & Logout Hover */
-  --alert-error-bg: rgba(239, 68, 68, 0.16);
-  --alert-error-text: #fecaca;
-  --alert-error-border: rgba(239, 68, 68, 0.4);
-  --alert-success-bg: rgba(34, 197, 94, 0.16);
-  --alert-success-text: #bbf7d0;
-  --alert-success-border: rgba(34, 197, 94, 0.4);
-}
-
 html,
 body {
   overflow-x: clip;
@@ -424,29 +369,6 @@ select option {
   padding: 0 1.5rem;
 }
 
-.btn-theme-toggle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 38px;
-  height: 38px;
-  border-radius: 8px;
-  border: 1px solid var(--border-default);
-  background: var(--bg-card);
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition:
-    background-color 0.15s ease,
-    color 0.15s ease,
-    border-color 0.15s ease;
-}
-
-.btn-theme-toggle:hover {
-  background: var(--bg-hover);
-  color: var(--text-heading);
-  border-color: var(--border-input);
-}
-
 .nav-user-chip {
   display: inline-flex;
   align-items: center;
@@ -624,11 +546,6 @@ select option {
 
   .nav-right {
     gap: 0.4rem;
-  }
-
-  .btn-theme-toggle {
-    width: 34px;
-    height: 34px;
   }
 
   .nav-auth-actions {
