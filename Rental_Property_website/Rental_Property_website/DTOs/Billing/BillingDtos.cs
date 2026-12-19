@@ -1,19 +1,22 @@
 using System.ComponentModel.DataAnnotations;
+using Rental_Property_website.Validation;
 
 namespace Rental_Property_website.DTOs.Billing;
 
 public class PayInvoiceDto
 {
-    [Range(0.01, 1000000, ErrorMessage = "Payment amount must be between 0.01 and 1,000,000 EGP.")]
+    [Range(typeof(decimal), "0.01", "1000000", ParseLimitsInInvariantCulture = true, ErrorMessage = "Payment amount must be between 0.01 and 1,000,000 EGP.")]
     public decimal AmountPaid { get; set; }
 
-    [Required, MaxLength(30)]
+    [Required(ErrorMessage = "Payment method is required."), MaxLength(30)]
+    [AllowedStringValues("Bank Transfer", "Credit Card", "Debit Card", "Cash", "Digital Wallet", ErrorMessage = "Invalid payment method. Allowed: Bank Transfer, Credit Card, Debit Card, Cash, Digital Wallet.")]
     public string Method { get; set; } = string.Empty;
 }
 
 public class UpdateInvoiceStatusDto
 {
-    [Required, MaxLength(30)]
+    [Required(ErrorMessage = "Invoice status is required."), MaxLength(30)]
+    [AllowedStringValues("Unpaid", "Paid", "Partially Paid", "Overdue", "Cancelled", ErrorMessage = "Invalid invoice status. Allowed: Unpaid, Paid, Partially Paid, Overdue, Cancelled.")]
     public string Status { get; set; } = string.Empty;
 }
 

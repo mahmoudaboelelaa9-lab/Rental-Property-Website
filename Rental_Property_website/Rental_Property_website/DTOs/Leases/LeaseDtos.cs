@@ -1,7 +1,9 @@
 using System.ComponentModel.DataAnnotations;
+using Rental_Property_website.Validation;
 
 namespace Rental_Property_website.DTOs.Leases;
 
+[DateOnlyRange(nameof(StartDate), nameof(EndDate), ErrorMessage = "End date must be after start date.")]
 public class UpdateLeaseDto
 {
     public DateOnly? StartDate { get; set; }
@@ -9,7 +11,7 @@ public class UpdateLeaseDto
     [Required(ErrorMessage = "End date is required.")]
     public DateOnly? EndDate { get; set; }
 
-    [Range(0, 1000000, ErrorMessage = "Security deposit must be between 0 and 1,000,000 EGP.")]
+    [Range(typeof(decimal), "0", "1000000", ParseLimitsInInvariantCulture = true, ErrorMessage = "Security deposit must be between 0 and 1,000,000 EGP.")]
     public decimal SecurityDeposit { get; set; }
 
     [MaxLength(1000)]
@@ -18,15 +20,17 @@ public class UpdateLeaseDto
 
 public class AddOccupantDto
 {
-    [Required, MaxLength(50)]
+    [Required(ErrorMessage = "First name is required."), MaxLength(50, ErrorMessage = "First name cannot exceed 50 characters.")]
     public string Fname { get; set; } = string.Empty;
 
-    [Required, MaxLength(50)]
+    [Required(ErrorMessage = "Last name is required."), MaxLength(50, ErrorMessage = "Last name cannot exceed 50 characters.")]
     public string Lname { get; set; } = string.Empty;
 
     [MaxLength(50)]
+    [AllowedStringValues("Spouse", "Child", "Son", "Daughter", "Sibling", "Parent", ErrorMessage = "Invalid relationship. Allowed values: Spouse, Child, Son, Daughter, Sibling, Parent.")]
     public string? Relationship { get; set; }
 
+    [LocalDateOnlyBounds(MaxIsToday = true, ErrorMessage = "Date of birth cannot be in the future.")]
     public DateOnly? DateOfBirth { get; set; }
 }
 

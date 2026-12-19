@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations;
+
 namespace Rental_Property_website.DTOs.Common;
 
 public class PaginationParams
@@ -9,6 +11,7 @@ public class PaginationParams
     private int _pageNumber = DefaultPageNumber;
     private int _pageSize = DefaultPageSize;
 
+    [Range(1, int.MaxValue, ErrorMessage = "Page number must be at least 1.")]
     public int PageNumber
     {
         get => _pageNumber;
@@ -21,6 +24,7 @@ public class PaginationParams
         set => PageNumber = value;
     }
 
+    [Range(1, MaxPageSize, ErrorMessage = "Page size must be between 1 and 100.")]
     public int PageSize
     {
         get => _pageSize;

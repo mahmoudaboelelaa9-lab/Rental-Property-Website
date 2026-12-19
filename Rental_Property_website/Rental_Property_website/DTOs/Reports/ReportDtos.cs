@@ -1,4 +1,6 @@
+using System.ComponentModel.DataAnnotations;
 using Rental_Property_website.DTOs.Common;
+using Rental_Property_website.Validation;
 
 namespace Rental_Property_website.DTOs.Reports;
 
@@ -6,13 +8,17 @@ namespace Rental_Property_website.DTOs.Reports;
 // Query DTOs
 // ---------------------------------------------------------------------------
 
+[DateOnlyRange(nameof(From), nameof(To), AllowEqual = true, ErrorMessage = "Start date ('from') cannot be after end date ('to').")]
 public class ReportDateRangeQuery
 {
     public DateOnly? From { get; set; }
     public DateOnly? To { get; set; }
+
+    [AllowedStringValues("json", "csv", ErrorMessage = "Format must be 'json' or 'csv'.")]
     public string? Format { get; set; }
 }
 
+[DateOnlyRange(nameof(From), nameof(To), AllowEqual = true, ErrorMessage = "Start date ('from') cannot be after end date ('to').")]
 public class DistrictInvoicesReportQuery : PaginationParams
 {
     public string? District { get; set; }
@@ -21,43 +27,72 @@ public class DistrictInvoicesReportQuery : PaginationParams
     public DateOnly? From { get; set; }
     public DateOnly? To { get; set; }
     public string? SortBy { get; set; }
+
+    [AllowedStringValues("asc", "desc", ErrorMessage = "Sort direction must be 'asc' or 'desc'.")]
     public string? SortDir { get; set; }
+
+    [AllowedStringValues("json", "csv", ErrorMessage = "Format must be 'json' or 'csv'.")]
     public string? Format { get; set; }
 }
 
+[DateOnlyRange(nameof(From), nameof(To), AllowEqual = true, ErrorMessage = "Start date ('from') cannot be after end date ('to').")]
 public class LandlordPropertyStatementQuery : PaginationParams
 {
+    [Range(1, int.MaxValue, ErrorMessage = "Property ID must be positive.")]
     public int? PropertyId { get; set; }
+
     public DateOnly? From { get; set; }
     public DateOnly? To { get; set; }
     public string? SortBy { get; set; }
+
+    [AllowedStringValues("asc", "desc", ErrorMessage = "Sort direction must be 'asc' or 'desc'.")]
     public string? SortDir { get; set; }
+
+    [AllowedStringValues("json", "csv", ErrorMessage = "Format must be 'json' or 'csv'.")]
     public string? Format { get; set; }
 }
 
+[DateOnlyRange(nameof(From), nameof(To), AllowEqual = true, ErrorMessage = "Start date ('from') cannot be after end date ('to').")]
 public class MaintenanceAuditReportQuery : PaginationParams
 {
+    [Range(1, int.MaxValue, ErrorMessage = "Property ID must be positive.")]
     public int? PropertyId { get; set; }
+
     public string? District { get; set; }
     public string? Status { get; set; }
     public string? Search { get; set; }
     public DateOnly? From { get; set; }
     public DateOnly? To { get; set; }
     public string? SortBy { get; set; }
+
+    [AllowedStringValues("asc", "desc", ErrorMessage = "Sort direction must be 'asc' or 'desc'.")]
     public string? SortDir { get; set; }
+
+    [AllowedStringValues("json", "csv", ErrorMessage = "Format must be 'json' or 'csv'.")]
     public string? Format { get; set; }
 }
 
+[DateOnlyRange(nameof(From), nameof(To), AllowEqual = true, ErrorMessage = "Start date ('from') cannot be after end date ('to').")]
 public class GovernanceLedgerReportQuery : PaginationParams
 {
+    [AllowedStringValues("Tenant", "Landlord", ErrorMessage = "RecipientRole must be 'Tenant' or 'Landlord'.")]
     public string? RecipientRole { get; set; }
+
+    [AllowedStringValues("Addition", "Deduction", "Ban", ErrorMessage = "PenaltyType must be 'Addition', 'Deduction', or 'Ban'.")]
     public string? PenaltyType { get; set; }
+
+    [AllowedStringValues("Direct", "Complaint", ErrorMessage = "Source must be 'Direct' or 'Complaint'.")]
     public string? Source { get; set; }
+
     public string? Search { get; set; }
     public DateOnly? From { get; set; }
     public DateOnly? To { get; set; }
     public string? SortBy { get; set; }
+
+    [AllowedStringValues("asc", "desc", ErrorMessage = "Sort direction must be 'asc' or 'desc'.")]
     public string? SortDir { get; set; }
+
+    [AllowedStringValues("json", "csv", ErrorMessage = "Format must be 'json' or 'csv'.")]
     public string? Format { get; set; }
 }
 

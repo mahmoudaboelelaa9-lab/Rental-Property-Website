@@ -1,7 +1,9 @@
 using System.ComponentModel.DataAnnotations;
+using Rental_Property_website.Validation;
 
 namespace Rental_Property_website.DTOs.Viewings;
 
+[FutureViewingDateTime(nameof(ViewingDate), nameof(ViewingTime), ErrorMessage = "Viewing date and time must be in the future.")]
 public class CreateViewingDto
 {
     [Required]
@@ -11,7 +13,8 @@ public class CreateViewingDto
     [Required]
     public DateOnly ViewingDate { get; set; }
 
-    [Required, MaxLength(20)]
+    [Required(ErrorMessage = "Viewing time is required."), MaxLength(20)]
+    [ValidTimeOnly(ErrorMessage = "Invalid viewingTime format. Use HH:mm (e.g. 14:30).")]
     public string ViewingTime { get; set; } = string.Empty;
 
     [MaxLength(500)]
@@ -20,7 +23,8 @@ public class CreateViewingDto
 
 public class UpdateViewingStatusDto
 {
-    [Required, MaxLength(30)]
+    [Required(ErrorMessage = "Viewing status is required."), MaxLength(30)]
+    [AllowedStringValues("Scheduled", "Completed", "Cancelled", "No-Show", ErrorMessage = "Invalid status. Allowed: Scheduled, Completed, Cancelled, No-Show.")]
     public string Status { get; set; } = string.Empty;
 
     [MaxLength(500)]

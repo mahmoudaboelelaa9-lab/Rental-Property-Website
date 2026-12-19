@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Rental_Property_website.Validation;
 
 namespace Rental_Property_website.DTOs.Governance;
 
@@ -9,13 +10,14 @@ public class CreateComplaintDto
     [Range(1, int.MaxValue, ErrorMessage = "Please select a valid lease.")]
     public int LeaseId { get; set; }
 
-    [Required, MinLength(5), MaxLength(500)]
+    [Required(ErrorMessage = "Complaint description is required."), TrimmedMinLength(5, ErrorMessage = "Complaint description must be at least 5 characters."), MaxLength(500)]
     public string Description { get; set; } = string.Empty;
 }
 
 public class UpdateComplaintStatusDto
 {
-    [Required, MaxLength(30)]
+    [Required(ErrorMessage = "Complaint status is required."), MaxLength(30)]
+    [AllowedStringValues("In Progress", "Resolved", "Dismissed", ErrorMessage = "Complaint status must be 'In Progress', 'Resolved', or 'Dismissed'.")]
     public string Status { get; set; } = string.Empty;
 }
 
@@ -63,7 +65,9 @@ public class ComplaintItemDto
 
 // === PENALTIES ===
 
-public class CreatePenaltyDto
+[MutuallyExclusiveProperties(nameof(TenantId), nameof(LandlordId), ErrorMessage = "A penalty must target either a Tenant or a Landlord, never both.")]
+[CoalescedPositiveInt(nameof(RecipientUserId), nameof(TenantId), nameof(LandlordId), ErrorMessage = "A valid Tenant or Landlord recipient must be specified.")]
+public class CreatePenaltyDto : IValidatableObject
 {
     public int? ComplaintId { get; set; }
 
@@ -76,17 +80,18 @@ public class CreatePenaltyDto
 
     public int? LandlordId { get; set; }
 
-    [Required, MaxLength(20)]
+    [Required(ErrorMessage = "Penalty type is required."), MaxLength(20)]
+    [AllowedStringValues("Addition", "Deduction", ErrorMessage = "Penalty type must be 'Addition' or 'Deduction'.")]
     public string Type { get; set; } = "Addition";
 
     /// <summary>
     /// Single unified amount field:
     /// 0 for non-financial Penalty Only records; 0.01..1,000,000 for financial penalties and invoice/expense actions.
     /// </summary>
-    [Range(0, 1000000, ErrorMessage = "Penalty amount must be between 0 and 1,000,000 EGP.")]
+    [Range(typeof(decimal), "0", "1000000", ParseLimitsInInvariantCulture = true, ErrorMessage = "Penalty amount must be between 0 and 1,000,000 EGP.")]
     public decimal Amount { get; set; }
 
-    [Required, MinLength(3), MaxLength(300)]
+    [Required(ErrorMessage = "Penalty reason is required."), TrimmedMinLength(3, ErrorMessage = "Penalty reason must be at least 3 characters."), MaxLength(300)]
     public string Reason { get; set; } = string.Empty;
 
     /// <summary>
@@ -97,6 +102,7 @@ public class CreatePenaltyDto
     /// "AddTenantInvoice" (allowed ONLY when complaint was filed by Landlord against Tenant).
     /// </summary>
     [MaxLength(30)]
+    [AllowedStringValues("None", "DecreaseTenantInvoice", "LandlordExpense", "AddTenantInvoice", ErrorMessage = "Financial action must be 'None', 'DecreaseTenantInvoice', 'LandlordExpense', or 'AddTenantInvoice'.")]
     public string InvoiceAction { get; set; } = "None";
 
     /// <summary>
@@ -115,8 +121,58 @@ public class CreatePenaltyDto
     /// <summary>
     /// Case 2 (AddTenantInvoice): optional short invoice description/note (defaults cleanly to Reason when omitted).
     /// </summary>
-    [MaxLength(200)]
+    [MaxLength(200, ErrorMessage = "Invoice description cannot exceed 200 characters.")]
     public string? NewInvoiceDescription { get; set; }
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        var action = string.IsNullOrWhiteSpace(InvoiceAction) ? "None" : InvoiceAction.Trim();
+        var isNone = action.Equals("None", StringComparison.OrdinalIgnoreCase);
+        var isDecrease = action.Equals("DecreaseTenantInvoice", StringComparison.OrdinalIgnoreCase);
+        var isAddInvoice = action.Equals("AddTenantInvoice", StringComparison.OrdinalIgnoreCase);
+
+        if (!ComplaintId.HasValue && (!isNone || TargetInvoiceId.HasValue || NewInvoiceDueDate.HasValue))
+        {
+            yield return new ValidationResult(
+                "Complaint financial actions ('DecreaseTenantInvoice', 'LandlordExpense', or 'AddTenantInvoice') are only allowed on complaint-linked penalties.",
+                [nameof(InvoiceAction)]);
+        }
+
+        if (ComplaintId.HasValue && isNone && Amount != 0m)
+        {
+            yield return new ValidationResult(
+                "A non-financial 'Penalty Only' complaint record must have Amount = 0.",
+                [nameof(Amount)]);
+        }
+
+        if (!isNone && (Amount < 0.01m || Amount > 1_000_000m))
+        {
+            yield return new ValidationResult(
+                "Financial action amount must be between 0.01 and 1,000,000 EGP.",
+                [nameof(Amount)]);
+        }
+
+        if (isDecrease && (!TargetInvoiceId.HasValue || TargetInvoiceId.Value <= 0))
+        {
+            yield return new ValidationResult(
+                "Please select an unpaid tenant invoice to decrease.",
+                [nameof(TargetInvoiceId)]);
+        }
+
+        if (!isDecrease && TargetInvoiceId.HasValue)
+        {
+            yield return new ValidationResult(
+                "Target invoice can only be specified when decreasing an unpaid tenant invoice.",
+                [nameof(TargetInvoiceId)]);
+        }
+
+        if (!isAddInvoice && NewInvoiceDueDate.HasValue)
+        {
+            yield return new ValidationResult(
+                "Invoice due date can only be specified when adding a new tenant invoice.",
+                [nameof(NewInvoiceDueDate)]);
+        }
+    }
 }
 
 public class PenaltyItemDto
@@ -190,9 +246,11 @@ public class IssueBanDto
 
     public bool IsPermanentBan { get; set; }
 
+    [RequiredWhen(nameof(IsPermanentBan), false, ErrorMessage = "A future ban end date and time is required for a temporary ban.")]
+    [FutureUtcDateTimeWhen(nameof(IsPermanentBan), false, ErrorMessage = "Temporary ban end date and time must be in the future.")]
     public DateTime? BanEndAt { get; set; }
 
-    [Required, MinLength(3), MaxLength(300)]
+    [Required(ErrorMessage = "Ban reason is required."), TrimmedMinLength(3, ErrorMessage = "Ban reason must be at least 3 characters."), MaxLength(300)]
     public string Reason { get; set; } = string.Empty;
 
     public int? ComplaintId { get; set; }

@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Rental_Property_website.Validation;
 
 namespace Rental_Property_website.DTOs.Expenses;
 
@@ -22,23 +23,25 @@ public class LandlordExpenseDto
 
 public class CreateLandlordExpenseDto
 {
-    [Range(typeof(decimal), "0.01", "1000000")]
+    [Range(typeof(decimal), "0.01", "1000000", ParseLimitsInInvariantCulture = true, ErrorMessage = "Expense amount must be between 0.01 and 1,000,000 EGP.")]
     public decimal Amount { get; set; }
 
+    [LocalDateOnlyBounds(MinDate = "2000-01-01", MaxIsToday = true, MaxOffsetDays = 1, ErrorMessage = "Expense date must be between 2000-01-01 and tomorrow.")]
     public DateOnly? ExpenseDate { get; set; }
 
-    [Required, MaxLength(500)]
+    [Required(ErrorMessage = "Expense description is required."), TrimmedMinLength(3, ErrorMessage = "Expense description must be at least 3 characters."), MaxLength(500)]
     public string Description { get; set; } = string.Empty;
 }
 
 public class UpdateLandlordExpenseDto
 {
-    [Range(typeof(decimal), "0.01", "1000000")]
+    [Range(typeof(decimal), "0.01", "1000000", ParseLimitsInInvariantCulture = true, ErrorMessage = "Expense amount must be between 0.01 and 1,000,000 EGP.")]
     public decimal Amount { get; set; }
 
+    [LocalDateOnlyBounds(MinDate = "2000-01-01", MaxIsToday = true, MaxOffsetDays = 1, ErrorMessage = "Expense date must be between 2000-01-01 and tomorrow.")]
     public DateOnly? ExpenseDate { get; set; }
 
-    [Required, MaxLength(500)]
+    [Required(ErrorMessage = "Expense description is required."), TrimmedMinLength(3, ErrorMessage = "Expense description must be at least 3 characters."), MaxLength(500)]
     public string Description { get; set; } = string.Empty;
 }
 
