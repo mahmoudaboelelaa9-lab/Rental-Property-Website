@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 using Rental_Property_website.Validation;
 
 namespace Rental_Property_website.DTOs.Users;
@@ -27,6 +28,7 @@ public class ChangePasswordDto
     public string NewPassword { get; set; } = string.Empty;
 }
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public class CreateAdminDto
 {
     [Required(ErrorMessage = "First name is required."), MaxLength(50)]
@@ -49,10 +51,6 @@ public class CreateAdminDto
 
     [LocalDateOnlyBounds(MinDate = "1900-01-01", MaxIsToday = true, ErrorMessage = "Date of birth must be between 1900-01-01 and today.")]
     public DateOnly? DateOfBirth { get; set; }
-
-    [MaxLength(20)]
-    [AllowedStringValues("Admin", "Landlord", ErrorMessage = "Admins can only create Admin or Landlord accounts.")]
-    public string Role { get; set; } = "Admin";
 }
 
 public class UpdateUserStatusDto

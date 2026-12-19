@@ -128,8 +128,6 @@ public class TenantInvoiceService : ITenantInvoiceService
                 DueDate = i.DueDate,
                 Type = i.Type,
                 Status = i.Status,
-                OriginalAmount = i.OriginalAmount ?? i.AmountToPay,
-                AdjustmentTotal = i.AdjustmentTotal,
                 AmountToPay = i.AmountToPay,
                 PaidAmount = i.RentPayments
                     .Where(p => p.Status == "Completed")
@@ -137,11 +135,6 @@ public class TenantInvoiceService : ITenantInvoiceService
                 BalanceDue = i.AmountToPay - (i.RentPayments
                     .Where(p => p.Status == "Completed")
                     .Sum(p => (decimal?)p.AmountPaid) ?? 0m),
-                AdjustmentNotes = i.AdjustmentNotes,
-                LastAdjustedAt = i.LastAdjustedAt,
-                LastAdjustedByName = i.LastAdjustedByNavigation != null
-                    ? i.LastAdjustedByNavigation.User.Fname + " " + i.LastAdjustedByNavigation.User.Lname
-                    : null,
                 Payments = i.RentPayments
                     .OrderByDescending(p => p.PaymentDate)
                     .ThenByDescending(p => p.PaymentId)

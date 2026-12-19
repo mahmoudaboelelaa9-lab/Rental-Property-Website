@@ -64,7 +64,7 @@ export const MyInvoicesPage: React.FC = () => {
         <div>
           <h2>Pay Rent & Invoices</h2>
           <p className="subtitle">
-            Review your rent bills, admin adjustments, and submit online payments
+            Review your rent bills and submit online payments
             {isFetching && !isPending ? " · Refreshing..." : ""}
           </p>
         </div>
@@ -151,7 +151,7 @@ export const MyInvoicesPage: React.FC = () => {
         </div>
 
         {isPending && !data ? (
-          <TableSkeleton rows={5} columns={9} label="Loading your invoices..." />
+          <TableSkeleton rows={5} columns={8} label="Loading your invoices..." />
         ) : isError && !data ? (
           <ErrorState
             error={error}
@@ -173,7 +173,6 @@ export const MyInvoicesPage: React.FC = () => {
                     <th>Landlord</th>
                     <th>Type</th>
                     <th>Issue / Due</th>
-                    <th>Original / Adj.</th>
                     <th>Amount To Pay</th>
                     <th>Balance Due</th>
                     <th>Status</th>
@@ -201,15 +200,6 @@ export const MyInvoicesPage: React.FC = () => {
                         <td>
                           {inv.issueDate}
                           <div className="field-hint">Due: {inv.dueDate}</div>
-                        </td>
-                        <td>
-                          {inv.originalAmount.toLocaleString()} EGP
-                          {inv.adjustmentTotal !== 0 && (
-                            <div className="field-hint">
-                              Adj: {inv.adjustmentTotal > 0 ? "+" : ""}
-                              {inv.adjustmentTotal.toLocaleString()} EGP
-                            </div>
-                          )}
                         </td>
                         <td>
                           <strong>{inv.amountToPay.toLocaleString()} EGP</strong>

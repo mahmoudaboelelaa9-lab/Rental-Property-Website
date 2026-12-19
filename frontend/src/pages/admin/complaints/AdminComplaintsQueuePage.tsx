@@ -1,5 +1,4 @@
 import React, { useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { EmptyState } from "../../../components/common/EmptyState";
 import { ErrorState } from "../../../components/common/ErrorState";
 import { PageSeo } from "../../../components/common/PageSeo";
@@ -7,7 +6,6 @@ import { Pagination } from "../../../components/common/Pagination";
 import { ConfirmModal } from "../../../components/modal/ConfirmModal";
 import { StatCardSkeleton, TableSkeleton } from "../../../components/skeleton";
 import { DEFAULT_ADMIN_PAGE_SIZE } from "../../../constants/pagination";
-import { ROUTES } from "../../../constants/routes";
 import { useAuthQuery } from "../../../hooks/useAuthQuery";
 import { useToast } from "../../../hooks/useToast";
 import { queryClient } from "../../../hooks/queryClient";
@@ -21,7 +19,6 @@ import type { ComplaintItem } from "../../../types/dtos/GovernanceDtos";
 import styles from "./AdminComplaintsQueuePage.module.css";
 
 export const AdminComplaintsQueuePage: React.FC = () => {
-  const navigate = useNavigate();
   const toast = useToast();
 
   const [statusFilter, setStatusFilter] = useState("");
@@ -222,15 +219,6 @@ export const AdminComplaintsQueuePage: React.FC = () => {
                       }
                       onPenalty={setPenaltyComplaint}
                       onBan={setBanComplaint}
-                      onAdjustInvoice={(comp) =>
-                        navigate(
-                          `${ROUTES.ADMIN.INVOICES}?leaseId=${comp.leaseId}&search=${encodeURIComponent(
-                            comp.tenantUserName || comp.tenantName
-                          )}&context=${encodeURIComponent(
-                            `${comp.propertyAddress} — ${comp.tenantName}`
-                          )}`
-                        )
-                      }
                     />
                   ))}
                 </tbody>
@@ -259,8 +247,7 @@ export const AdminComplaintsQueuePage: React.FC = () => {
         preselectedComplaint={penaltyComplaint}
         onClose={() => setPenaltyComplaint(null)}
         onCreated={() => {
-          toast.success("Complaint-linked financial penalty issued successfully.");
-          void queryClient.invalidateQueries({ queryKey: queryKeys.governance.all });
+          void refetch();
         }}
       />
 

@@ -67,7 +67,7 @@ public class ComplaintItemDto
 
 [MutuallyExclusiveProperties(nameof(TenantId), nameof(LandlordId), ErrorMessage = "A penalty must target either a Tenant or a Landlord, never both.")]
 [CoalescedPositiveInt(nameof(RecipientUserId), nameof(TenantId), nameof(LandlordId), ErrorMessage = "A valid Tenant or Landlord recipient must be specified.")]
-public class CreatePenaltyDto
+public class CreatePenaltyDto : IValidatableObject
 {
     public int? ComplaintId { get; set; }
 
@@ -81,33 +81,98 @@ public class CreatePenaltyDto
     public int? LandlordId { get; set; }
 
     [Required(ErrorMessage = "Penalty type is required."), MaxLength(20)]
-    [AllowedStringValues("Addition", "Deduction", ErrorMessage = "Financial penalty type must be 'Addition' or 'Deduction'.")]
+    [AllowedStringValues("Addition", "Deduction", ErrorMessage = "Penalty type must be 'Addition' or 'Deduction'.")]
     public string Type { get; set; } = "Addition";
 
-    [Range(typeof(decimal), "0.01", "1000000", ParseLimitsInInvariantCulture = true, ErrorMessage = "Penalty amount must be between 0.01 and 1,000,000 EGP.")]
+    /// <summary>
+    /// Single unified amount field:
+    /// 0 for non-financial Penalty Only records; 0.01..1,000,000 for financial penalties and invoice/expense actions.
+    /// </summary>
+    [Range(typeof(decimal), "0", "1000000", ParseLimitsInInvariantCulture = true, ErrorMessage = "Penalty amount must be between 0 and 1,000,000 EGP.")]
     public decimal Amount { get; set; }
 
     [Required(ErrorMessage = "Penalty reason is required."), TrimmedMinLength(3, ErrorMessage = "Penalty reason must be at least 3 characters."), MaxLength(300)]
     public string Reason { get; set; } = string.Empty;
 
     /// <summary>
-    /// Tenant-only flag: when false, only inserts Penalty with InvoiceId = null.
-    /// When true, adjusts InvoiceId or creates a new Penalty Adjustment invoice on Addition.
+    /// Optional complaint-linked financial action:
+    /// "None" (default — Penalty Only, Amount = 0 on complaint-linked penalties),
+    /// "DecreaseTenantInvoice" (allowed ONLY when complaint was filed by Tenant against Landlord),
+    /// "LandlordExpense" (allowed ONLY when complaint was filed by Tenant against Landlord — logs under Landlord Expenses 'Other'),
+    /// "AddTenantInvoice" (allowed ONLY when complaint was filed by Landlord against Tenant).
     /// </summary>
-    public bool ApplyToInvoice { get; set; } = false;
+    [MaxLength(30)]
+    [AllowedStringValues("None", "DecreaseTenantInvoice", "LandlordExpense", "AddTenantInvoice", ErrorMessage = "Financial action must be 'None', 'DecreaseTenantInvoice', 'LandlordExpense', or 'AddTenantInvoice'.")]
+    public string InvoiceAction { get; set; } = "None";
 
     /// <summary>
-    /// Tenant-only optional existing invoice to increase or decrease. Must be NULL for Landlords.
+    /// Case 1A (DecreaseTenantInvoice): target unpaid/partially-paid invoice belonging to the complainant Tenant.
     /// </summary>
-    public int? InvoiceId { get; set; }
+    public int? TargetInvoiceId { get; set; }
 
     /// <summary>
-    /// Tenant-only optional lease to attach a newly generated Penalty Adjustment invoice.
+    /// Case 2 (AddTenantInvoice): optional explicit due date (defaults to today + DueDays when omitted).
     /// </summary>
-    public int? LeaseId { get; set; }
+    public DateOnly? NewInvoiceDueDate { get; set; }
 
     [Range(0, 365, ErrorMessage = "Due days must be between 0 and 365.")]
     public int DueDays { get; set; } = 7;
+
+    /// <summary>
+    /// Case 2 (AddTenantInvoice): optional short invoice description/note (defaults cleanly to Reason when omitted).
+    /// </summary>
+    [MaxLength(200, ErrorMessage = "Invoice description cannot exceed 200 characters.")]
+    public string? NewInvoiceDescription { get; set; }
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        var action = string.IsNullOrWhiteSpace(InvoiceAction) ? "None" : InvoiceAction.Trim();
+        var isNone = action.Equals("None", StringComparison.OrdinalIgnoreCase);
+        var isDecrease = action.Equals("DecreaseTenantInvoice", StringComparison.OrdinalIgnoreCase);
+        var isAddInvoice = action.Equals("AddTenantInvoice", StringComparison.OrdinalIgnoreCase);
+
+        if (!ComplaintId.HasValue && (!isNone || TargetInvoiceId.HasValue || NewInvoiceDueDate.HasValue))
+        {
+            yield return new ValidationResult(
+                "Complaint financial actions ('DecreaseTenantInvoice', 'LandlordExpense', or 'AddTenantInvoice') are only allowed on complaint-linked penalties.",
+                [nameof(InvoiceAction)]);
+        }
+
+        if (ComplaintId.HasValue && isNone && Amount != 0m)
+        {
+            yield return new ValidationResult(
+                "A non-financial 'Penalty Only' complaint record must have Amount = 0.",
+                [nameof(Amount)]);
+        }
+
+        if (!isNone && (Amount < 0.01m || Amount > 1_000_000m))
+        {
+            yield return new ValidationResult(
+                "Financial action amount must be between 0.01 and 1,000,000 EGP.",
+                [nameof(Amount)]);
+        }
+
+        if (isDecrease && (!TargetInvoiceId.HasValue || TargetInvoiceId.Value <= 0))
+        {
+            yield return new ValidationResult(
+                "Please select an unpaid tenant invoice to decrease.",
+                [nameof(TargetInvoiceId)]);
+        }
+
+        if (!isDecrease && TargetInvoiceId.HasValue)
+        {
+            yield return new ValidationResult(
+                "Target invoice can only be specified when decreasing an unpaid tenant invoice.",
+                [nameof(TargetInvoiceId)]);
+        }
+
+        if (!isAddInvoice && NewInvoiceDueDate.HasValue)
+        {
+            yield return new ValidationResult(
+                "Invoice due date can only be specified when adding a new tenant invoice.",
+                [nameof(NewInvoiceDueDate)]);
+        }
+    }
 }
 
 public class PenaltyItemDto
@@ -136,6 +201,7 @@ public class PenaltyItemDto
     public DateTime? BanLiftedAt { get; set; }
     public string? BanLiftedByName { get; set; }
     public int? ExpenseId { get; set; }
+    public string? ExpenseCategory { get; set; }
 }
 
 public class TenantPenaltyInvoiceOptionDto
@@ -146,8 +212,10 @@ public class TenantPenaltyInvoiceOptionDto
     public string District { get; set; } = string.Empty;
     public string Type { get; set; } = string.Empty;
     public string Status { get; set; } = string.Empty;
+    public DateOnly IssueDate { get; set; }
     public DateOnly DueDate { get; set; }
     public decimal AmountToPay { get; set; }
+    public decimal PaidAmount { get; set; }
     public decimal BalanceDue { get; set; }
 }
 

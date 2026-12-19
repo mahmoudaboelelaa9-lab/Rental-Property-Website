@@ -1,21 +1,28 @@
 import React, { useMemo, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery } from "@tanstack/react-query";
-import { useForm, useWatch } from "react-hook-form";
+import { useForm } from "react-hook-form";
 import { ErrorState } from "../../../../components/common/ErrorState";
 import { BaseModal } from "../../../../components/modal/BaseModal";
 import { FormSkeleton, InlineSpinner, Skeleton } from "../../../../components/skeleton";
+import { StatusBadge } from "../../../../components/StatusBadge";
 import { OPTIONS_FETCH_PAGE_SIZE } from "../../../../constants/pagination";
 import { MAX_NUMERIC_VALUE } from "../../../../constants/validation";
 import { useToast } from "../../../../hooks/useToast";
 import { queryClient } from "../../../../hooks/queryClient";
 import { queryKeys } from "../../../../hooks/queryKeys";
-import { issuePenaltySchema } from "../../../../schemas/governanceSchemas";
+import {
+  issuePenaltyReasonSchema,
+  validatePenaltySubmission,
+} from "../../../../schemas/governanceSchemas";
 import { getErrorMessage } from "../../../../utils/ErrorHandling";
 import { blockInvalidNumericKeys } from "../../../../utils/validation";
 import { usersApi } from "../../../../services/apis/shared/UserAPIs";
 import { governanceApi } from "../../../../services/apis/shared/GovernanceAPIs";
-import type { ComplaintItem } from "../../../../types/dtos/GovernanceDtos";
+import type {
+  ComplaintItem,
+  PenaltyInvoiceAction,
+} from "../../../../types/dtos/GovernanceDtos";
 import { PenaltyTargetSection, type LockedAccusedParty } from "./PenaltyTargetSection";
 
 interface Props {
@@ -26,10 +33,17 @@ interface Props {
   onCreated: () => void;
 }
 
-interface PenaltyFormValues {
-  amount: number;
+interface PenaltyReasonFormValues {
   reason: string;
-  dueDays: number;
+}
+
+function toLocalIsoDate(offsetDays = 0): string {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
 }
 
 function matchesMultiToken(query: string, fields: Array<string | null | undefined>): boolean {
@@ -64,6 +78,8 @@ const IssuePenaltyContent: React.FC<{
 }> = ({ preselectedComplaint, preselectedRecipientUserId, onClose, onCreated }) => {
   const toast = useToast();
   const isLockedToComplaint = Boolean(preselectedComplaint);
+  const todayIso = useMemo(() => toLocalIsoDate(0), []);
+  const defaultDueDateIso = useMemo(() => toLocalIsoDate(7), []);
 
   const initialRecipient = preselectedComplaint
     ? String(resolveAccusedParty(preselectedComplaint).userId)
@@ -79,10 +95,22 @@ const IssuePenaltyContent: React.FC<{
   );
   const [recipientFilter, setRecipientFilter] = useState("");
   const [recipientUserId, setRecipientUserId] = useState(initialRecipient);
-  const [penaltyType, setPenaltyType] = useState<"Addition" | "Deduction">("Addition");
-  const [applyToInvoice, setApplyToInvoice] = useState(false);
+
+  // Step 2: First choice (Option A: Penalty Only vs Option B: With Financial Action)
+  const [hasFinancialAction, setHasFinancialAction] = useState(false);
+
+  // Complaint-linked Case 1 (accused = Landlord): mutually exclusive financial action
+  const [landlordFinancialChoice, setLandlordFinancialChoice] = useState<
+    "DecreaseTenantInvoice" | "LandlordExpense"
+  >("DecreaseTenantInvoice");
+
+  // Direct penalty (only when hasFinancialAction === true)
+  const [directPenaltyType, setDirectPenaltyType] = useState<"Addition" | "Deduction">("Addition");
+
+  // Shared single Amount + target invoice + due date
   const [selectedInvoiceId, setSelectedInvoiceId] = useState("");
-  const [selectedLeaseId, setSelectedLeaseId] = useState("");
+  const [amountInput, setAmountInput] = useState("");
+  const [newInvoiceDueDate, setNewInvoiceDueDate] = useState(defaultDueDateIso);
   const [serverError, setServerError] = useState("");
 
   const optionsQuery = useQuery({
@@ -102,12 +130,11 @@ const IssuePenaltyContent: React.FC<{
 
   const {
     register,
-    control,
     handleSubmit,
     formState: { errors, isSubmitting },
-  } = useForm<PenaltyFormValues>({
-    resolver: zodResolver(issuePenaltySchema),
-    defaultValues: { amount: undefined as unknown as number, reason: "", dueDays: 7 },
+  } = useForm<PenaltyReasonFormValues>({
+    resolver: zodResolver(issuePenaltyReasonSchema),
+    defaultValues: { reason: "" },
   });
 
   const users = useMemo(() => optionsQuery.data?.users ?? [], [optionsQuery.data]);
@@ -153,52 +180,71 @@ const IssuePenaltyContent: React.FC<{
     [users, recipientFilter]
   );
 
+  const isTenantFiledComplaint = activeComplaint?.filedBy === "Tenant";
+  const isLandlordFiledComplaint = activeComplaint?.filedBy === "Landlord";
+
+  // Resolve effective API action
+  const effectiveInvoiceAction: PenaltyInvoiceAction = useMemo(() => {
+    if (!hasFinancialAction || !activeComplaint) return "None";
+    if (isTenantFiledComplaint) return landlordFinancialChoice;
+    return "AddTenantInvoice";
+  }, [hasFinancialAction, activeComplaint, isTenantFiledComplaint, landlordFinancialChoice]);
+
+  const complainantTenantId = isTenantFiledComplaint ? activeComplaint.tenantId : null;
+
   const tenantTargetsQuery = useQuery({
-    queryKey: queryKeys.governance.tenantTargets(selectedParty?.userId ?? "none"),
-    queryFn: ({ signal }) => governanceApi.getTenantPenaltyTargets(selectedParty!.userId, signal),
-    enabled: Boolean(selectedParty && selectedParty.role === "Tenant" && applyToInvoice),
+    queryKey: queryKeys.governance.tenantTargets(complainantTenantId ?? "none"),
+    queryFn: ({ signal }) => governanceApi.getTenantPenaltyTargets(complainantTenantId!, signal),
+    enabled: Boolean(
+      complainantTenantId &&
+        hasFinancialAction &&
+        effectiveInvoiceAction === "DecreaseTenantInvoice"
+    ),
   });
 
-  const tenantTargets = tenantTargetsQuery.data;
-
-  const adjustableInvoices = useMemo(
-    () => (tenantTargets?.invoices ?? []).filter((inv) => inv.status !== "Paid" && inv.balanceDue > 0),
-    [tenantTargets]
+  const unpaidInvoices = useMemo(
+    () =>
+      (tenantTargetsQuery.data?.invoices ?? []).filter(
+        (inv) => inv.status !== "Paid" && inv.status !== "Cancelled" && inv.balanceDue > 0
+      ),
+    [tenantTargetsQuery.data]
   );
 
   const selectedInvoice = useMemo(
-    () => adjustableInvoices.find((inv) => String(inv.invoiceId) === selectedInvoiceId) ?? null,
-    [adjustableInvoices, selectedInvoiceId]
+    () => unpaidInvoices.find((inv) => String(inv.invoiceId) === selectedInvoiceId) ?? null,
+    [unpaidInvoices, selectedInvoiceId]
   );
 
-  const rawAmount = Number(useWatch({ control, name: "amount" }));
-  const deductionExceedsBalance = Boolean(
-    selectedParty?.role === "Tenant" &&
-      applyToInvoice &&
-      penaltyType === "Deduction" &&
+  const parsedAmount = amountInput.trim() === "" ? null : Number(amountInput);
+
+  const amountExceedsBalance = Boolean(
+    hasFinancialAction &&
+      effectiveInvoiceAction === "DecreaseTenantInvoice" &&
       selectedInvoice &&
-      Number.isFinite(rawAmount) &&
-      rawAmount > selectedInvoice.balanceDue
+      parsedAmount != null &&
+      Number.isFinite(parsedAmount) &&
+      parsedAmount > selectedInvoice.balanceDue
   );
 
-  const resolvedLeaseId = useMemo(() => {
-    if (selectedLeaseId) return selectedLeaseId;
-    if (!tenantTargets) return "";
-    if (
-      activeComplaint &&
-      tenantTargets.leases.some((l) => l.leaseId === activeComplaint.leaseId)
-    ) {
-      return String(activeComplaint.leaseId);
-    }
-    return tenantTargets.leases.length > 0 ? String(tenantTargets.leases[0].leaseId) : "";
-  }, [selectedLeaseId, tenantTargets, activeComplaint]);
+  const dueDateInPast = Boolean(
+    hasFinancialAction &&
+      effectiveInvoiceAction === "AddTenantInvoice" &&
+      newInvoiceDueDate &&
+      newInvoiceDueDate < todayIso
+  );
+
+  const resetFinancialState = () => {
+    setHasFinancialAction(false);
+    setLandlordFinancialChoice("DecreaseTenantInvoice");
+    setSelectedInvoiceId("");
+    setAmountInput("");
+    setNewInvoiceDueDate(defaultDueDateIso);
+    setServerError("");
+  };
 
   const handleModeChange = (nextMode: "Direct" | "Complaint") => {
     setMode(nextMode);
-    setServerError("");
-    setApplyToInvoice(false);
-    setSelectedInvoiceId("");
-    setSelectedLeaseId("");
+    resetFinancialState();
     if (nextMode === "Complaint") {
       setRecipientFilter("");
       setSelectedComplaintId("");
@@ -211,22 +257,17 @@ const IssuePenaltyContent: React.FC<{
 
   const handleComplaintChange = (cid: string) => {
     setSelectedComplaintId(cid);
-    setServerError("");
-    setApplyToInvoice(false);
-    setSelectedInvoiceId("");
-    setSelectedLeaseId("");
+    resetFinancialState();
     const found = complaints.find((c) => String(c.complaintId) === cid);
     setRecipientUserId(found ? String(resolveAccusedParty(found).userId) : "");
   };
 
   const handleRecipientChange = (nextId: string) => {
     setRecipientUserId(nextId);
-    setApplyToInvoice(false);
-    setSelectedInvoiceId("");
-    setSelectedLeaseId("");
+    setServerError("");
   };
 
-  const onSubmit = async (values: PenaltyFormValues) => {
+  const onSubmit = async (values: PenaltyReasonFormValues) => {
     setServerError("");
     if (mode === "Complaint" && !selectedComplaintId && !preselectedComplaint) {
       setServerError("Please select a linked complaint or switch to Direct Penalty.");
@@ -237,56 +278,71 @@ const IssuePenaltyContent: React.FC<{
       return;
     }
 
-    const isTenantWithInvoice = selectedParty.role === "Tenant" && applyToInvoice;
-    if (isTenantWithInvoice && penaltyType === "Deduction" && !selectedInvoiceId) {
-      setServerError("Please select an existing tenant invoice to apply this deduction.");
+    const submittedAmount = hasFinancialAction ? parsedAmount : 0;
+
+    const validationError = validatePenaltySubmission({
+      isComplaintLinked: Boolean(activeComplaint),
+      complaintFiledBy: activeComplaint?.filedBy ?? null,
+      hasFinancialAction,
+      invoiceAction: effectiveInvoiceAction,
+      amount: submittedAmount,
+      targetInvoiceId: selectedInvoiceId ? Number(selectedInvoiceId) : null,
+      selectedInvoiceBalanceDue: selectedInvoice?.balanceDue ?? null,
+      newInvoiceDueDate:
+        effectiveInvoiceAction === "AddTenantInvoice" ? newInvoiceDueDate : null,
+      todayIso,
+    });
+
+    if (validationError) {
+      setServerError(validationError);
       return;
     }
 
-    if (isTenantWithInvoice && selectedInvoiceId) {
-      if (!selectedInvoice || selectedInvoice.status === "Paid" || selectedInvoice.balanceDue <= 0) {
-        setServerError(
-          "Cannot adjust a fully paid invoice. Apply discounts to an upcoming unpaid invoice or issue a separate Penalty Adjustment invoice instead."
-        );
-        return;
-      }
-      if (penaltyType === "Deduction" && values.amount > selectedInvoice.balanceDue) {
-        setServerError(
-          `Cannot deduct more than the remaining unpaid balance (${selectedInvoice.balanceDue.toLocaleString()} EGP). Apply any extra discount to an upcoming unpaid invoice instead.`
-        );
-        return;
-      }
-    }
+    const resolvedType: "Addition" | "Deduction" = !hasFinancialAction
+      ? "Addition"
+      : activeComplaint
+        ? effectiveInvoiceAction === "DecreaseTenantInvoice"
+          ? "Deduction"
+          : "Addition"
+        : directPenaltyType;
 
     try {
       await governanceApi.createPenalty({
-        complaintId:
-          isLockedToComplaint && preselectedComplaint
-            ? preselectedComplaint.complaintId
-            : mode === "Complaint" && selectedComplaintId
-              ? Number(selectedComplaintId)
-              : null,
+        complaintId: activeComplaint ? activeComplaint.complaintId : null,
         recipientUserId: selectedParty.userId,
-        type: penaltyType,
-        amount: values.amount,
+        type: resolvedType,
+        amount: submittedAmount ?? 0,
         reason: values.reason.trim(),
-        applyToInvoice: isTenantWithInvoice,
-        invoiceId: isTenantWithInvoice && selectedInvoiceId ? Number(selectedInvoiceId) : null,
-        leaseId:
-          isTenantWithInvoice && !selectedInvoiceId && penaltyType === "Addition" && resolvedLeaseId
-            ? Number(resolvedLeaseId)
+        invoiceAction: effectiveInvoiceAction,
+        targetInvoiceId:
+          effectiveInvoiceAction === "DecreaseTenantInvoice" && selectedInvoiceId
+            ? Number(selectedInvoiceId)
             : null,
-        dueDays:
-          isTenantWithInvoice && !selectedInvoiceId && penaltyType === "Addition"
-            ? values.dueDays
-            : 7,
+        newInvoiceDueDate:
+          effectiveInvoiceAction === "AddTenantInvoice" && newInvoiceDueDate
+            ? newInvoiceDueDate
+            : null,
       });
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.governance.all }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.billing.all }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.expenses.all }),
-      ]);
-      toast.success(`${penaltyType} penalty issued to ${selectedParty.fullName}.`);
+
+      await queryClient.invalidateQueries({
+        predicate: (q) =>
+          q.queryKey.includes("governance") ||
+          q.queryKey.includes("billing") ||
+          q.queryKey.includes("expenses"),
+      });
+
+      const formattedAmount = (submittedAmount ?? 0).toLocaleString();
+      const successMessage = !hasFinancialAction
+        ? `Non-financial penalty recorded for ${selectedParty.fullName}.`
+        : effectiveInvoiceAction === "DecreaseTenantInvoice"
+          ? `Penalty issued to ${selectedParty.fullName} and tenant invoice decreased by ${formattedAmount} EGP.`
+          : effectiveInvoiceAction === "LandlordExpense"
+            ? `Penalty issued to ${selectedParty.fullName} and ${formattedAmount} EGP logged under Landlord Expenses (Other).`
+            : effectiveInvoiceAction === "AddTenantInvoice"
+              ? `Penalty issued to ${selectedParty.fullName} and new ${formattedAmount} EGP invoice added.`
+              : `${resolvedType} penalty (${formattedAmount} EGP) issued to ${selectedParty.fullName}.`;
+
+      toast.success(successMessage);
       onCreated();
       onClose();
     } catch (err) {
@@ -305,12 +361,28 @@ const IssuePenaltyContent: React.FC<{
   }
 
   const maxAmount =
-    selectedParty?.role === "Tenant" &&
-    applyToInvoice &&
-    penaltyType === "Deduction" &&
-    selectedInvoice
+    hasFinancialAction && effectiveInvoiceAction === "DecreaseTenantInvoice" && selectedInvoice
       ? Math.min(selectedInvoice.balanceDue, MAX_NUMERIC_VALUE)
       : MAX_NUMERIC_VALUE;
+
+  const submitLabel = !hasFinancialAction
+    ? "Issue Penalty Only"
+    : activeComplaint
+      ? effectiveInvoiceAction === "DecreaseTenantInvoice"
+        ? "Issue Penalty & Decrease Invoice"
+        : effectiveInvoiceAction === "LandlordExpense"
+          ? "Issue Penalty & Charge Landlord"
+          : "Issue Penalty & Add Invoice"
+      : `Issue ${directPenaltyType} Penalty`;
+
+  const disableSubmit =
+    isSubmitting ||
+    amountExceedsBalance ||
+    dueDateInPast ||
+    (hasFinancialAction &&
+      effectiveInvoiceAction === "DecreaseTenantInvoice" &&
+      !tenantTargetsQuery.isPending &&
+      unpaidInvoices.length === 0);
 
   return (
     <>
@@ -321,6 +393,7 @@ const IssuePenaltyContent: React.FC<{
       )}
 
       <form onSubmit={handleSubmit(onSubmit)} className="form" noValidate>
+        {/* 1. TOP: Complaint Summary Card + Locked Recipient (or Direct Picker) */}
         <PenaltyTargetSection
           preselectedComplaint={preselectedComplaint}
           lockedAccused={lockedAccused}
@@ -336,177 +409,412 @@ const IssuePenaltyContent: React.FC<{
           onRecipientChange={handleRecipientChange}
         />
 
-        <div className="role-toggle">
-          <button
-            type="button"
-            className={`role-option ${penaltyType === "Addition" ? "active" : ""}`}
-            onClick={() => setPenaltyType("Addition")}
-          >
-            Addition (Fine / Charge)
-          </button>
-          <button
-            type="button"
-            className={`role-option ${penaltyType === "Deduction" ? "active" : ""}`}
-            onClick={() => setPenaltyType("Deduction")}
-          >
-            Deduction (Credit / Reduction)
-          </button>
-        </div>
-
-        <label htmlFor="penalty-amount">
-          Amount (EGP) *
-          <input
-            id="penalty-amount"
-            type="number"
-            min={0.01}
-            max={maxAmount}
-            step="0.01"
-            placeholder="Enter amount (0.01 – 1,000,000)"
-            onKeyDown={(e) => blockInvalidNumericKeys(e, true)}
-            aria-invalid={Boolean(errors.amount || deductionExceedsBalance)}
-            {...register("amount")}
-          />
-          {selectedParty?.role === "Tenant" &&
-            applyToInvoice &&
-            penaltyType === "Deduction" &&
-            selectedInvoice && (
-              <span className="field-hint">
-                Max deductible for selected invoice: {selectedInvoice.balanceDue.toLocaleString()}{" "}
-                EGP
-              </span>
-            )}
-          {errors.amount && (
-            <span className="field-error" role="alert">
-              {errors.amount.message}
+        {/* 2. FIRST CHOICE: Penalty Only vs. Penalty with Financial Action */}
+        {(activeComplaint || mode === "Direct") && (
+          <div>
+            <span style={{ display: "block", marginBottom: "0.35rem", fontWeight: 600 }}>
+              Penalty Scope *
             </span>
-          )}
-          {!errors.amount && deductionExceedsBalance && selectedInvoice && (
-            <span className="field-error" role="alert">
-              Cannot deduct more than the remaining unpaid balance (
-              {selectedInvoice.balanceDue.toLocaleString()} EGP).
-            </span>
-          )}
-        </label>
-
-        {selectedParty?.role === "Landlord" && (
-          <div className="alert alert-warning" style={{ marginBottom: 0 }}>
-            <strong>Strict Accounting Separation:</strong> Landlord Addition penalties are
-            automatically recorded as <strong>Landlord Expenses</strong> — never Invoices.
+            <div className="role-toggle" data-testid="penalty-scope-toggle">
+              <button
+                type="button"
+                className={`role-option ${!hasFinancialAction ? "active" : ""}`}
+                onClick={() => {
+                  setHasFinancialAction(false);
+                  setSelectedInvoiceId("");
+                  setAmountInput("");
+                  setServerError("");
+                }}
+              >
+                Penalty Only (No Financial Action)
+              </button>
+              <button
+                type="button"
+                className={`role-option ${hasFinancialAction ? "active" : ""}`}
+                onClick={() => {
+                  setHasFinancialAction(true);
+                  setServerError("");
+                }}
+              >
+                Penalty with Financial Action
+              </button>
+            </div>
           </div>
         )}
 
-        {selectedParty?.role === "Tenant" && (
+        {/* Option A: Penalty Only Info */}
+        {!hasFinancialAction && (activeComplaint || mode === "Direct") && (
           <div
+            data-testid="penalty-only-notice"
             style={{
-              padding: "0.85rem",
+              padding: "0.75rem 0.9rem",
+              borderRadius: "8px",
+              border: "1px solid var(--border-default)",
+              background: "var(--bg-subtle)",
+              fontSize: "0.88rem",
+            }}
+          >
+            <strong>Warning / Record Only (0 EGP):</strong> Records this penalty on{" "}
+            <strong>{selectedParty ? selectedParty.fullName : "the recipient"}</strong>&apos;s
+            account without creating or modifying any invoice or landlord expense.
+          </div>
+        )}
+
+        {/* Option B: Complaint-Linked Financial Action — Case 1 (Accused = Landlord, Filed by Tenant) */}
+        {hasFinancialAction && activeComplaint && isTenantFiledComplaint && (
+          <div
+            data-testid="complaint-landlord-financial-panel"
+            style={{
+              padding: "0.9rem",
               borderRadius: "8px",
               border: "1px solid var(--border-default)",
               background: "var(--bg-subtle)",
               display: "flex",
               flexDirection: "column",
-              gap: "0.75rem",
+              gap: "0.85rem",
             }}
           >
-            <label className="checkbox-item" style={{ fontWeight: 600 }}>
-              <input
-                type="checkbox"
-                checked={applyToInvoice}
-                onChange={(e) => {
-                  setApplyToInvoice(e.target.checked);
-                  if (!e.target.checked) {
-                    setSelectedInvoiceId("");
-                  }
-                }}
-              />
-              <span>Apply / Convert Penalty to Tenant Invoice?</span>
-            </label>
-
-            {!applyToInvoice ? (
-              <span className="field-hint">
-                Off: Records this penalty in the Penalty ledger only without modifying or creating
-                any Tenant Invoice.
+            <div>
+              <span style={{ display: "block", marginBottom: "0.35rem", fontWeight: 600 }}>
+                Financial Action * (Complaint Filed by Tenant against Landlord)
               </span>
-            ) : tenantTargetsQuery.isPending ? (
-              <Skeleton width="70%" height={20} />
+              <div className="role-toggle">
+                <button
+                  type="button"
+                  className={`role-option ${
+                    landlordFinancialChoice === "DecreaseTenantInvoice" ? "active" : ""
+                  }`}
+                  onClick={() => {
+                    setLandlordFinancialChoice("DecreaseTenantInvoice");
+                    setAmountInput("");
+                    setServerError("");
+                  }}
+                >
+                  Decrease Tenant Invoice
+                </button>
+                <button
+                  type="button"
+                  className={`role-option ${
+                    landlordFinancialChoice === "LandlordExpense" ? "active" : ""
+                  }`}
+                  onClick={() => {
+                    setLandlordFinancialChoice("LandlordExpense");
+                    setSelectedInvoiceId("");
+                    setAmountInput("");
+                    setServerError("");
+                  }}
+                >
+                  Add Charge on Landlord (Expenses — Other)
+                </button>
+              </div>
+            </div>
+
+            {landlordFinancialChoice === "DecreaseTenantInvoice" ? (
+              <>
+                <div>
+                  <span style={{ display: "block", marginBottom: "0.35rem", fontWeight: 600 }}>
+                    Select Unpaid Invoice for {activeComplaint.tenantName} *
+                  </span>
+                  {tenantTargetsQuery.isPending ? (
+                    <Skeleton width="100%" height={72} />
+                  ) : tenantTargetsQuery.isError ? (
+                    <ErrorState
+                      error={tenantTargetsQuery.error}
+                      fallbackMessage="Failed to load complainant tenant's unpaid invoices."
+                      onRetry={() => void tenantTargetsQuery.refetch()}
+                    />
+                  ) : unpaidInvoices.length === 0 ? (
+                    <div className="alert alert-warning" style={{ marginBottom: 0 }}>
+                      <strong>{activeComplaint.tenantName}</strong> has no unpaid or partially paid
+                      invoices available to decrease. Switch to{" "}
+                      <strong>Add Charge on Landlord</strong> or <strong>Penalty Only</strong>.
+                    </div>
+                  ) : (
+                    <div
+                      data-testid="tenant-unpaid-invoice-list"
+                      role="radiogroup"
+                      aria-label="Complainant tenant unpaid invoices"
+                      style={{
+                        maxHeight: "220px",
+                        overflowY: "auto",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "0.5rem",
+                        paddingRight: "0.2rem",
+                      }}
+                    >
+                      {unpaidInvoices.map((inv) => {
+                        const isSelected = String(inv.invoiceId) === selectedInvoiceId;
+                        return (
+                          <button
+                            key={inv.invoiceId}
+                            type="button"
+                            role="radio"
+                            aria-checked={isSelected}
+                            onClick={() => {
+                              setSelectedInvoiceId(String(inv.invoiceId));
+                              setServerError("");
+                            }}
+                            style={{
+                              textAlign: "left",
+                              width: "100%",
+                              padding: "0.7rem 0.85rem",
+                              borderRadius: "8px",
+                              border: isSelected
+                                ? "2px solid var(--primary, #2563eb)"
+                                : "1px solid var(--border-default)",
+                              background: isSelected
+                                ? "var(--bg-surface, var(--card-bg))"
+                                : "var(--card-bg, transparent)",
+                              cursor: "pointer",
+                              display: "flex",
+                              flexDirection: "column",
+                              gap: "0.25rem",
+                              color: "inherit",
+                            }}
+                          >
+                            <div
+                              style={{
+                                display: "flex",
+                                justifyContent: "space-between",
+                                alignItems: "center",
+                                gap: "0.5rem",
+                                flexWrap: "wrap",
+                              }}
+                            >
+                              <strong>
+                                {isSelected ? "✓ " : ""}Invoice #{inv.invoiceId} · {inv.type}
+                              </strong>
+                              <StatusBadge status={inv.status} />
+                            </div>
+                            <div className="field-hint">
+                              {inv.propertyAddress} ({inv.district}) · Issued {inv.issueDate} · Due{" "}
+                              {inv.dueDate}
+                            </div>
+                            <div style={{ fontSize: "0.88rem" }}>
+                              Total: <strong>{inv.amountToPay.toLocaleString()} EGP</strong> ·
+                              Remaining Balance:{" "}
+                              <strong>{inv.balanceDue.toLocaleString()} EGP</strong>
+                              {inv.paidAmount > 0
+                                ? ` (Paid: ${inv.paidAmount.toLocaleString()} EGP)`
+                                : ""}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {unpaidInvoices.length > 0 && (
+                  <label htmlFor="penalty-unified-amount">
+                    Decrease Amount (EGP) *
+                    <input
+                      id="penalty-unified-amount"
+                      type="number"
+                      min={0.01}
+                      max={maxAmount}
+                      step="0.01"
+                      placeholder={
+                        selectedInvoice
+                          ? `Enter amount (0.01 – ${selectedInvoice.balanceDue.toLocaleString()} EGP)`
+                          : "Select an invoice above, then enter amount..."
+                      }
+                      value={amountInput}
+                      onKeyDown={(e) => blockInvalidNumericKeys(e, true)}
+                      onChange={(e) => {
+                        setAmountInput(e.target.value);
+                        setServerError("");
+                      }}
+                      aria-invalid={amountExceedsBalance}
+                    />
+                    {selectedInvoice && (
+                      <span className="field-hint">
+                        Max deductible for Invoice #{selectedInvoice.invoiceId}:{" "}
+                        <strong>{selectedInvoice.balanceDue.toLocaleString()} EGP</strong> · Does
+                        not create a Landlord Expense.
+                      </span>
+                    )}
+                    {amountExceedsBalance && selectedInvoice && (
+                      <span className="field-error" role="alert">
+                        Cannot decrease more than the remaining unpaid balance (
+                        {selectedInvoice.balanceDue.toLocaleString()} EGP).
+                      </span>
+                    )}
+                  </label>
+                )}
+              </>
             ) : (
               <>
-                <label htmlFor="penalty-tenant-invoice">
-                  {penaltyType === "Deduction"
-                    ? "Select Existing Unpaid / Partially Paid Invoice to Decrease *"
-                    : "Apply to Existing Unpaid Invoice (or Create New Penalty Invoice)"}
-                  <select
-                    id="penalty-tenant-invoice"
-                    required={penaltyType === "Deduction"}
-                    value={selectedInvoiceId}
-                    onChange={(e) => setSelectedInvoiceId(e.target.value)}
-                  >
-                    <option value="">
-                      {penaltyType === "Addition"
-                        ? "Create new Penalty Adjustment invoice"
-                        : adjustableInvoices.length > 0
-                          ? "Select an invoice to decrease..."
-                          : "No unpaid invoices available"}
-                    </option>
-                    {adjustableInvoices.map((inv) => (
-                      <option key={inv.invoiceId} value={inv.invoiceId}>
-                        {inv.propertyAddress} — {inv.type} [{inv.status}] · Amount:{" "}
-                        {inv.amountToPay.toLocaleString()} EGP (Balance:{" "}
-                        {inv.balanceDue.toLocaleString()} EGP)
-                      </option>
-                    ))}
-                  </select>
-                  <span className="field-hint">
-                    Fully paid invoices are excluded and cannot be adjusted.
-                  </span>
-                </label>
+                <div className="alert alert-warning" style={{ marginBottom: 0 }}>
+                  <strong>Not an Invoice:</strong> This charge is recorded as an amount owed by{" "}
+                  <strong>{activeComplaint.landlordName}</strong> under{" "}
+                  <strong>Landlord Expenses (Other)</strong> as a read-only system record.
+                </div>
 
-                {penaltyType === "Addition" && !selectedInvoiceId && (
-                  <div className="form-row">
-                    <label htmlFor="penalty-tenant-lease">
-                      Lease for New Penalty Invoice
-                      <select
-                        id="penalty-tenant-lease"
-                        value={resolvedLeaseId}
-                        onChange={(e) => setSelectedLeaseId(e.target.value)}
-                      >
-                        {(tenantTargets?.leases ?? []).length === 0 ? (
-                          <option value="">No leases found for this tenant</option>
-                        ) : (
-                          (tenantTargets?.leases ?? []).map((l) => (
-                            <option key={l.leaseId} value={l.leaseId}>
-                              {l.propertyAddress} ({l.district}) [{l.status}]
-                            </option>
-                          ))
-                        )}
-                      </select>
-                    </label>
-                    <label htmlFor="penalty-due-days">
-                      Payment Due In (Days)
-                      <input
-                        id="penalty-due-days"
-                        type="number"
-                        min={0}
-                        max={365}
-                        step="1"
-                        onKeyDown={(e) => blockInvalidNumericKeys(e, false)}
-                        aria-invalid={Boolean(errors.dueDays)}
-                        {...register("dueDays")}
-                      />
-                      {errors.dueDays && (
-                        <span className="field-error" role="alert">
-                          {errors.dueDays.message}
-                        </span>
-                      )}
-                    </label>
-                  </div>
-                )}
+                <label htmlFor="penalty-unified-amount">
+                  Amount (EGP) *
+                  <input
+                    id="penalty-unified-amount"
+                    type="number"
+                    min={0.01}
+                    max={MAX_NUMERIC_VALUE}
+                    step="0.01"
+                    placeholder="Enter charge amount (0.01 – 1,000,000)"
+                    value={amountInput}
+                    onKeyDown={(e) => blockInvalidNumericKeys(e, true)}
+                    onChange={(e) => {
+                      setAmountInput(e.target.value);
+                      setServerError("");
+                    }}
+                  />
+                </label>
               </>
             )}
           </div>
         )}
 
+        {/* Option B: Complaint-Linked Financial Action — Case 2 (Accused = Tenant, Filed by Landlord) */}
+        {hasFinancialAction && activeComplaint && isLandlordFiledComplaint && (
+          <div
+            data-testid="complaint-tenant-financial-panel"
+            style={{
+              padding: "0.9rem",
+              borderRadius: "8px",
+              border: "1px solid var(--border-default)",
+              background: "var(--bg-subtle)",
+              display: "flex",
+              flexDirection: "column",
+              gap: "0.85rem",
+            }}
+          >
+            <div
+              data-testid="locked-tenant-financial-action"
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: "0.5rem",
+                flexWrap: "wrap",
+              }}
+            >
+              <div>
+                <strong>Addition — Add New Invoice to Tenant</strong>
+                <div className="field-hint" style={{ marginTop: "0.15rem" }}>
+                  Auto-locked: creates a new Unpaid <strong>Penalty Adjustment</strong> invoice for{" "}
+                  <strong>{activeComplaint.tenantName}</strong> on{" "}
+                  <strong>{activeComplaint.propertyAddress}</strong>.
+                </div>
+              </div>
+              <StatusBadge status="Addition" />
+            </div>
+
+            <div className="form-row">
+              <label htmlFor="penalty-unified-amount">
+                Amount (EGP) *
+                <input
+                  id="penalty-unified-amount"
+                  type="number"
+                  min={0.01}
+                  max={MAX_NUMERIC_VALUE}
+                  step="0.01"
+                  placeholder="Enter amount (0.01 – 1,000,000)"
+                  value={amountInput}
+                  onKeyDown={(e) => blockInvalidNumericKeys(e, true)}
+                  onChange={(e) => {
+                    setAmountInput(e.target.value);
+                    setServerError("");
+                  }}
+                />
+                <span className="field-hint">
+                  Used for both the Penalty record and the newly created Invoice.
+                </span>
+              </label>
+
+              <label htmlFor="penalty-new-invoice-due-date">
+                Due Date *
+                <input
+                  id="penalty-new-invoice-due-date"
+                  type="date"
+                  min={todayIso}
+                  value={newInvoiceDueDate}
+                  onChange={(e) => {
+                    setNewInvoiceDueDate(e.target.value);
+                    setServerError("");
+                  }}
+                  aria-invalid={dueDateInPast}
+                />
+                {dueDateInPast && (
+                  <span className="field-error" role="alert">
+                    Due date cannot be earlier than today.
+                  </span>
+                )}
+              </label>
+            </div>
+          </div>
+        )}
+
+        {/* Option B: Direct Penalty Financial Controls (Non-Complaint-Linked on /admin/penalties) */}
+        {hasFinancialAction && !activeComplaint && mode === "Direct" && (
+          <div
+            data-testid="direct-financial-panel"
+            style={{
+              padding: "0.9rem",
+              borderRadius: "8px",
+              border: "1px solid var(--border-default)",
+              background: "var(--bg-subtle)",
+              display: "flex",
+              flexDirection: "column",
+              gap: "0.85rem",
+            }}
+          >
+            <div className="role-toggle">
+              <button
+                type="button"
+                className={`role-option ${directPenaltyType === "Addition" ? "active" : ""}`}
+                onClick={() => setDirectPenaltyType("Addition")}
+              >
+                Addition (Fine / Charge)
+              </button>
+              <button
+                type="button"
+                className={`role-option ${directPenaltyType === "Deduction" ? "active" : ""}`}
+                onClick={() => setDirectPenaltyType("Deduction")}
+              >
+                Deduction (Credit / Reduction)
+              </button>
+            </div>
+
+            <label htmlFor="penalty-unified-amount">
+              Amount (EGP) *
+              <input
+                id="penalty-unified-amount"
+                type="number"
+                min={0.01}
+                max={MAX_NUMERIC_VALUE}
+                step="0.01"
+                placeholder="Enter amount (0.01 – 1,000,000)"
+                value={amountInput}
+                onKeyDown={(e) => blockInvalidNumericKeys(e, true)}
+                onChange={(e) => {
+                  setAmountInput(e.target.value);
+                  setServerError("");
+                }}
+              />
+            </label>
+
+            {selectedParty?.role === "Landlord" && directPenaltyType === "Addition" && (
+              <div className="alert alert-warning" style={{ marginBottom: 0 }}>
+                <strong>Strict Accounting Separation:</strong> Direct Landlord Addition penalties
+                are recorded under <strong>Landlord Expenses</strong> — never Invoices.
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Shared Description / Reason */}
         <label htmlFor="penalty-reason">
-          Reason * (3–300 characters)
+          Description / Reason * (3–300 characters)
           <textarea
             id="penalty-reason"
             rows={3}
@@ -533,11 +841,15 @@ const IssuePenaltyContent: React.FC<{
           </button>
           <button
             type="submit"
-            className={penaltyType === "Addition" ? "btn btn-danger" : "btn btn-primary"}
-            disabled={isSubmitting || deductionExceedsBalance}
+            className={
+              hasFinancialAction && effectiveInvoiceAction !== "DecreaseTenantInvoice"
+                ? "btn btn-danger"
+                : "btn btn-primary"
+            }
+            disabled={disableSubmit}
           >
             {isSubmitting && <InlineSpinner />}
-            {isSubmitting ? "Issuing..." : `Issue ${penaltyType} Penalty`}
+            {isSubmitting ? "Issuing..." : submitLabel}
           </button>
         </div>
       </form>
@@ -557,11 +869,11 @@ export const IssuePenaltyModal: React.FC<Props> = ({
   return (
     <BaseModal
       open={open}
-      title={isLockedToComplaint ? "Impose Complaint Penalty" : "Issue Financial Penalty"}
+      title={isLockedToComplaint ? "Impose Complaint Penalty" : "Issue Penalty"}
       subtitle={
         isLockedToComplaint
           ? "Locked strictly to the party this complaint was filed against."
-          : "Impose a Direct or Complaint-linked financial penalty on a Tenant or Landlord."
+          : "Record a warning or financial penalty (Direct or Complaint-linked)."
       }
       titleId="issue-penalty-title"
       size="lg"

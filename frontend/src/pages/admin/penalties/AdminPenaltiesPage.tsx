@@ -9,8 +9,6 @@ import { StatusBadge } from "../../../components/StatusBadge";
 import { DEFAULT_ADMIN_PAGE_SIZE } from "../../../constants/pagination";
 import { ROUTES } from "../../../constants/routes";
 import { useAuthQuery } from "../../../hooks/useAuthQuery";
-import { useToast } from "../../../hooks/useToast";
-import { queryClient } from "../../../hooks/queryClient";
 import { queryKeys } from "../../../hooks/queryKeys";
 import { formatDateTime } from "../../../utils/Formatter";
 import { governanceApi } from "../../../services/apis/shared/GovernanceAPIs";
@@ -18,8 +16,6 @@ import { IssuePenaltyModal } from "./components/IssuePenaltyModal";
 import styles from "./AdminPenaltiesPage.module.css";
 
 export const AdminPenaltiesPage: React.FC = () => {
-  const toast = useToast();
-
   const [recipientRole, setRecipientRole] = useState("");
   const [typeFilter, setTypeFilter] = useState("");
   const [sourceFilter, setSourceFilter] = useState("");
@@ -182,7 +178,9 @@ export const AdminPenaltiesPage: React.FC = () => {
                       <td>
                         <div className="action-row">
                           <StatusBadge status={p.source} />
-                          <StatusBadge status={p.type} />
+                          <StatusBadge
+                            status={p.type !== "Ban" && p.amount === 0 ? "Warning" : p.type}
+                          />
                         </div>
                       </td>
                       <td>
@@ -201,6 +199,10 @@ export const AdminPenaltiesPage: React.FC = () => {
                               </div>
                             )}
                           </div>
+                        ) : p.amount === 0 ? (
+                          <span className="field-hint" style={{ fontWeight: 600 }}>
+                            No Financial Charge
+                          </span>
                         ) : (
                           <strong>
                             {p.type === "Addition" ? "+" : "-"}
@@ -217,7 +219,8 @@ export const AdminPenaltiesPage: React.FC = () => {
                         )}
                         {p.expenseId && (
                           <div className="field-hint">
-                            <strong>Landlord Expense:</strong> Logged under Penalty category
+                            <strong>Landlord Expense:</strong> Logged under{" "}
+                            {p.expenseCategory || "Other"} category
                           </div>
                         )}
                         {p.complaintSummary && (
@@ -258,8 +261,7 @@ export const AdminPenaltiesPage: React.FC = () => {
         open={issueOpen}
         onClose={() => setIssueOpen(false)}
         onCreated={() => {
-          toast.success("Penalty recorded successfully.");
-          void queryClient.invalidateQueries({ queryKey: queryKeys.governance.all });
+          void refetch();
         }}
       />
     </div>

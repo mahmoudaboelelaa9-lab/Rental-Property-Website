@@ -13,7 +13,6 @@ import { queryClient } from "../../../hooks/queryClient";
 import { queryKeys } from "../../../hooks/queryKeys";
 import { getErrorMessage } from "../../../utils/ErrorHandling";
 import { billingApi } from "../../../services/apis/shared/BillingAPIs";
-import { AdjustInvoiceModal } from "./components/AdjustInvoiceModal";
 import { AdminInvoiceDetailModal } from "./components/AdminInvoiceDetailModal";
 import { AdminInvoicesTable } from "./components/AdminInvoicesTable";
 import {
@@ -43,7 +42,6 @@ export const AdminInvoicesAuditPage: React.FC = () => {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_ADMIN_PAGE_SIZE);
 
-  const [adjustingInvoice, setAdjustingInvoice] = useState<AdminInvoiceItem | null>(null);
   const [cancellingInvoice, setCancellingInvoice] = useState<AdminInvoiceItem | null>(null);
   const [cancelBusy, setCancelBusy] = useState(false);
 
@@ -139,8 +137,7 @@ export const AdminInvoicesAuditPage: React.FC = () => {
         <div>
           <h2>Invoices & Payments Audit</h2>
           <p className="subtitle">
-            Audit tenant invoices, apply signed adjustments (+/-), cancel unpaid bills, and mark
-            completed payments as refunded
+            Audit tenant invoices, cancel unpaid bills, and mark completed payments as refunded
             {isFetching && !isPending ? " · Refreshing..." : ""}
           </p>
         </div>
@@ -245,7 +242,6 @@ export const AdminInvoicesAuditPage: React.FC = () => {
               items={items}
               loadingDetail={loadingDetail}
               onOpenDetail={(id) => void openDetails(id)}
-              onOpenAdjust={setAdjustingInvoice}
               onOpenCancel={setCancellingInvoice}
             />
 
@@ -265,15 +261,6 @@ export const AdminInvoicesAuditPage: React.FC = () => {
           </>
         )}
       </div>
-
-      <AdjustInvoiceModal
-        invoice={adjustingInvoice}
-        onClose={() => setAdjustingInvoice(null)}
-        onAdjusted={() => {
-          toast.success("Invoice adjusted and audit penalty recorded.");
-          void queryClient.invalidateQueries({ queryKey: queryKeys.billing.all });
-        }}
-      />
 
       <ConfirmModal
         open={cancellingInvoice != null}

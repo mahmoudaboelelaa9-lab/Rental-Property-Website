@@ -25,8 +25,7 @@ export const changePasswordSchema = z
     path: ["confirmPassword"],
   });
 
-export const createUserSchema = z.object({
-  role: z.enum(["Admin", "Landlord"]),
+export const createAdminSchema = z.object({
   fName: z.string().trim().min(1, "First name is required.").max(50, "Max 50 characters."),
   lName: z.string().trim().min(1, "Last name is required.").max(50, "Max 50 characters."),
   userName: z
@@ -45,4 +44,4 @@ export const createUserSchema = z.object({
 
 export type UpdateProfileFormValues = z.infer<typeof updateProfileSchema>;
 export type ChangePasswordFormValues = z.infer<typeof changePasswordSchema>;
-export type CreateUserFormValues = z.infer<typeof createUserSchema>;
+export type CreateAdminFormValues = z.infer<typeof createAdminSchema>;

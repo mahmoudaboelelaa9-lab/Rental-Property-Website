@@ -233,13 +233,6 @@ public partial class AppDbContext : DbContext
             entity.ToTable("Invoices", tb => tb.HasTrigger("TR_Invoices_Validate"));
 
             entity.Property(e => e.InvoiceId).HasColumnName("Invoice_ID");
-            entity.Property(e => e.AdjustmentNotes)
-                .HasMaxLength(300)
-                .HasColumnName("Adjustment_Notes");
-            entity.Property(e => e.AdjustmentTotal)
-                .HasColumnType("decimal(12, 2)")
-                .HasDefaultValue(0m)
-                .HasColumnName("Adjustment_Total");
             entity.Property(e => e.AmountToPay)
                 .HasColumnType("decimal(12, 2)")
                 .HasColumnName("Amount_To_Pay");
@@ -247,23 +240,11 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.IssueDate)
                 .HasDefaultValueSql("(CONVERT([date],getdate()))")
                 .HasColumnName("Issue_Date");
-            entity.Property(e => e.LastAdjustedAt)
-                .HasPrecision(0)
-                .HasColumnName("Last_Adjusted_At");
-            entity.Property(e => e.LastAdjustedBy).HasColumnName("Last_Adjusted_By");
             entity.Property(e => e.LeaseId).HasColumnName("Lease_ID");
-            entity.Property(e => e.OriginalAmount)
-                .HasColumnType("decimal(12, 2)")
-                .HasColumnName("Original_Amount");
             entity.Property(e => e.Status)
                 .HasMaxLength(30)
                 .HasDefaultValue("Unpaid");
             entity.Property(e => e.Type).HasMaxLength(30);
-
-            entity.HasOne(d => d.LastAdjustedByNavigation).WithMany(p => p.AdjustedInvoices)
-                .HasForeignKey(d => d.LastAdjustedBy)
-                .OnDelete(DeleteBehavior.ClientSetNull)
-                .HasConstraintName("FK_Invoices_LastAdjustedBy");
 
             entity.HasOne(d => d.Lease).WithMany(p => p.Invoices)
                 .HasForeignKey(d => d.LeaseId)

@@ -2,22 +2,17 @@ import React, { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { Link, useNavigate } from "react-router-dom";
-import type { z } from "zod";
 import { PageSeo } from "../../../components/common/PageSeo";
 import { PasswordInput } from "../../../components/PasswordInput";
 import { InlineSpinner } from "../../../components/skeleton";
 import { ROUTES } from "../../../constants/routes";
 import { useToast } from "../../../hooks/useToast";
 import { queryClient } from "../../../hooks/queryClient";
-import { queryKeys } from "../../../hooks/queryKeys";
-import { createUserSchema } from "../../../schemas/userSchemas";
+import { createAdminSchema, type CreateAdminFormValues } from "../../../schemas/userSchemas";
 import { getErrorMessage } from "../../../utils/ErrorHandling";
 import { getLocalTodayStr } from "../../../utils/validation";
 import { usersApi } from "../../../services/apis/shared/UserAPIs";
 import styles from "./AdminCreateAdminPage.module.css";
-
-const adminOnlySchema = createUserSchema.omit({ role: true });
-type CreateAdminFormValues = z.infer<typeof adminOnlySchema>;
 
 export const AdminCreateAdminPage: React.FC = () => {
   const navigate = useNavigate();
@@ -29,7 +24,7 @@ export const AdminCreateAdminPage: React.FC = () => {
     handleSubmit,
     formState: { errors, isSubmitting },
   } = useForm<CreateAdminFormValues>({
-    resolver: zodResolver(adminOnlySchema),
+    resolver: zodResolver(createAdminSchema),
     defaultValues: {
       fName: "",
       lName: "",
@@ -53,11 +48,13 @@ export const AdminCreateAdminPage: React.FC = () => {
         phone: values.phone?.trim() || undefined,
         dateOfBirth: values.dateOfBirth || undefined,
       });
-      await queryClient.invalidateQueries({ queryKey: queryKeys.users.all });
+      await queryClient.invalidateQueries({
+        predicate: (q) => q.queryKey.includes("users"),
+      });
       toast.success("Admin account created successfully.");
       navigate(ROUTES.ADMIN.USERS);
     } catch (err) {
-      setServerError(getErrorMessage(err, "Failed to create admin user."));
+      setServerError(getErrorMessage(err, "Failed to create Admin account."));
     }
   };
 

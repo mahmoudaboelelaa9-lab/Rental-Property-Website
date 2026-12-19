@@ -13,20 +13,6 @@ public class PayInvoiceDto
     public string Method { get; set; } = string.Empty;
 }
 
-public class AdjustInvoiceDto
-{
-    [Required]
-    [NotZeroDecimal(ErrorMessage = "Adjustment amount cannot be zero.")]
-    [Range(typeof(decimal), "-1000000", "1000000", ParseLimitsInInvariantCulture = true, ErrorMessage = "Adjustment amount must be between -1,000,000 and 1,000,000 EGP.")]
-    public decimal AdjustmentAmount { get; set; }
-
-    [Required(ErrorMessage = "A reason is required for every invoice adjustment."), TrimmedMinLength(3, ErrorMessage = "Adjustment reason must be at least 3 characters."), MaxLength(300)]
-    public string Reason { get; set; } = string.Empty;
-
-    [Range(1, int.MaxValue, ErrorMessage = "Invalid complaint ID.")]
-    public int? ComplaintId { get; set; }
-}
-
 public class UpdateInvoiceStatusDto
 {
     [Required(ErrorMessage = "Invoice status is required."), MaxLength(30)]
@@ -46,12 +32,9 @@ public class TenantInvoiceItemDto
     public DateOnly DueDate { get; set; }
     public string Type { get; set; } = string.Empty;
     public string Status { get; set; } = string.Empty;
-    public decimal OriginalAmount { get; set; }
-    public decimal AdjustmentTotal { get; set; }
     public decimal AmountToPay { get; set; }
     public decimal PaidAmount { get; set; }
     public decimal BalanceDue { get; set; }
-    public string? AdjustmentNotes { get; set; }
 }
 
 public class InvoicePaymentItemDto
@@ -91,14 +74,9 @@ public class InvoiceDetailDto
     public DateOnly DueDate { get; set; }
     public string Type { get; set; } = string.Empty;
     public string Status { get; set; } = string.Empty;
-    public decimal OriginalAmount { get; set; }
-    public decimal AdjustmentTotal { get; set; }
     public decimal AmountToPay { get; set; }
     public decimal PaidAmount { get; set; }
     public decimal BalanceDue { get; set; }
-    public string? AdjustmentNotes { get; set; }
-    public DateTime? LastAdjustedAt { get; set; }
-    public string? LastAdjustedByName { get; set; }
     public List<InvoicePaymentItemDto> Payments { get; set; } = new();
     public List<InvoicePenaltyAuditDto> Penalties { get; set; } = new();
 }
@@ -164,12 +142,7 @@ public class AdminInvoiceItemDto
     public DateOnly DueDate { get; set; }
     public string Type { get; set; } = string.Empty;
     public string Status { get; set; } = string.Empty;
-    public decimal OriginalAmount { get; set; }
-    public decimal AdjustmentTotal { get; set; }
     public decimal AmountToPay { get; set; }
     public decimal PaidAmount { get; set; }
     public decimal BalanceDue { get; set; }
-    public string? AdjustmentNotes { get; set; }
-    public DateTime? LastAdjustedAt { get; set; }
-    public string? LastAdjustedByName { get; set; }
 }

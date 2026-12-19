@@ -6,8 +6,7 @@ import { PasswordInput } from "../../../../components/PasswordInput";
 import { InlineSpinner } from "../../../../components/skeleton";
 import { useToast } from "../../../../hooks/useToast";
 import { queryClient } from "../../../../hooks/queryClient";
-import { queryKeys } from "../../../../hooks/queryKeys";
-import { createUserSchema } from "../../../../schemas/userSchemas";
+import { createAdminSchema, type CreateAdminFormValues } from "../../../../schemas/userSchemas";
 import { getErrorMessage } from "../../../../utils/ErrorHandling";
 import { getLocalTodayStr } from "../../../../utils/validation";
 import { usersApi } from "../../../../services/apis/shared/UserAPIs";
@@ -18,18 +17,6 @@ interface Props {
   onCreated: () => void;
 }
 
-interface CreateAdminFormValues {
-  fName: string;
-  lName: string;
-  userName: string;
-  email: string;
-  password: string;
-  phone?: string;
-  dateOfBirth?: string;
-}
-
-const adminOnlySchema = createUserSchema.omit({ role: true });
-
 interface BodyProps {
   onClose: () => void;
   onCreated: () => void;
@@ -37,7 +24,7 @@ interface BodyProps {
   setBusy: (busy: boolean) => void;
 }
 
-const CreateUserModalBody: React.FC<BodyProps> = ({ onClose, onCreated, busy, setBusy }) => {
+const CreateAdminModalBody: React.FC<BodyProps> = ({ onClose, onCreated, busy, setBusy }) => {
   const toast = useToast();
   const [serverError, setServerError] = useState("");
 
@@ -46,7 +33,7 @@ const CreateUserModalBody: React.FC<BodyProps> = ({ onClose, onCreated, busy, se
     handleSubmit,
     formState: { errors },
   } = useForm<CreateAdminFormValues>({
-    resolver: zodResolver(adminOnlySchema),
+    resolver: zodResolver(createAdminSchema),
     defaultValues: {
       fName: "",
       lName: "",
@@ -71,8 +58,10 @@ const CreateUserModalBody: React.FC<BodyProps> = ({ onClose, onCreated, busy, se
         phone: values.phone?.trim() || undefined,
         dateOfBirth: values.dateOfBirth || undefined,
       });
-      await queryClient.invalidateQueries({ queryKey: queryKeys.users.all });
-      toast.success("Admin account provisioned successfully.");
+      await queryClient.invalidateQueries({
+        predicate: (q) => q.queryKey.includes("users"),
+      });
+      toast.success("Admin account created successfully.");
       onCreated();
       onClose();
     } catch (err) {
@@ -210,21 +199,21 @@ const CreateUserModalBody: React.FC<BodyProps> = ({ onClose, onCreated, busy, se
   );
 };
 
-export const CreateUserModal: React.FC<Props> = ({ open, onClose, onCreated }) => {
+export const CreateAdminModal: React.FC<Props> = ({ open, onClose, onCreated }) => {
   const [busy, setBusy] = useState(false);
 
   return (
     <BaseModal
       open={open}
-      title="Add New Admin"
-      subtitle="Provision a new platform administrator with encrypted PBKDF2 password storage."
-      titleId="create-user-modal-title"
+      title="Create Admin"
+      subtitle="Provision a new platform administrator account with encrypted PBKDF2 password storage."
+      titleId="create-admin-modal-title"
       size="lg"
       busy={busy}
       onClose={onClose}
     >
       {open && (
-        <CreateUserModalBody
+        <CreateAdminModalBody
           onClose={onClose}
           onCreated={onCreated}
           busy={busy}

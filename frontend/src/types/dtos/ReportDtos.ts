@@ -295,8 +295,6 @@ export interface D1DistrictInvoiceRow {
   status: string;
   type: string;
   invoiceCount: number;
-  originalTotal: number;
-  netAdjustments: number;
   billedTotal: number;
   paidTotal: number;
   balanceDue: number;
@@ -305,8 +303,6 @@ export interface D1DistrictInvoiceRow {
 export interface D1DistrictInvoicesReport {
   summary: {
     totalInvoices: number;
-    totalOriginal: number;
-    totalAdjustments: number;
     totalBilled: number;
     totalPaid: number;
     totalBalanceDue: number;

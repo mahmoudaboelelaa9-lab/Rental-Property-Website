@@ -188,15 +188,8 @@ const InvoiceDetailsModalContent: React.FC<{
 
           <div className="spec-boxes" style={{ marginBottom: "1rem" }}>
             <div className="spec-box">
-              <strong>{detail.originalAmount.toLocaleString()} EGP</strong>
-              <span>Original</span>
-            </div>
-            <div className="spec-box">
-              <strong>
-                {detail.adjustmentTotal >= 0 ? "+" : ""}
-                {detail.adjustmentTotal.toLocaleString()} EGP
-              </strong>
-              <span>Net Adjustments</span>
+              <strong>{detail.amountToPay.toLocaleString()} EGP</strong>
+              <span>Amount To Pay</span>
             </div>
             <div className="spec-box">
               <strong>{detail.paidAmount.toLocaleString()} EGP</strong>
@@ -213,18 +206,12 @@ const InvoiceDetailsModalContent: React.FC<{
               <strong>Invoice Type:</strong> {detail.type} · <strong>Issued:</strong>{" "}
               {detail.issueDate} · <strong>Due:</strong> {detail.dueDate}
             </div>
-            {detail.adjustmentNotes && (
-              <div className="field-hint" style={{ marginTop: "0.35rem" }}>
-                Latest Admin Adjustment Note: <strong>{detail.adjustmentNotes}</strong>
-                {detail.lastAdjustedByName ? ` (by ${detail.lastAdjustedByName})` : ""}
-              </div>
-            )}
           </div>
 
           {detail.penalties.length > 0 && (
             <>
               <hr className="divider" />
-              <h4>Adjustment & Penalty History</h4>
+              <h4>Linked Penalty History</h4>
               <div className="table-wrap" style={{ marginTop: "0.5rem" }}>
                 <table>
                   <thead>
@@ -241,8 +228,9 @@ const InvoiceDetailsModalContent: React.FC<{
                       <tr key={pen.penaltyId}>
                         <td>{pen.type}</td>
                         <td>
-                          {pen.type === "Deduction" ? "-" : "+"}
-                          {pen.amount.toLocaleString()} EGP
+                          {pen.amount === 0
+                            ? "No Financial Charge"
+                            : `${pen.type === "Deduction" ? "-" : "+"}${pen.amount.toLocaleString()} EGP`}
                         </td>
                         <td>{pen.source}</td>
                         <td>{pen.adminName}</td>

@@ -32,10 +32,6 @@ public class AdminInvoicesController : ControllerBase
         CancellationToken ct = default)
         => Ok(await _adminInvoiceService.GetAllInvoicesAsync(status, type, district, tenantId, leaseId, search, page, pageSize, ct));
 
-    [HttpPost("invoices/{id:int}/adjust")]
-    public async Task<ActionResult<InvoiceDetailDto>> AdjustInvoice(int id, [FromBody] AdjustInvoiceDto dto, CancellationToken ct)
-        => Ok(await _adminInvoiceService.AdjustInvoiceAsync(id, User.GetRequiredUserId(), dto, ct));
-
     [HttpPatch("invoices/{id:int}/status")]
     public async Task<ActionResult<InvoiceDetailDto>> UpdateInvoiceStatus(int id, [FromBody] UpdateInvoiceStatusDto dto, CancellationToken ct)
         => Ok(await _adminInvoiceService.UpdateInvoiceStatusAsync(id, User.GetRequiredUserId(), dto, ct));

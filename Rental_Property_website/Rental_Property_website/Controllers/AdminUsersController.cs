@@ -30,7 +30,6 @@ public class AdminUsersController : ControllerBase
         CancellationToken ct = default)
         => Ok(await _userService.GetAllUsersAsync(role, status, isBanned, search, page, pageSize, ct));
 
-    [HttpPost]
     [HttpPost("admin")]
     public async Task<ActionResult<UserListItemDto>> CreateAdmin([FromBody] CreateAdminDto dto, CancellationToken ct)
     {

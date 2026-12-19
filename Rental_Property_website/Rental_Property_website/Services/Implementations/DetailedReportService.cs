@@ -73,8 +73,6 @@ public class DetailedReportService : IDetailedReportService
                 i.Status,
                 i.DueDate,
                 i.Type,
-                OriginalAmount = i.OriginalAmount ?? i.AmountToPay,
-                i.AdjustmentTotal,
                 i.AmountToPay,
                 PaidAmount = i.RentPayments
                     .Where(p => p.Status == "Completed")
@@ -100,8 +98,6 @@ public class DetailedReportService : IDetailedReportService
                 x.District,
                 Status = effectiveStatus,
                 x.Type,
-                x.OriginalAmount,
-                x.AdjustmentTotal,
                 x.AmountToPay,
                 x.PaidAmount,
                 BalanceDue = balanceDue
@@ -116,8 +112,6 @@ public class DetailedReportService : IDetailedReportService
                 Status = g.Key.Status,
                 Type = g.Key.Type,
                 InvoiceCount = g.Count(),
-                OriginalTotal = decimal.Round(g.Sum(x => x.OriginalAmount), 2),
-                NetAdjustments = decimal.Round(g.Sum(x => x.AdjustmentTotal), 2),
                 BilledTotal = decimal.Round(g.Sum(x => x.AmountToPay), 2),
                 PaidTotal = decimal.Round(g.Sum(x => x.PaidAmount), 2),
                 BalanceDue = decimal.Round(g.Sum(x => x.BalanceDue), 2)
@@ -162,8 +156,6 @@ public class DetailedReportService : IDetailedReportService
         var summary = new D1DistrictInvoiceSummaryDto
         {
             TotalInvoices = rows.Sum(r => r.InvoiceCount),
-            TotalOriginal = decimal.Round(rows.Sum(r => r.OriginalTotal), 2),
-            TotalAdjustments = decimal.Round(rows.Sum(r => r.NetAdjustments), 2),
             TotalBilled = decimal.Round(rows.Sum(r => r.BilledTotal), 2),
             TotalPaid = decimal.Round(rows.Sum(r => r.PaidTotal), 2),
             TotalBalanceDue = decimal.Round(rows.Sum(r => r.BalanceDue), 2)
@@ -203,8 +195,6 @@ public class DetailedReportService : IDetailedReportService
             ("Invoice Status", r => r.Status),
             ("Invoice Type", r => r.Type),
             ("Invoices Count", r => r.InvoiceCount),
-            ("Original Total (EGP)", r => r.OriginalTotal),
-            ("Net Adjustments (EGP)", r => r.NetAdjustments),
             ("Billed Total (EGP)", r => r.BilledTotal),
             ("Paid Total (EGP)", r => r.PaidTotal),
             ("Balance Due (EGP)", r => r.BalanceDue)

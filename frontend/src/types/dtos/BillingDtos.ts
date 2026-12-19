@@ -49,12 +49,9 @@ export interface TenantInvoiceItem {
   dueDate: string;
   type: InvoiceType;
   status: InvoiceStatus;
-  originalAmount: number;
-  adjustmentTotal: number;
   amountToPay: number;
   paidAmount: number;
   balanceDue: number;
-  adjustmentNotes?: string | null;
 }
 
 export interface InvoicePaymentItem {
@@ -91,14 +88,9 @@ export interface InvoiceDetail {
   dueDate: string;
   type: InvoiceType;
   status: InvoiceStatus;
-  originalAmount: number;
-  adjustmentTotal: number;
   amountToPay: number;
   paidAmount: number;
   balanceDue: number;
-  adjustmentNotes?: string | null;
-  lastAdjustedAt?: string | null;
-  lastAdjustedByName?: string | null;
   payments: InvoicePaymentItem[];
   penalties: InvoicePenaltyAudit[];
 }
@@ -165,18 +157,7 @@ export interface AdminInvoiceItem {
   dueDate: string;
   type: InvoiceType;
   status: InvoiceStatus;
-  originalAmount: number;
-  adjustmentTotal: number;
   amountToPay: number;
   paidAmount: number;
   balanceDue: number;
-  adjustmentNotes?: string | null;
-  lastAdjustedAt?: string | null;
-  lastAdjustedByName?: string | null;
-}
-
-export interface AdjustInvoicePayload {
-  adjustmentAmount: number;
-  reason: string;
-  complaintId?: number | null;
 }

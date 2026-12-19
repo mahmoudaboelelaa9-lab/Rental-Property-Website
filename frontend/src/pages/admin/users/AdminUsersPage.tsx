@@ -20,7 +20,7 @@ import { IssueBanModal } from "../bans/components/IssueBanModal";
 import { IssuePenaltyModal } from "../penalties/components/IssuePenaltyModal";
 import { usersApi } from "../../../services/apis/shared/UserAPIs";
 import { AdminUsersTable } from "./components/AdminUsersTable";
-import { CreateUserModal } from "./components/CreateUserModal";
+import { CreateAdminModal } from "./components/CreateAdminModal";
 import type { AdminManageableStatus, UserListItem } from "../../../types/dtos/UserDtos";
 import styles from "./AdminUsersPage.module.css";
 
@@ -106,9 +106,9 @@ export const AdminUsersPage: React.FC = () => {
             type="button"
             className="btn btn-primary"
             onClick={() => setCreateOpen(true)}
-            data-testid="open-create-user-btn"
+            data-testid="open-create-admin-btn"
           >
-            + Create Admin / User
+            + Create Admin
           </button>
           <Link to={ROUTES.ADMIN.USERS_NEW} className="btn btn-outline">
             New Admin Page
@@ -225,11 +225,11 @@ export const AdminUsersPage: React.FC = () => {
         )}
       </div>
 
-      <CreateUserModal
+      <CreateAdminModal
         open={createOpen}
         onClose={() => setCreateOpen(false)}
         onCreated={() => {
-          void queryClient.invalidateQueries({ queryKey: queryKeys.users.all });
+          void refetch();
         }}
       />
 

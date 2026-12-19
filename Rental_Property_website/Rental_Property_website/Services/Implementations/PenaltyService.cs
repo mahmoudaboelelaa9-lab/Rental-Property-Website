@@ -1,3 +1,5 @@
+using System.Data;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Rental_Property_website.Data;
 using Rental_Property_website.DTOs.Common;
@@ -11,16 +13,13 @@ namespace Rental_Property_website.Services.Implementations;
 public class PenaltyService : IPenaltyService
 {
     private readonly AppDbContext _context;
-    private readonly IAdminInvoiceService _adminInvoiceService;
     private readonly ILogger<PenaltyService> _logger;
 
     public PenaltyService(
         AppDbContext context,
-        IAdminInvoiceService adminInvoiceService,
         ILogger<PenaltyService> logger)
     {
         _context = context;
-        _adminInvoiceService = adminInvoiceService;
         _logger = logger;
     }
 
@@ -30,14 +29,16 @@ public class PenaltyService : IPenaltyService
             throw new ForbiddenException("Access denied. Only admins can issue penalties.");
 
         var rawType = dto.Type?.Trim() ?? string.Empty;
-        var penaltyType = rawType.Equals("Addition", StringComparison.OrdinalIgnoreCase)
+        var penaltyType = string.IsNullOrEmpty(rawType)
             ? "Addition"
-            : rawType.Equals("Deduction", StringComparison.OrdinalIgnoreCase)
-                ? "Deduction"
-                : throw new BadRequestException("Financial penalty type must be 'Addition' or 'Deduction'. Use the Bans endpoint for bans.");
+            : rawType.Equals("Addition", StringComparison.OrdinalIgnoreCase)
+                ? "Addition"
+                : rawType.Equals("Deduction", StringComparison.OrdinalIgnoreCase)
+                    ? "Deduction"
+                    : throw new BadRequestException("Penalty type must be 'Addition' or 'Deduction'. Use the Bans endpoint for bans.");
 
-        if (dto.Amount < 0.01m || dto.Amount > 1000000m)
-            throw new BadRequestException("Penalty amount must be between 0.01 and 1,000,000 EGP.");
+        if (dto.Amount < 0m || dto.Amount > 1_000_000m)
+            throw new BadRequestException("Penalty amount must be between 0 and 1,000,000 EGP.");
 
         var cleanedReason = dto.Reason?.Trim() ?? string.Empty;
         if (cleanedReason.Length < 3 || cleanedReason.Length > 300)
@@ -45,6 +46,8 @@ public class PenaltyService : IPenaltyService
 
         if (dto.DueDays < 0 || dto.DueDays > 365)
             throw new BadRequestException("Due days must be between 0 and 365.");
+
+        var invoiceAction = NormalizeInvoiceAction(dto.InvoiceAction);
 
         if (dto.TenantId.HasValue && dto.LandlordId.HasValue)
             throw new BadRequestException("A penalty must target either a Tenant or a Landlord, never both.");
@@ -86,6 +89,22 @@ public class PenaltyService : IPenaltyService
         if (dto.LandlordId.HasValue && !targetUser.IsLandlord)
             throw new BadRequestException("Specified LandlordId does not belong to a Landlord account.");
 
+        // Non-complaint-linked (Direct) penalties CANNOT attach complaint invoice/expense actions.
+        if (!dto.ComplaintId.HasValue)
+        {
+            if (invoiceAction != "None"
+                || dto.TargetInvoiceId.HasValue
+                || dto.NewInvoiceDueDate.HasValue)
+            {
+                throw new BadRequestException(
+                    "Complaint financial actions ('DecreaseTenantInvoice', 'LandlordExpense', or 'AddTenantInvoice') are only allowed on complaint-linked penalties.");
+            }
+        }
+
+        string? complaintFiledBy = null;
+        int? complaintLeaseId = null;
+        int? complaintTenantId = null;
+
         if (dto.ComplaintId.HasValue)
         {
             var complaintInfo = await _context.Complaints
@@ -95,6 +114,7 @@ public class PenaltyService : IPenaltyService
                 {
                     c.Status,
                     c.FiledBy,
+                    c.LeaseId,
                     TenantId = c.Lease.Application.TenantId,
                     LandlordId = c.Lease.Application.Property.LandlordId
                 })
@@ -106,108 +126,121 @@ public class PenaltyService : IPenaltyService
             if (complaintInfo.Status == "Resolved")
                 throw new BadRequestException("Cannot issue a penalty or ban from a resolved complaint.");
 
-            var expectedAccusedUserId = complaintInfo.FiledBy.Equals("Tenant", StringComparison.OrdinalIgnoreCase)
+            var filedByTenant = complaintInfo.FiledBy.Equals("Tenant", StringComparison.OrdinalIgnoreCase);
+            var expectedAccusedUserId = filedByTenant
                 ? complaintInfo.LandlordId
                 : complaintInfo.TenantId;
 
             if (targetUser.UserId != expectedAccusedUserId)
                 throw new BadRequestException("A complaint-linked penalty can only be issued against the party the complaint was filed against.");
+
+            // Strict directional financial action enforcement
+            if (filedByTenant)
+            {
+                if (invoiceAction == "AddTenantInvoice" || dto.NewInvoiceDueDate.HasValue)
+                    throw new BadRequestException(
+                        "Adding a new tenant invoice is only allowed when the complaint was filed by a Landlord against a Tenant.");
+            }
+            else
+            {
+                if (invoiceAction == "DecreaseTenantInvoice"
+                    || invoiceAction == "LandlordExpense"
+                    || dto.TargetInvoiceId.HasValue)
+                {
+                    throw new BadRequestException(
+                        "Decreasing a tenant invoice or charging landlord expenses is only allowed when the complaint was filed by a Tenant against a Landlord.");
+                }
+            }
+
+            complaintFiledBy = filedByTenant ? "Tenant" : "Landlord";
+            complaintLeaseId = complaintInfo.LeaseId;
+            complaintTenantId = complaintInfo.TenantId;
+
+            // Enforce Option A (Penalty Only => Amount = 0) vs Option B (Financial Action => Amount > 0)
+            if (invoiceAction == "None")
+            {
+                if (dto.Amount != 0m)
+                    throw new BadRequestException("A non-financial 'Penalty Only' complaint record must have Amount = 0.");
+
+                penaltyType = "Addition";
+            }
+            else if (invoiceAction == "DecreaseTenantInvoice")
+            {
+                penaltyType = "Deduction";
+            }
+            else
+            {
+                // LandlordExpense or AddTenantInvoice
+                penaltyType = "Addition";
+            }
+        }
+        else if (dto.Amount == 0m)
+        {
+            // Direct non-financial warning/notice
+            penaltyType = "Addition";
+        }
+
+        var now = AppClock.LocalNowSeconds;
+        var today = AppClock.LocalToday;
+
+        // Pre-validate financial action fields before opening transaction
+        if (invoiceAction == "DecreaseTenantInvoice")
+        {
+            if (!dto.TargetInvoiceId.HasValue || dto.TargetInvoiceId.Value <= 0)
+                throw new BadRequestException("Please select an unpaid tenant invoice to decrease.");
+
+            if (dto.Amount < 0.01m || dto.Amount > 1_000_000m)
+                throw new BadRequestException("Decrease amount must be between 0.01 and 1,000,000 EGP.");
+        }
+        else if (invoiceAction == "LandlordExpense")
+        {
+            if (dto.Amount < 0.01m || dto.Amount > 1_000_000m)
+                throw new BadRequestException("Landlord charge amount must be between 0.01 and 1,000,000 EGP.");
+        }
+        else if (invoiceAction == "AddTenantInvoice")
+        {
+            if (dto.Amount < 0.01m || dto.Amount > 1_000_000m)
+                throw new BadRequestException("New invoice amount must be between 0.01 and 1,000,000 EGP.");
+
+            if (!complaintLeaseId.HasValue || complaintLeaseId.Value <= 0)
+                throw new BadRequestException("Cannot create a tenant invoice because this complaint is not linked to a valid lease.");
+
+            if (dto.NewInvoiceDueDate.HasValue && dto.NewInvoiceDueDate.Value < today)
+                throw new BadRequestException("New invoice due date cannot be earlier than today.");
         }
 
         await using var tx = await _context.Database.BeginTransactionAsync(ct);
 
-        var now = AppClock.LocalNowSeconds;
-        var today = AppClock.LocalToday;
         Penalty penalty;
 
         if (targetUser.IsTenant)
         {
             int? linkedInvoiceId = null;
+            var finalReason = cleanedReason;
 
-            if (dto.ApplyToInvoice)
+            // Case 2: Complaint Filed by Landlord against Tenant -> Option B: AddTenantInvoice
+            if (invoiceAction == "AddTenantInvoice" && complaintFiledBy == "Landlord")
             {
-                if (dto.InvoiceId.HasValue)
+                var dueDate = dto.NewInvoiceDueDate ?? today.AddDays(dto.DueDays);
+                var newInvoice = new Invoice
                 {
-                    var invoiceOwnerTenantId = await _context.Invoices
-                        .AsNoTracking()
-                        .Where(i => i.InvoiceId == dto.InvoiceId.Value)
-                        .Select(i => (int?)i.Lease.Application.TenantId)
-                        .FirstOrDefaultAsync(ct);
+                    LeaseId = complaintLeaseId!.Value,
+                    IssueDate = today,
+                    DueDate = dueDate,
+                    AmountToPay = dto.Amount,
+                    Type = "Penalty Adjustment",
+                    Status = "Unpaid"
+                };
 
-                    if (!invoiceOwnerTenantId.HasValue)
-                        throw new NotFoundException("Selected invoice was not found.");
+                _context.Invoices.Add(newInvoice);
+                await _context.SaveChangesAsync(ct);
+                linkedInvoiceId = newInvoice.InvoiceId;
 
-                    if (invoiceOwnerTenantId.Value != targetUser.UserId)
-                        throw new BadRequestException("The selected invoice does not belong to this tenant.");
-
-                    var signedAdjustment = penaltyType == "Addition" ? dto.Amount : -dto.Amount;
-
-                    // Reuse Module 5's atomic adjustment helper inside our ambient transaction without duplicating Penalty rows.
-                    await _adminInvoiceService.AdjustInvoiceInternalAsync(
-                        dto.InvoiceId.Value,
-                        adminId,
-                        signedAdjustment,
-                        cleanedReason,
-                        dto.ComplaintId,
-                        recordPenalty: false,
-                        ct);
-
-                    linkedInvoiceId = dto.InvoiceId.Value;
-                }
-                else if (penaltyType == "Addition")
-                {
-                    int resolvedLeaseId;
-                    if (dto.LeaseId.HasValue)
-                    {
-                        var leaseBelongsToTenant = await _context.LeaseContracts
-                            .AsNoTracking()
-                            .AnyAsync(l => l.LeaseId == dto.LeaseId.Value && l.Application.TenantId == targetUser.UserId, ct);
-
-                        if (!leaseBelongsToTenant)
-                            throw new BadRequestException("The selected lease does not belong to this tenant.");
-
-                        resolvedLeaseId = dto.LeaseId.Value;
-                    }
-                    else
-                    {
-                        var latestLeaseId = await _context.LeaseContracts
-                            .AsNoTracking()
-                            .Where(l => l.Application.TenantId == targetUser.UserId)
-                            .OrderByDescending(l => l.Status == "Active" || l.Status == "Pending Termination")
-                            .ThenByDescending(l => l.StartDate)
-                            .ThenByDescending(l => l.LeaseId)
-                            .Select(l => (int?)l.LeaseId)
-                            .FirstOrDefaultAsync(ct);
-
-                        if (!latestLeaseId.HasValue)
-                            throw new BadRequestException("Cannot generate a Penalty Adjustment invoice because this tenant has no lease contracts.");
-
-                        resolvedLeaseId = latestLeaseId.Value;
-                    }
-
-                    var penaltyInvoice = new Invoice
-                    {
-                        LeaseId = resolvedLeaseId,
-                        IssueDate = today,
-                        DueDate = today.AddDays(dto.DueDays),
-                        AmountToPay = dto.Amount,
-                        OriginalAmount = dto.Amount,
-                        AdjustmentTotal = 0m,
-                        Type = "Penalty Adjustment",
-                        Status = "Unpaid",
-                        LastAdjustedBy = null,
-                        LastAdjustedAt = null,
-                        AdjustmentNotes = null
-                    };
-
-                    _context.Invoices.Add(penaltyInvoice);
-                    await _context.SaveChangesAsync(ct);
-                    linkedInvoiceId = penaltyInvoice.InvoiceId;
-                }
-                else
-                {
-                    throw new BadRequestException("Please select an existing tenant invoice to apply this deduction.");
-                }
+                var invoiceDesc = dto.NewInvoiceDescription?.Trim();
+                var auditTag = !string.IsNullOrWhiteSpace(invoiceDesc)
+                    ? $" [Added Tenant Invoice: +{dto.Amount:N2} EGP — {invoiceDesc}]"
+                    : $" [Added Tenant Invoice: +{dto.Amount:N2} EGP, Due {dueDate:yyyy-MM-dd}]";
+                finalReason = AppendAuditTag(cleanedReason, auditTag, 300);
             }
 
             penalty = new Penalty
@@ -219,7 +252,7 @@ public class PenaltyService : IPenaltyService
                 AdminId = adminId,
                 Type = penaltyType,
                 Amount = dto.Amount,
-                Reason = cleanedReason,
+                Reason = finalReason,
                 IssuedAt = now,
                 IsPermanentBan = false,
                 BanStartAt = null,
@@ -234,10 +267,66 @@ public class PenaltyService : IPenaltyService
         }
         else
         {
-            // Strict Separation: Landlords NEVER have Invoices; Addition penalties record into Expenses.
-            if (dto.ApplyToInvoice || dto.InvoiceId.HasValue)
-                throw new BadRequestException("Invoices are strictly for Tenants only and cannot be applied to a Landlord penalty.");
+            // Target is Landlord.
+            // Case 1A: Complaint Filed by Tenant against Landlord -> DecreaseTenantInvoice (no Landlord Expense)
+            // Case 1B: Complaint Filed by Tenant against Landlord -> LandlordExpense (Expenses category = 'Other')
+            // Option A: Penalty Only -> Amount = 0, no invoice change, no Landlord Expense
+            var finalReason = cleanedReason;
 
+            if (invoiceAction == "DecreaseTenantInvoice" && complaintFiledBy == "Tenant")
+            {
+                var targetInvoiceId = dto.TargetInvoiceId!.Value;
+                var decreaseAmount = dto.Amount;
+
+                await _context.Database.ExecuteSqlRawAsync(
+                    "SELECT [Invoice_ID] FROM [dbo].[Invoices] WITH (UPDLOCK, HOLDLOCK) WHERE [Invoice_ID] = @InvoiceId",
+                    [new SqlParameter("@InvoiceId", SqlDbType.Int) { Value = targetInvoiceId }],
+                    ct);
+
+                var invoice = await _context.Invoices
+                    .Include(i => i.Lease)
+                        .ThenInclude(l => l.Application)
+                    .Include(i => i.RentPayments)
+                    .FirstOrDefaultAsync(i => i.InvoiceId == targetInvoiceId, ct);
+
+                if (invoice == null)
+                    throw new NotFoundException("Selected tenant invoice was not found.");
+
+                if (invoice.Lease.Application.TenantId != complaintTenantId!.Value)
+                    throw new BadRequestException("The selected invoice does not belong to the complainant tenant of this complaint.");
+
+                if (invoice.Status == "Cancelled")
+                    throw new BadRequestException("Cannot decrease a cancelled invoice.");
+
+                var completedPaid = invoice.RentPayments
+                    .Where(p => p.Status == "Completed")
+                    .Sum(p => p.AmountPaid);
+
+                var remainingBalance = invoice.AmountToPay - completedPaid;
+
+                if (invoice.Status == "Paid" || remainingBalance <= 0m)
+                    throw new BadRequestException("Cannot decrease a fully paid invoice.");
+
+                if (decreaseAmount > remainingBalance)
+                    throw new BadRequestException(
+                        $"Decrease amount ({decreaseAmount:N2} EGP) cannot exceed the remaining unpaid balance ({remainingBalance:N2} EGP).");
+
+                invoice.AmountToPay -= decreaseAmount;
+                var newRemaining = invoice.AmountToPay - completedPaid;
+
+                invoice.Status = newRemaining <= 0m
+                    ? "Paid"
+                    : completedPaid > 0m
+                        ? "Partially Paid"
+                        : invoice.DueDate < today
+                            ? "Overdue"
+                            : "Unpaid";
+
+                var auditTag = $" [Tenant Invoice Decreased ({invoice.Type}, Due {invoice.DueDate:yyyy-MM-dd}): -{decreaseAmount:N2} EGP]";
+                finalReason = AppendAuditTag(cleanedReason, auditTag, 300);
+            }
+
+            // Strict accounting separation: Landlord penalties always keep InvoiceId = NULL (CK_Penalty_Invoice_TenantOnly).
             penalty = new Penalty
             {
                 TenantId = null,
@@ -247,7 +336,7 @@ public class PenaltyService : IPenaltyService
                 AdminId = adminId,
                 Type = penaltyType,
                 Amount = dto.Amount,
-                Reason = cleanedReason,
+                Reason = finalReason,
                 IssuedAt = now,
                 IsPermanentBan = false,
                 BanStartAt = null,
@@ -260,9 +349,33 @@ public class PenaltyService : IPenaltyService
             _context.Penalties.Add(penalty);
             await _context.SaveChangesAsync(ct);
 
-            if (penaltyType == "Addition")
+            // Create read-only Landlord Expense ONLY for:
+            // - Complaint-linked LandlordExpense -> Category = "Other" (linked via PenaltyId, audit-locked)
+            // - Direct Landlord Addition with Amount > 0 -> Category = "Penalty" (linked via PenaltyId, audit-locked)
+            // Never create an Expense for Penalty Only (Amount = 0) or DecreaseTenantInvoice.
+            if (invoiceAction == "LandlordExpense" && complaintFiledBy == "Tenant")
             {
-                var expenseDescription = $"Admin penalty: {cleanedReason}";
+                var expenseDescription = $"Complaint penalty charge: {finalReason}";
+                if (expenseDescription.Length > 500)
+                    expenseDescription = expenseDescription[..500];
+
+                _context.Expenses.Add(new Expense
+                {
+                    LandlordId = targetUser.UserId,
+                    Category = "Other",
+                    PenaltyId = penalty.PenaltyId,
+                    OrderId = null,
+                    MaintenanceReqId = null,
+                    ExpenseDate = today,
+                    Amount = dto.Amount,
+                    Description = expenseDescription
+                });
+
+                await _context.SaveChangesAsync(ct);
+            }
+            else if (!dto.ComplaintId.HasValue && penaltyType == "Addition" && dto.Amount > 0m)
+            {
+                var expenseDescription = $"Admin penalty: {finalReason}";
                 if (expenseDescription.Length > 500)
                     expenseDescription = expenseDescription[..500];
 
@@ -285,11 +398,12 @@ public class PenaltyService : IPenaltyService
         await tx.CommitAsync(ct);
 
         _logger.LogInformation(
-            "Admin {AdminId} issued {PenaltyType} penalty {PenaltyId} ({Amount} EGP) to User {TargetUserId}.",
+            "Admin {AdminId} issued {PenaltyType} penalty {PenaltyId} ({Amount} EGP, InvoiceAction={InvoiceAction}) to User {TargetUserId}.",
             adminId,
             penaltyType,
             penalty.PenaltyId,
             dto.Amount,
+            invoiceAction,
             targetUser.UserId);
 
         return await LoadPenaltyByIdAsync(penalty.PenaltyId, ct);
@@ -424,12 +538,13 @@ public class PenaltyService : IPenaltyService
         if (tenant == null)
             throw new NotFoundException("Tenant not found.");
 
+        // Return ONLY unpaid / not-fully-paid invoices (balanceDue > 0, excluding Paid and Cancelled)
         var invoices = await _context.Invoices
             .AsNoTracking()
-            .Where(i => i.Lease.Application.TenantId == tenantId && i.Status != "Cancelled")
-            .OrderByDescending(i => i.DueDate)
-            .ThenByDescending(i => i.InvoiceId)
-            .Take(100)
+            .Where(i =>
+                i.Lease.Application.TenantId == tenantId &&
+                i.Status != "Cancelled" &&
+                i.Status != "Paid")
             .Select(i => new TenantPenaltyInvoiceOptionDto
             {
                 InvoiceId = i.InvoiceId,
@@ -438,12 +553,20 @@ public class PenaltyService : IPenaltyService
                 District = i.Lease.Application.Property.District,
                 Type = i.Type,
                 Status = i.Status,
+                IssueDate = i.IssueDate,
                 DueDate = i.DueDate,
                 AmountToPay = i.AmountToPay,
+                PaidAmount = i.RentPayments
+                    .Where(p => p.Status == "Completed")
+                    .Sum(p => (decimal?)p.AmountPaid) ?? 0m,
                 BalanceDue = i.AmountToPay - (i.RentPayments
                     .Where(p => p.Status == "Completed")
                     .Sum(p => (decimal?)p.AmountPaid) ?? 0m)
             })
+            .Where(i => i.BalanceDue > 0m)
+            .OrderBy(i => i.DueDate)
+            .ThenBy(i => i.InvoiceId)
+            .Take(100)
             .ToListAsync(ct);
 
         var leases = await _context.LeaseContracts
@@ -470,6 +593,37 @@ public class PenaltyService : IPenaltyService
             Invoices = invoices,
             Leases = leases
         };
+    }
+
+    private static string NormalizeInvoiceAction(string? rawAction)
+    {
+        if (string.IsNullOrWhiteSpace(rawAction))
+            return "None";
+
+        var trimmed = rawAction.Trim();
+        if (trimmed.Equals("None", StringComparison.OrdinalIgnoreCase))
+            return "None";
+        if (trimmed.Equals("DecreaseTenantInvoice", StringComparison.OrdinalIgnoreCase))
+            return "DecreaseTenantInvoice";
+        if (trimmed.Equals("LandlordExpense", StringComparison.OrdinalIgnoreCase))
+            return "LandlordExpense";
+        if (trimmed.Equals("AddTenantInvoice", StringComparison.OrdinalIgnoreCase))
+            return "AddTenantInvoice";
+
+        throw new BadRequestException(
+            "Invalid financial action. Allowed values: 'None', 'DecreaseTenantInvoice', 'LandlordExpense', or 'AddTenantInvoice'.");
+    }
+
+    private static string AppendAuditTag(string baseReason, string tag, int maxLength)
+    {
+        if (baseReason.Length + tag.Length <= maxLength)
+            return baseReason + tag;
+
+        var maxBase = Math.Max(0, maxLength - tag.Length);
+        if (maxBase == 0)
+            return tag[..Math.Min(tag.Length, maxLength)];
+
+        return baseReason[..maxBase].TrimEnd() + tag;
     }
 
     private async Task<PenaltyItemDto> LoadPenaltyByIdAsync(int penaltyId, CancellationToken ct)
@@ -509,6 +663,7 @@ public class PenaltyService : IPenaltyService
         public DateTime? BanLiftedAt { get; set; }
         public string? BanLiftedByName { get; set; }
         public int? ExpenseId { get; set; }
+        public string? ExpenseCategory { get; set; }
     }
 
     private static IQueryable<PenaltyRow> QueryPenaltyRows(IQueryable<Penalty> query)
@@ -541,7 +696,8 @@ public class PenaltyService : IPenaltyService
             BanLiftedByName = p.BanLiftedByNavigation != null
                 ? p.BanLiftedByNavigation.User.Fname + " " + p.BanLiftedByNavigation.User.Lname
                 : null,
-            ExpenseId = p.Expense != null ? p.Expense.ExpenseId : null
+            ExpenseId = p.Expense != null ? p.Expense.ExpenseId : null,
+            ExpenseCategory = p.Expense != null ? p.Expense.Category : null
         });
     }
 
@@ -588,7 +744,8 @@ public class PenaltyService : IPenaltyService
             BanStatus = r.BanStatus,
             BanLiftedAt = r.BanLiftedAt,
             BanLiftedByName = r.BanLiftedByName,
-            ExpenseId = r.ExpenseId
+            ExpenseId = r.ExpenseId,
+            ExpenseCategory = r.ExpenseCategory
         };
     }
 }

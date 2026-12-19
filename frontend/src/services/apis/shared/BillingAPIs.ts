@@ -5,7 +5,6 @@ import {
 } from "../../../constants/pagination";
 import { apiClient } from "../client";
 import type {
-  AdjustInvoicePayload,
   AdminInvoiceItem,
   InvoiceDetail,
   InvoiceStatus,
@@ -141,17 +140,6 @@ export const billingApi = {
         pageSize: filters?.pageSize ?? DEFAULT_ADMIN_PAGE_SIZE,
       },
     });
-    return data;
-  },
-
-  async adjustAdminInvoice(
-    invoiceId: number,
-    payload: AdjustInvoicePayload
-  ): Promise<InvoiceDetail> {
-    const { data } = await apiClient.post<InvoiceDetail>(
-      `/admin/invoices/${invoiceId}/adjust`,
-      payload
-    );
     return data;
   },
 

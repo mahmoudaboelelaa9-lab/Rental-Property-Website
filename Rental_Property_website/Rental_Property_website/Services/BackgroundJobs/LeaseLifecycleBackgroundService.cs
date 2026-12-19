@@ -142,8 +142,6 @@ public sealed class LeaseLifecycleBackgroundService : BackgroundService
                 IssueDate = today,
                 DueDate = effectiveDueDate,
                 AmountToPay = lease.Rent,
-                OriginalAmount = lease.Rent,
-                AdjustmentTotal = 0m,
                 Type = "Monthly Rent",
                 Status = "Unpaid"
             });
