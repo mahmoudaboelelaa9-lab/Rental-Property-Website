@@ -40,6 +40,8 @@ namespace Rental_Property_website.Services.Implementations
                 throw new ForbiddenException("Access denied. Only tenants can report maintenance issues.");
             }
 
+            await LeaseLifecycleHelper.SyncExpiredLeasesAsync(_context, ct);
+
             return await _context.LeaseContracts
                 .AsNoTracking()
                 .Where(l =>
@@ -75,6 +77,8 @@ namespace Rental_Property_website.Services.Implementations
             {
                 throw new ForbiddenException("Access denied. Only tenants can submit maintenance requests.");
             }
+
+            await LeaseLifecycleHelper.SyncExpiredLeasesAsync(_context, ct);
 
             var lease = await _context.LeaseContracts
                 .AsNoTracking()

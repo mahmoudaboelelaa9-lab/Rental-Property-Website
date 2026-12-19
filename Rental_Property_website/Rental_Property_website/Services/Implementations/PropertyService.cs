@@ -162,6 +162,14 @@ namespace Rental_Property_website.Services.Implementations
             return ids.OrderBy(id => id).ToList();
         }
 
+        private static string EscapeSqlLikePattern(string value)
+        {
+            return value
+                .Replace("[", "[[]")
+                .Replace("%", "[%]")
+                .Replace("_", "[_]");
+        }
+
         private static string TruncateText(string value, int maxLength)
         {
             if (value.Length <= maxLength)
@@ -190,9 +198,15 @@ namespace Rental_Property_website.Services.Implementations
             }
 
             string? trimmedDistrict = null;
+            string? sqlDistrictParam = null;
             if (!string.IsNullOrWhiteSpace(filter.District))
             {
                 trimmedDistrict = filter.District.Trim();
+                var escapedDistrict = EscapeSqlLikePattern(trimmedDistrict);
+                if (escapedDistrict.Length <= 100)
+                {
+                    sqlDistrictParam = escapedDistrict;
+                }
             }
 
             List<PropertySearchRow> rows;
@@ -201,7 +215,7 @@ namespace Rental_Property_website.Services.Implementations
                 rows = await _context.Database
                     .SqlQueryRaw<PropertySearchRow>(
                         "EXEC [dbo].[sp_Property_Search] @District, @MinPrice, @MaxPrice, @MinRooms, @AmenityIDs",
-                        new SqlParameter("@District", SqlDbType.NVarChar, 100) { Value = (object?)trimmedDistrict ?? DBNull.Value },
+                        new SqlParameter("@District", SqlDbType.NVarChar, 100) { Value = (object?)sqlDistrictParam ?? DBNull.Value },
                         new SqlParameter("@MinPrice", SqlDbType.Decimal) { Precision = 12, Scale = 2, Value = (object?)filter.MinPrice ?? DBNull.Value },
                         new SqlParameter("@MaxPrice", SqlDbType.Decimal) { Precision = 12, Scale = 2, Value = (object?)filter.MaxPrice ?? DBNull.Value },
                         new SqlParameter("@MinRooms", SqlDbType.Int) { Value = (object?)filter.MinRooms ?? DBNull.Value },
@@ -218,6 +232,13 @@ namespace Rental_Property_website.Services.Implementations
 
             var searchTokens = SearchQueryHelper.Tokenize(filter.Search);
             IEnumerable<PropertySearchRow> filteredRows = rows;
+
+            if (!string.IsNullOrWhiteSpace(trimmedDistrict))
+            {
+                var literalDistrict = trimmedDistrict;
+                filteredRows = filteredRows.Where(r =>
+                    r.District.Contains(literalDistrict, StringComparison.OrdinalIgnoreCase));
+            }
 
             if (searchTokens.Length > 0)
             {

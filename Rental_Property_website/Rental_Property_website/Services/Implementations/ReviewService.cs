@@ -23,12 +23,6 @@ namespace Rental_Property_website.Services.Implementations
             public int ReviewCount { get; init; }
         }
 
-        private static DateTime UtcNowSeconds()
-        {
-            var utc = DateTime.UtcNow;
-            return new DateTime(utc.Year, utc.Month, utc.Day, utc.Hour, utc.Minute, utc.Second, DateTimeKind.Utc);
-        }
-
         public async Task<PropertyReviewsSummaryDto> GetPropertyReviewsAsync(
             int propertyId,
             PaginationParams pagination,
@@ -219,7 +213,7 @@ namespace Rental_Property_website.Services.Implementations
                 cleanedComment = dto.Comment.Trim();
             }
 
-            var nowUtc = UtcNowSeconds();
+            var nowUtc = AppClock.UtcNowSeconds;
 
             var existing = await _context.PropertyReviews
                 .FirstOrDefaultAsync(r => r.TenantId == tenantId && r.PropertyId == dto.PropertyId, ct);
@@ -320,7 +314,7 @@ namespace Rental_Property_website.Services.Implementations
                 cleanedComment = dto.Comment.Trim();
             }
 
-            var nowUtc = UtcNowSeconds();
+            var nowUtc = AppClock.UtcNowSeconds;
 
             var existing = await _context.LandlordReviews
                 .FirstOrDefaultAsync(r => r.TenantId == tenantId && r.LandlordId == dto.LandlordId, ct);
@@ -600,7 +594,7 @@ namespace Rental_Property_website.Services.Implementations
                 cleanedComment = dto.Comment.Trim();
             }
 
-            var nowUtc = UtcNowSeconds();
+            var nowUtc = AppClock.UtcNowSeconds;
 
             var existing = await _context.TenantReviews
                 .FirstOrDefaultAsync(r => r.LandlordId == landlordId && r.TenantId == dto.TenantId, ct);

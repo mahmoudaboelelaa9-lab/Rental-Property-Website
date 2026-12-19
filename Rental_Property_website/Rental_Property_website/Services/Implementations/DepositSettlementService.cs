@@ -25,6 +25,8 @@ namespace Rental_Property_website.Services.Implementations
             FinalizeDepositSettlementDto dto,
             CancellationToken ct = default)
         {
+            await LeaseLifecycleHelper.SyncExpiredLeasesAsync(_context, ct);
+
             var reportMeta = await _context.InspectionReports
                 .AsNoTracking()
                 .Where(r => r.ReportId == reportId)

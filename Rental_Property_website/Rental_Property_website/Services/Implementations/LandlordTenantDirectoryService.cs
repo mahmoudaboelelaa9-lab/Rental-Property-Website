@@ -258,6 +258,7 @@ namespace Rental_Property_website.Services.Implementations
                 {
                     i.LeaseId,
                     i.Status,
+                    i.DueDate,
                     i.AmountToPay,
                     PaidAmount = i.RentPayments
                         .Where(p => p.Status == "Completed")
@@ -265,6 +266,7 @@ namespace Rental_Property_website.Services.Implementations
                 })
                 .ToListAsync(ct);
 
+            var todayLocal = AppClock.LocalToday;
             var invoicesByLease = invoiceRows
                 .GroupBy(i => i.LeaseId)
                 .ToDictionary(g => g.Key, g => g.ToList());
@@ -273,16 +275,25 @@ namespace Rental_Property_website.Services.Implementations
             {
                 if (invoicesByLease.TryGetValue(lease.LeaseId, out var leaseInvoices))
                 {
-                    lease.TotalBilled = leaseInvoices
-                        .Where(i => i.Status != "Cancelled")
-                        .Sum(i => i.AmountToPay);
+                    lease.TotalBilled = decimal.Round(
+                        leaseInvoices
+                            .Where(i => i.Status != "Cancelled")
+                            .Sum(i => i.AmountToPay),
+                        2);
 
-                    lease.TotalPaid = leaseInvoices
-                        .Sum(i => i.PaidAmount);
+                    lease.TotalPaid = decimal.Round(
+                        leaseInvoices.Sum(i => i.PaidAmount),
+                        2);
 
-                    lease.OverdueBalance = leaseInvoices
-                        .Where(i => i.Status == "Overdue")
-                        .Sum(i => Math.Max(0m, i.AmountToPay - i.PaidAmount));
+                    lease.OverdueBalance = decimal.Round(
+                        leaseInvoices
+                            .Where(i =>
+                                i.Status != "Cancelled"
+                                && i.AmountToPay > i.PaidAmount
+                                && (i.Status == "Overdue"
+                                    || ((i.Status == "Unpaid" || i.Status == "Partially Paid") && i.DueDate < todayLocal)))
+                            .Sum(i => Math.Max(0m, i.AmountToPay - i.PaidAmount)),
+                        2);
                 }
 
                 foreach (var occ in lease.Occupants)

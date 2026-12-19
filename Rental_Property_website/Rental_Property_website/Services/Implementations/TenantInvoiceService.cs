@@ -101,6 +101,18 @@ namespace Rental_Property_website.Services.Implementations
                     typeParam)
                 .ToListAsync(ct);
 
+            foreach (var row in allRows)
+            {
+                if (string.Equals(row.Status, "Cancelled", StringComparison.OrdinalIgnoreCase) || row.BalanceDue < 0m)
+                {
+                    row.BalanceDue = 0m;
+                }
+                else
+                {
+                    row.BalanceDue = Math.Round(row.BalanceDue, 2);
+                }
+            }
+
             var pageItems = allRows
                 .Skip(paging.Skip)
                 .Take(paging.PageSize)
@@ -197,9 +209,13 @@ namespace Rental_Property_website.Services.Implementations
                 throw new NotFoundException("Invoice not found.");
             }
 
-            if (detail.BalanceDue < 0m)
+            if (string.Equals(detail.Status, "Cancelled", StringComparison.OrdinalIgnoreCase) || detail.BalanceDue < 0m)
             {
                 detail.BalanceDue = 0m;
+            }
+            else
+            {
+                detail.BalanceDue = Math.Round(detail.BalanceDue, 2);
             }
 
             return detail;

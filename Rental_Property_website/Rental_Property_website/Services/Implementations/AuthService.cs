@@ -351,7 +351,7 @@ namespace Rental_Property_website.Services.Implementations
             // Step 2: Check Ban Status AFTER password succeeds
             if (user.IsBanned)
             {
-                var now = DateTime.UtcNow;
+                var now = AppClock.UtcNowSeconds;
 
                 if (user.IsPermanentBan)
                 {

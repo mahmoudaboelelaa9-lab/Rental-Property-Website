@@ -23,6 +23,10 @@ interface PenaltyTargetSectionProps {
   filteredUsers: readonly UserListItem[];
   recipientUserId: string;
   onRecipientChange: (userId: string) => void;
+  hasMoreUsers?: boolean;
+  isLoadingMoreUsers?: boolean;
+  isSearchingUsers?: boolean;
+  onLoadMoreUsers?: () => void;
 }
 
 const LockedRecipientCard: React.FC<{ party: LockedAccusedParty }> = ({ party }) => (
@@ -71,6 +75,10 @@ export const PenaltyTargetSection: React.FC<PenaltyTargetSectionProps> = ({
   filteredUsers,
   recipientUserId,
   onRecipientChange,
+  hasMoreUsers = false,
+  isLoadingMoreUsers = false,
+  isSearchingUsers = false,
+  onLoadMoreUsers,
 }) => {
   if (preselectedComplaint && lockedAccused) {
     return (
@@ -197,6 +205,35 @@ export const PenaltyTargetSection: React.FC<PenaltyTargetSectionProps> = ({
                 </option>
               ))}
             </select>
+            {(isSearchingUsers || hasMoreUsers) && (
+              <div
+                className="field-hint"
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: "0.5rem",
+                  flexWrap: "wrap",
+                  marginTop: "0.25rem",
+                }}
+              >
+                <span>
+                  {isSearchingUsers
+                    ? "Searching accounts..."
+                    : `Showing ${filteredUsers.length} eligible accounts — refine search or load more.`}
+                </span>
+                {hasMoreUsers && onLoadMoreUsers && (
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    disabled={isLoadingMoreUsers}
+                    onClick={onLoadMoreUsers}
+                  >
+                    {isLoadingMoreUsers ? "Loading..." : "Load More Accounts"}
+                  </button>
+                )}
+              </div>
+            )}
           </label>
         </>
       )}

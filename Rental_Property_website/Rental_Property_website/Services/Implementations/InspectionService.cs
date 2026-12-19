@@ -84,6 +84,8 @@ namespace Rental_Property_website.Services.Implementations
                 throw new ForbiddenException("Access denied. Only landlords can view landlord inspection reports.");
             }
 
+            await LeaseLifecycleHelper.SyncExpiredLeasesAsync(_context, ct);
+
             var query = _context.InspectionReports
                 .AsNoTracking()
                 .Where(r => r.Lease.Application.Property.LandlordId == landlordId);
@@ -135,6 +137,8 @@ namespace Rental_Property_website.Services.Implementations
                 throw new ForbiddenException("Access denied. Only tenants can view tenant inspection settlements.");
             }
 
+            await LeaseLifecycleHelper.SyncExpiredLeasesAsync(_context, ct);
+
             var query = _context.InspectionReports
                 .AsNoTracking()
                 .Where(r => r.Lease.Application.TenantId == tenantId);
@@ -156,6 +160,7 @@ namespace Rental_Property_website.Services.Implementations
             string callerRole,
             CancellationToken ct = default)
         {
+            await LeaseLifecycleHelper.SyncExpiredLeasesAsync(_context, ct);
             var detail = await LoadDetailOrThrowAsync(r => r.ReportId == reportId, ct);
             EnforceReadAccess(detail, callerUserId, callerRole);
             return detail;
@@ -167,6 +172,7 @@ namespace Rental_Property_website.Services.Implementations
             string callerRole,
             CancellationToken ct = default)
         {
+            await LeaseLifecycleHelper.SyncExpiredLeasesAsync(_context, ct);
             var detail = await LoadDetailOrThrowAsync(r => r.LeaseId == leaseId, ct);
             EnforceReadAccess(detail, callerUserId, callerRole);
             return detail;

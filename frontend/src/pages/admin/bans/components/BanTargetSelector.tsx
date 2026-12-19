@@ -20,6 +20,10 @@ interface BanTargetSelectorProps {
   filteredUsers: readonly UserListItem[];
   selectedUserId: string;
   onSelectUserId: (id: string) => void;
+  hasMoreUsers?: boolean;
+  isLoadingMoreUsers?: boolean;
+  isSearchingUsers?: boolean;
+  onLoadMoreUsers?: () => void;
 }
 
 export const BanTargetSelector: React.FC<BanTargetSelectorProps> = ({
@@ -30,6 +34,10 @@ export const BanTargetSelector: React.FC<BanTargetSelectorProps> = ({
   filteredUsers,
   selectedUserId,
   onSelectUserId,
+  hasMoreUsers = false,
+  isLoadingMoreUsers = false,
+  isSearchingUsers = false,
+  onLoadMoreUsers,
 }) => {
   if (preselectedComplaint) {
     return (
@@ -140,6 +148,35 @@ export const BanTargetSelector: React.FC<BanTargetSelectorProps> = ({
             );
           })}
         </select>
+        {(isSearchingUsers || hasMoreUsers) && (
+          <div
+            className="field-hint"
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: "0.5rem",
+              flexWrap: "wrap",
+              marginTop: "0.25rem",
+            }}
+          >
+            <span>
+              {isSearchingUsers
+                ? "Searching accounts..."
+                : `Showing ${filteredUsers.length} eligible accounts — refine search or load more.`}
+            </span>
+            {hasMoreUsers && onLoadMoreUsers && (
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                disabled={isLoadingMoreUsers}
+                onClick={onLoadMoreUsers}
+              >
+                {isLoadingMoreUsers ? "Loading..." : "Load More Accounts"}
+              </button>
+            )}
+          </div>
+        )}
       </label>
     </>
   );

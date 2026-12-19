@@ -121,6 +121,18 @@ namespace Rental_Property_website.Services.Implementations
                 })
                 .ToListAsync(ct);
 
+            foreach (var item in items)
+            {
+                if (string.Equals(item.Status, "Cancelled", StringComparison.OrdinalIgnoreCase) || item.BalanceDue < 0m)
+                {
+                    item.BalanceDue = 0m;
+                }
+                else
+                {
+                    item.BalanceDue = Math.Round(item.BalanceDue, 2);
+                }
+            }
+
             return PagedResult<AdminInvoiceItemDto>.Create(items, totalCount, safePage, safePageSize);
         }
 

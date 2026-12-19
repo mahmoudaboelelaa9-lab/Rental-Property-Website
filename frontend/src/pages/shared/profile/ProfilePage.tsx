@@ -170,8 +170,10 @@ export const ProfilePage: React.FC = () => {
   const { id } = useParams<{ id?: string }>();
   const { user } = useAuth();
 
-  const isViewingOwn = !id || (user != null && Number(id) === user.userId);
-  const queryKey = isViewingOwn ? queryKeys.users.me() : queryKeys.users.profile(id!);
+  const numericId = id ? Number(id) : null;
+  const hasValidPublicId = numericId != null && Number.isInteger(numericId) && numericId > 0;
+  const isViewingOwn = !id || (user != null && hasValidPublicId && numericId === user.userId);
+  const queryKey = isViewingOwn ? queryKeys.users.me() : queryKeys.users.profile(id ?? "");
 
   const {
     data: profile,
@@ -180,10 +182,19 @@ export const ProfilePage: React.FC = () => {
     error,
     refetch,
   } = useAuthQuery(
-    (signal) => (isViewingOwn ? usersApi.getMe(signal) : usersApi.getById(Number(id), signal)),
+    (signal) => (isViewingOwn ? usersApi.getMe(signal) : usersApi.getById(numericId!, signal)),
     queryKey,
-    { enabled: Boolean(isViewingOwn || id) }
+    { enabled: Boolean(isViewingOwn || hasValidPublicId), requireAuth: isViewingOwn }
   );
+
+  if (!isViewingOwn && !hasValidPublicId) {
+    return (
+      <div className={styles.pageContainer}>
+        <PageSeo title="Profile Not Found" />
+        <ErrorState error="Invalid user profile ID." fallbackMessage="Invalid user profile ID." />
+      </div>
+    );
+  }
 
   if (isPending && !profile) {
     return (
@@ -249,7 +260,7 @@ export const ProfilePage: React.FC = () => {
           </div>
           <div>
             <span className="muted">Email</span>
-            <strong>{profile.email}</strong>
+            <strong>{profile.email || "—"}</strong>
           </div>
           <div>
             <span className="muted">Phone</span>
