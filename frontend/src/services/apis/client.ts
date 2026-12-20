@@ -117,12 +117,16 @@ export function extractErrorMessage(err: unknown, fallback = "Something went wro
       | undefined;
     if (typeof data === "string" && data.trim()) return data;
     if (data && typeof data === "object") {
-      if (data.message) return data.message;
+      const firstValidationError = data.errors
+        ? Object.values(data.errors).flat().find(Boolean)
+        : undefined;
+      const isGenericValidationDetail =
+        !data.detail ||
+        data.detail.trim().toLowerCase() === "one or more validation errors occurred.";
+      if (isGenericValidationDetail && firstValidationError) return firstValidationError;
       if (data.detail) return data.detail;
-      if (data.errors) {
-        const firstValidationError = Object.values(data.errors).flat().find(Boolean);
-        if (firstValidationError) return firstValidationError;
-      }
+      if (data.message) return data.message;
+      if (firstValidationError) return firstValidationError;
       return data.title || err.message;
     }
     return err.message;

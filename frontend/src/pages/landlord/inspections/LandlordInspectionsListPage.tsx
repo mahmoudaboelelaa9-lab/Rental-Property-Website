@@ -76,7 +76,7 @@ export const LandlordInspectionsListPage: React.FC = () => {
       ) : (
         <div className="statsRow">
           <StatCard label="Inspection Reports" value={totalCount} variant="primary" />
-          <StatCard label="Settlements Invoiced" value={finalizedCount} variant="success" />
+          <StatCard label="Finalized Settlements" value={finalizedCount} variant="success" />
           <StatCard
             label="Total Damages (Page)"
             value={formatCurrency(totalDamagesSum)}
@@ -127,7 +127,7 @@ export const LandlordInspectionsListPage: React.FC = () => {
             >
               <option value="">All Reports</option>
               <option value="false">Editable / Pending Shortfall Invoice</option>
-              <option value="true">Invoiced (Finalized)</option>
+              <option value="true">Finalized (Locked)</option>
             </select>
             <button type="submit" className="btn btn-primary">
               Apply
@@ -196,7 +196,13 @@ export const LandlordInspectionsListPage: React.FC = () => {
                         <td>
                           <StatusBadge
                             status={
-                              rep.isFinalized ? rep.settlementInvoiceStatus || "Invoiced" : "Open"
+                              !rep.isFinalized
+                                ? "Open"
+                                : rep.settlementInvoiceId != null || rep.balanceBilledToTenant > 0
+                                  ? rep.settlementInvoiceStatus || "Invoiced"
+                                  : rep.depositToReturnToTenant > 0
+                                    ? "Refunded"
+                                    : "Settled"
                             }
                           />
                         </td>

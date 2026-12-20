@@ -1,3 +1,4 @@
+import axios from "axios";
 import { apiClient } from "../client";
 import type {
   D1DistrictInvoicesReport,
@@ -37,12 +38,46 @@ async function downloadCsvFromEndpoint(
   params: Record<string, unknown>,
   fallbackName: string
 ): Promise<void> {
-  const response = await apiClient.get<Blob>(url, {
-    params: { ...params, format: "csv" },
-    responseType: "blob",
-  });
-  const disposition = response.headers["content-disposition"] as string | undefined;
-  downloadBlobAsFile(response.data, fallbackName, disposition);
+  try {
+    const response = await apiClient.get<Blob>(url, {
+      params: { ...params, format: "csv" },
+      responseType: "blob",
+    });
+    const disposition = response.headers["content-disposition"] as string | undefined;
+    downloadBlobAsFile(response.data, fallbackName, disposition);
+  } catch (err) {
+    if (axios.isAxiosError(err) && err.response?.data instanceof Blob) {
+      const text = await err.response.data.text();
+      let parsedMsg: string;
+      try {
+        const json = JSON.parse(text) as {
+          detail?: string;
+          message?: string;
+          title?: string;
+          errors?: Record<string, string[]>;
+        };
+        const firstFieldErr = json.errors
+          ? Object.values(json.errors).flat().find(Boolean)
+          : undefined;
+        const isGeneric =
+          !json.detail ||
+          json.detail.trim().toLowerCase() === "one or more validation errors occurred.";
+        parsedMsg =
+          (isGeneric ? firstFieldErr : undefined) ||
+          json.detail ||
+          json.message ||
+          firstFieldErr ||
+          json.title ||
+          "";
+      } catch {
+        parsedMsg = text.trim();
+      }
+      if (parsedMsg) {
+        throw new Error(parsedMsg, { cause: err });
+      }
+    }
+    throw err;
+  }
 }
 
 export const ReportAPIs = {

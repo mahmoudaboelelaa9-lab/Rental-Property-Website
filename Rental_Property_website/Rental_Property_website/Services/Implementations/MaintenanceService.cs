@@ -240,7 +240,7 @@ namespace Rental_Property_website.Services.Implementations
             if (!string.IsNullOrWhiteSpace(district))
             {
                 var normalizedDistrict = district.Trim().ToLower();
-                query = query.Where(m => m.Lease.Application.Property.District.ToLower() == normalizedDistrict);
+                query = query.Where(m => m.Lease.Application.Property.District.ToLower().Contains(normalizedDistrict));
             }
 
             query = ApplyStatusAndSearchFilters(query, status, search);

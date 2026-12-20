@@ -21,6 +21,7 @@ export const LoginPage: React.FC = () => {
 
   const [banError, setBanError] = useState<{
     message: string;
+    reason?: string | null;
     isPermanent: boolean;
     banEndAt?: string | null;
   } | null>(null);
@@ -57,6 +58,7 @@ export const LoginPage: React.FC = () => {
       if (ban) {
         setBanError({
           message: ban.message,
+          reason: ban.reason,
           isPermanent: Boolean(ban.isPermanent),
           banEndAt: ban.banEndAt,
         });
@@ -84,6 +86,7 @@ export const LoginPage: React.FC = () => {
               {banError.isPermanent ? "Account Permanently Banned" : "Account Banned"}
             </strong>
             <p className={styles.banMessage}>{banError.message}</p>
+            {banError.reason && <p className={styles.banMeta}>Reason: {banError.reason}</p>}
             {!banError.isPermanent && banError.banEndAt && (
               <p className={styles.banMeta}>
                 Ban expires on: {new Date(banError.banEndAt).toLocaleString()}

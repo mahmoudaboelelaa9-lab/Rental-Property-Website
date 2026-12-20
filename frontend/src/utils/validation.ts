@@ -54,6 +54,15 @@ export function getLocalTodayStr(): string {
   return `${y}-${m}-${d}`;
 }
 
+export function getLocalDateOffsetStr(offsetDays: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
 export function getNextMinuteTimeStr(): string {
   const now = new Date();
   const next = new Date(now.getTime() + 60_000);

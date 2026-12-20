@@ -260,7 +260,7 @@ const IssueBanContent: React.FC<{
       await governanceApi.issueBan({
         userId: parsedUserId,
         isPermanentBan: values.isPermanentBan,
-        banEndAt: values.isPermanentBan ? null : `${values.banEndAt}:00`,
+        banEndAt: values.isPermanentBan ? null : new Date(values.banEndAt!).toISOString(),
         reason: values.reason.trim(),
         complaintId: resolvedComplaintId,
       });

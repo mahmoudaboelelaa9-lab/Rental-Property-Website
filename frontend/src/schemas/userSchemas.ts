@@ -1,5 +1,15 @@
 import { z } from "zod";
 import { MIN_PASSWORD_LENGTH, MIN_USERNAME_LENGTH } from "../constants/validation";
+import { getLocalTodayStr } from "../utils/validation";
+
+const optionalDobSchema = z
+  .string()
+  .trim()
+  .refine(
+    (val) => val === "" || (val >= "1900-01-01" && val <= getLocalTodayStr()),
+    "Date of birth must be between 1900-01-01 and today."
+  )
+  .optional();
 
 /**
  * Note: userName is strictly immutable after registration and intentionally excluded here.
@@ -8,7 +18,7 @@ export const updateProfileSchema = z.object({
   fName: z.string().trim().min(1, "First name is required.").max(50, "Max 50 characters."),
   lName: z.string().trim().min(1, "Last name is required.").max(50, "Max 50 characters."),
   phone: z.string().trim().max(20, "Max 20 characters.").optional(),
-  dateOfBirth: z.string().trim().optional(),
+  dateOfBirth: optionalDobSchema,
 });
 
 export const changePasswordSchema = z
@@ -23,6 +33,10 @@ export const changePasswordSchema = z
   .refine((data) => data.newPassword === data.confirmPassword, {
     message: "New password and confirmation do not match.",
     path: ["confirmPassword"],
+  })
+  .refine((data) => data.newPassword !== data.currentPassword, {
+    message: "New password must be different from your current password.",
+    path: ["newPassword"],
   });
 
 export const createAdminSchema = z.object({
@@ -39,7 +53,7 @@ export const createAdminSchema = z.object({
     .min(MIN_PASSWORD_LENGTH, `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`)
     .max(100, "Max 100 characters."),
   phone: z.string().trim().max(20, "Max 20 characters.").optional(),
-  dateOfBirth: z.string().trim().optional(),
+  dateOfBirth: optionalDobSchema,
 });
 
 export type UpdateProfileFormValues = z.infer<typeof updateProfileSchema>;

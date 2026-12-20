@@ -119,21 +119,42 @@ namespace Rental_Property_website.Services.Implementations
             int callerUserId,
             string callerRole,
             PaginationParams paging,
+            string? direction = null,
             CancellationToken ct = default)
         {
             IQueryable<Complaint> query = _context.Complaints.AsNoTracking();
+            string expectedRole;
 
             if (callerRole.Equals("Tenant", StringComparison.OrdinalIgnoreCase))
             {
+                expectedRole = "Tenant";
                 query = query.Where(c => c.Lease.Application.TenantId == callerUserId);
             }
             else if (callerRole.Equals("Landlord", StringComparison.OrdinalIgnoreCase))
             {
+                expectedRole = "Landlord";
                 query = query.Where(c => c.Lease.Application.Property.LandlordId == callerUserId);
             }
             else
             {
                 throw new ForbiddenException("Only Tenants and Landlords can view personal complaints.");
+            }
+
+            if (!string.IsNullOrWhiteSpace(direction))
+            {
+                var trimmedDirection = direction.Trim();
+                if (trimmedDirection.Equals("FiledByMe", StringComparison.OrdinalIgnoreCase))
+                {
+                    query = query.Where(c => c.FiledBy == expectedRole);
+                }
+                else if (trimmedDirection.Equals("FiledAgainstMe", StringComparison.OrdinalIgnoreCase))
+                {
+                    query = query.Where(c => c.FiledBy != expectedRole);
+                }
+                else
+                {
+                    throw new BadRequestException("Direction filter must be 'FiledByMe' or 'FiledAgainstMe'.");
+                }
             }
 
             var totalCount = await query.CountAsync(ct);

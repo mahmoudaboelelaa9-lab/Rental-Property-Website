@@ -125,7 +125,7 @@ export const LeaseDetailsPage: React.FC = () => {
     );
   }
 
-  const isOngoing = lease.status === "Active" || lease.status === "Pending Termination";
+  const isOngoing = lease.status === "Active";
   const canEditOccupants = isOngoing && (isTenant || isLandlord || isAdmin);
 
   return (

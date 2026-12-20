@@ -54,7 +54,7 @@ export const LandlordServiceMarketplacePage: React.FC = () => {
 
   const maintQuery = useAuthQuery(
     (signal) => marketplaceApi.getLinkableMaintenanceRequests(signal),
-    queryKeys.maintenance.landlordOrders()
+    queryKeys.marketplace.orderMaintenanceOptions()
   );
 
   const packages = catalogQuery.data?.items ?? [];

@@ -3,7 +3,7 @@
 - **Tech Stack:** ASP.NET Core Web API (C# + Entity Framework Core) · React + TypeScript · SQL Server (finalized database assumed ready)
 - **Team Size:** 4 Members (`Member 1`, `Member 2`, `Member 3`, `Member 4`)
 - **Scope Boundary:** Strictly aligned to the 25 finalized EER entities (`Users`, `Admin`, `Landlord`, `Tenant`, `Rental_Property`, `Amenity`, `Property_Amenity`, `Property_Viewing`, `Rental_Application`, `Lease_Contract`, `Lease_Occupant`, `Invoices`, `Rent_Payment`, `Complaint`, `Penalty`, `Inspection_Report`, `Damage_Record`, `Maintenance_Request`, `Service_Package`, `Service_Order`, `Order_Item`, `Expenses`, `Property_Review`, `Landlord_Review`, `Tenant_Review`). All removed entities and their features are excluded.
-- **EF Core-First Architecture:** All business validations, multi-step transactions, computed projections, and reporting queries live cleanly in **ASP.NET Core Services using EF Core**. The initial database contains the 25 EER tables and **3 existing rating views** queried by working controllers (`vw_Rental_Property_Ratings`, `vw_Landlord_Ratings`, `vw_Tenant_Ratings`), while the **5 required Stored Procedures** (3 Simple + 2 Complex) mandated by `DB_Project.pdf` are authored and deployed through **EF Core Migrations** as required Backend deliverables.
+- **EF Core-First Architecture:** All business validations, multi-step transactions, computed projections, and reporting queries live cleanly in **ASP.NET Core Services using EF Core**. The live database (`db86726`) contains the 25 EER tables, **4 database views** (`vw_Rental_Property_Ratings`, `vw_Landlord_Ratings`, `vw_Tenant_Ratings`, and `vw_Property_Complaint_Count`), **7 Stored Procedures** (deployed via `Database/Sync_All_Stored_Procedures.sql` and EF Core migrations — exceeding the minimum 5 required by `DB_Project.pdf`), and **3 triggers** (`TR_Maintenance_Request_Validate`, `TR_Penalty_Validate`, `TR_Users_Validate`).
 
 ---
 
@@ -12,15 +12,19 @@
 ### 1.1 Supported User Roles
 | Role | Access Entry | Core Scope |
 |---|---|---|
-| **Public (Unauthenticated)** | Landing & Browse pages | Search available properties, view property details/amenities/reviews, register as Tenant, log in |
-| **Tenant** | Self sign-up + Login | Browse properties, schedule viewings, apply/withdraw applications, view leases & manage co-occupants, view & pay invoices, report/track maintenance, view move-out inspection settlements, submit property & landlord reviews, browse service catalog (read-only), file complaints, view own penalties/ban status |
-| **Landlord** | Login (created by Admin or OTP sign-up) | Manage properties & amenities, manage viewings, approve/reject rental applications, view current/past tenants & co-occupants, track rent payments & overdue balances, manage & resolve maintenance requests (internal service order or external repair into Expenses), manage move-out inspections & deposit settlements, place service orders from catalog, manage Landlord expenses & financial summary, view reviews & rate tenants, file complaints |
-| **Admin** | Login (seeded Admin; creates other Admins & Landlords via app) | Manage users & account statuses, create Admin & Landlord accounts, moderate/approve/reject/force-delist property listings, manage standardized amenities, browse & update platform leases, audit invoices & payment statuses (including marking payments `Refunded`), increase/decrease Tenant invoices, manage complaints, impose direct or complaint-based penalties on Tenants or Landlords, issue & lift temporary/permanent Bans, manage service packages, view all Managerial & Detailed GUI reports |
+| **Public (Unauthenticated)** | Landing & Browse pages | Search available properties, view property details/amenities/reviews, self-register as **Tenant or Landlord** (Gmail 6-digit OTP), log in |
+| **Tenant** | Gmail OTP sign-up + Login | Browse properties, schedule viewings, apply/withdraw applications, view leases & manage co-occupants, view & pay invoices, report/track/close maintenance, view move-out inspection settlements, submit/delete property & landlord reviews, browse service catalog (read-only), file complaints, view own penalties/ban status |
+| **Landlord** | Gmail OTP sign-up + Login | Manage properties & amenities, manage viewings, decide (approve/reject) rental applications, view current/past tenants & co-occupants, track rent payments & overdue balances, manage & resolve maintenance requests (internal service order or external repair into Expenses), manage move-out inspections & deposit settlements, place service orders from catalog, manage manual Landlord expenses & financial summary, view reviews & rate tenants, file complaints, view own penalties |
+| **Admin** | Login (seeded Admin; creates other Admins via app) | Manage users & lift active bans, create **Admin** accounts (`CreateAdminModal` / `AdminCreateAdminPage`), moderate/approve/reject/force-delist property listings, view flagged properties, manage standardized amenities, browse/update/terminate active platform leases, oversee viewings & maintenance, audit invoices & payment statuses (including marking payments `Refunded`), manage complaints, impose direct or complaint-based **positive-amount** penalties (`Addition`/`Deduction`) on Tenants or Landlords (including complaint-linked `DecreaseTenantInvoice`, `LandlordExpense`, and `AddTenantInvoice`), issue & lift temporary/permanent Bans, manage service packages, view all Managerial (M1–M10) & Detailed (D1–D4) GUI reports with CSV export |
 
 ### 1.2 Non-Negotiable Business Rules Enforced in Backend & Frontend
-1. **Direct or Complaint-Based Penalties:** Admins can penalize either a Tenant or a Landlord with **or without** an associated complaint.
-2. **Ban as a Penalty (Strict Ban-Requires-Penalty Rule):** Admins can ban a Tenant or a Landlord (temporary with `Ban_End_At` or permanent) **only if that user already has at least one existing non-ban `Penalty` record** (`Type != "Ban"`). Admins can never be banned. `Users` stores only the 3 active ban state flags (`Is_Banned`, `Ban_End_At`, `Is_Permanent_Ban`) — `Account_Status` has been removed and status (`Active` vs `Banned` / `Permanently Banned`) is derived strictly from those 3 columns using UTC (`DateTime.UtcNow` / `SYSUTCDATETIME()`), while ban metadata and history (`Reason`, `Issued_At` UTC, `Ban_End_At`, `Is_Permanent_Ban`, `Ban_Status`) live strictly in `Penalty` (`Admin_ID`, `Ban_Start_At`, `Ban_Lifted_At`, and `Ban_Lifted_By` were removed; acting Admin IDs and lift timestamps are recorded via structured `ILogger<T>` logging). Active bans block login and API calls, and expired temporary bans automatically lift both on-demand (at login / middleware) and via a scheduled background service.
-3. **Tenant Invoice Increase / Decrease:** Admins can increase (surcharge/fee) or decrease (discount/correction) any non-cancelled Tenant invoice amount with a mandatory reason, preserving the original amount, net adjustment, recalculated invoice status, and `Penalty` audit trail.
+1. **Direct or Complaint-Based Penalties (`CK_Penalty_Amount_ByType`):** Admins can penalize either a Tenant or a Landlord with **or without** an associated complaint. All `Addition` / `Deduction` penalties **strictly require `Amount >= 0.01` (`0.01..1,000,000 EGP`)**; `Amount = 0` is reserved strictly for `Ban` records.
+2. **Ban as a Penalty (Strict Ban-Requires-Penalty Rule):** Admins can ban a Tenant or a Landlord (temporary with UTC `Ban_End_At` or permanent) **only if that user already has at least one existing non-ban `Penalty` record** (`Type != "Ban"`). Admins can never be banned. `Users` stores only the 3 active ban state flags (`Is_Banned`, `Ban_End_At`, `Is_Permanent_Ban`) — `Account_Status` has been removed and status (`Active` vs `Banned` / `Permanently Banned`) is derived strictly from those 3 columns using UTC (`DateTime.UtcNow` / `SYSUTCDATETIME()`), while ban metadata and history (`Reason`, `Issued_At` UTC, `Ban_End_At`, `Is_Permanent_Ban`, `Ban_Status`) live strictly in `Penalty` (`Admin_ID`, `Ban_Start_At`, `Ban_Lifted_At`, and `Ban_Lifted_By` were removed; acting Admin IDs and lift timestamps are recorded via structured `ILogger<T>` logging). Active bans block login and API calls, and expired temporary bans automatically lift both on-demand (at login / middleware) and via a scheduled background service.
+3. **Tenant Invoice Adjustments (via Complaint-Linked Penalties):** There is no standalone `POST /api/admin/invoices/{id}/adjust` endpoint or modal. Tenant invoice adjustments occur exclusively through complaint-linked penalties on `POST /api/admin/penalties`:
+   - `DecreaseTenantInvoice` (only when penalizing a Landlord): decreases an unpaid/partially-paid invoice of the complaint's Tenant, updating `Original_Amount`, `Adjustment_Total`, `Amount_To_Pay`, `Last_Adjusted_By`, `Last_Adjusted_At`, `Adjustment_Notes`, and `Status`.
+   - `AddTenantInvoice` (only when penalizing a Tenant): creates a new `Penalty Adjustment` invoice initializing `Original_Amount = Amount` and `Adjustment_Total = 0m`.
+   - `LandlordExpense` (only when penalizing a Landlord): records a read-only `Expenses` row with `Category = "Other"`.
+4. **Lease Status Constraint (`CK_Lease_Contract_Status`):** Live database permits strictly `'Active'`, `'Expired'`, `'Terminated'`, and `'Renewed'` (`'Pending Termination'` is NOT supported). Early termination of an active lease is performed directly by an Admin (`PATCH /api/leases/{leaseId}/terminate`).
 4. **Strict Separation of Invoices vs. Expenses:**
    - **Invoices are strictly for Tenants only.** No Landlord invoice UI, DTO, or endpoint exists. Landlord financial penalties never touch invoices—they are recorded as Landlord expenses.
    - **Expenses are strictly for Landlords only.** No Tenant expense UI, DTO, or endpoint exists.
@@ -35,74 +39,69 @@
 ### 2.1 Solution & Project Structure (`Rental_Property_website`)
 ```text
 Rental_Property_website/
-├── Controllers/              # Thin HTTP endpoints grouped by module (no business logic)
-├── Services/
-│   ├── Interfaces/           # I<Module>Service contracts
-│   └── Implementations/      # Core business logic, EF Core transactions, LINQ projections & 5 SP calls
-├── Data/
-│   └── AppDbContext.cs       # EF Core context mapped to the 25 EER tables + 3 active rating views
-├── Migrations/               # EF Core Migrations: no-op baseline + 5 SP migrations (3 Simple + 2 Complex)
-├── Models/                   # EF Core entity classes (never returned directly from API)
-├── DTOs/
-│   ├── Common/               # PagedResult<T>, ApiError, LookupItemDto
-│   └── <Module>/             # Request & Response record DTOs per module
-├── Validators/               # FluentValidation validators auto-invoked on requests
-├── Security/
-│   ├── TokenService.cs       # JWT generation & PasswordHasher<User> (PBKDF2-HMAC-SHA512, 100k iter)
-│   ├── TokenRevocationStore.cs # Logout token blacklist (IMemoryCache with expiry = token TTL)
-│   └── AuthPolicies.cs       # AdminOnly, LandlordOnly, TenantOnly, LandlordOrAdmin, TenantOrLandlord
-├── Middleware/
-│   ├── ExceptionHandlingMiddleware.cs  # Maps domain & DB errors (50xxx) -> RFC 7807 ProblemDetails
-│   └── BanCheckMiddleware.cs           # Real-time EF Core Ban enforcement (Is_Banned, Is_Permanent_Ban, Ban_End_At)
-├── BackgroundJobs/
-│   ├── BanExpiryBackgroundService.cs       # Periodic EF Core cleanup of elapsed temporary bans
-│   └── LeaseLifecycleBackgroundService.cs  # Daily lease expiry, monthly rent generation & overdue marking
-└── Program.cs                # DI registration, JWT auth, CORS, Swagger, middleware pipeline
+├── Database/                 # Standalone idempotent SSMS scripts (Sync_All_Stored_Procedures.sql, Drop_Users_Account_Status.sql, Migrate_Maintenance_And_Penalty_Schema.sql)
+└── Rental_Property_website/
+    ├── Controllers/          # 28 thin HTTP controllers grouped by module & role
+    ├── Services/
+    │   ├── Interfaces/       # I<Module>Service contracts
+    │   ├── Implementations/  # 26 services including TokenService, LocalFileStorageService, ManagerialReportService, DetailedReportService
+    │   ├── BackgroundJobs/   # BanExpiryBackgroundService, LeaseLifecycleBackgroundService, ViewingLifecycleBackgroundService, BackgroundNotificationWorker
+    │   └── *.cs              # AppClock, CsvExportHelper, EmailService, LeaseLifecycleHelper, SearchQueryHelper, ViewingLifecycleHelper
+    ├── Data/
+    │   └── AppDbContext.cs   # EF Core context mapped to 25 EER tables, 3 rating views, 37 CHECK constraints & HasTrigger(...) declarations
+    ├── Migrations/           # 16 EF Core migrations (note: 4 legacy migrations are intentionally unapplied to live db86726)
+    ├── Models/               # EF Core entity classes (never returned directly from API)
+    ├── DTOs/
+    │   ├── Common/           # PagedResult<T>, PaginationParams
+    │   └── <Module>/         # Request & Response DTOs per module
+    ├── Validation/           # DataAnnotations custom attributes (ModelValidationAttributes.cs, PropertyValidationAttributes.cs)
+    ├── Exceptions/           # Domain exception classes mapped to HTTP 400/403/404/409
+    ├── Extensions/           # ServiceCollectionExtensions.AddApplicationServices(), ClaimsPrincipalExtensions
+    ├── Options/              # Strongly-typed IOptions<T> classes
+    ├── Security/             # AuthPolicies, RateLimitPolicies, TokenRevocationStore, UserAuthCache
+    ├── Middleware/
+    │   ├── GlobalExceptionHandler.cs  # IExceptionHandler mapping domain & SQL (50xxx/51xxx) errors -> RFC 7807 ProblemDetails
+    │   └── BanCheckMiddleware.cs      # JWT jti revocation check + real-time EF Core Ban enforcement (ProblemDetails)
+    └── Program.cs            # DI registration, JWT auth, CORS (exposing Content-Disposition), Swagger, InvalidModelStateResponseFactory
 ```
 
 ### 2.2 Cross-Cutting Backend Standards & EF Core Rules
 - **Authentication & Password Security:**
-  - Passwords are always hashed using ASP.NET Core `PasswordHasher<User>` (Identity V3 PBKDF2-HMAC-SHA512, 100,000 iterations).
-  - **Required Security Cleanup:** Remove the legacy plaintext equality fallback (`if (user.Password == inputPassword) return true;`) in `TokenService.VerifyPassword` so raw stored hashes are strictly rejected on login.
-  - JWT Bearer tokens carry `NameIdentifier` (`User_ID`), `Name` (`UserName`), `Email`, `Role` (`Admin` | `Landlord` | `Tenant`), and `fullName`.
-  - `POST /api/auth/logout` records the token's `jti` in `TokenRevocationStore` until its natural expiration, immediately invalidating subsequent requests.
+  - Passwords are always hashed using ASP.NET Core `PasswordHasher<User>` (Identity V3 PBKDF2-HMAC-SHA512, 100,000 iterations). `TokenService.VerifyPassword` strictly rejects raw stored hashes (legacy plaintext fallback removed).
+  - JWT Bearer tokens carry `jti`, `NameIdentifier` (`User_ID`), `Name` (`UserName`), `Email`, `Role` (`Admin` | `Landlord` | `Tenant`), and `fullName` (expiry configured via `Jwt:ExpireDays` = 7 days; no refresh tokens).
+  - `POST /api/auth/logout` records the token's `jti` in `TokenRevocationStore` until its natural expiration; `BanCheckMiddleware` returns `401 TOKEN_REVOKED` for revoked tokens.
 - **EF Core Ban & Account Status Enforcement (`BanCheckMiddleware` — On-Demand Auto-Unban):**
-  - Runs immediately after `UseAuthentication()` and before `UseAuthorization()`.
-  - Reads the caller's live ban flags from `AppDbContext.Users` (`IsBanned`, `IsPermanentBan`, `BanEndAt`) via EF Core (cached per `User_ID` in `IMemoryCache` for 30 seconds and explicitly evicted whenever `BanService` or `UserManagementService` updates that user).
-  - **On-Demand Auto-Unban:** If `user.IsBanned && !user.IsPermanentBan && user.BanEndAt <= now`, atomically restores `Users` (`IsBanned = false`, `IsPermanentBan = false`, `BanEndAt = null`), marks the active `Penalty` ban row `BanStatus = "Expired"`, evicts cache, and allows the request to proceed seamlessly.
-  - **Permanent Ban (`user.IsBanned && user.IsPermanentBan`):** Short-circuits with HTTP `403 Forbidden`: `{ "code": "USER_BANNED_PERMANENT", "reason": "<latest active Penalty.Reason>", "isPermanent": true }`.
-  - **Active Temporary Ban (`user.IsBanned && !user.IsPermanentBan && user.BanEndAt > now`):** Short-circuits with HTTP `403 Forbidden`: `{ "code": "USER_BANNED_TEMPORARY", "reason": "<latest active Penalty.Reason>", "banEndAt": "...", "isPermanent": false }`.
-- **EF Core Transactions, Validations & Stored Procedures:**
-  - **3 Active Rating Views** (`vw_Rental_Property_Ratings`, `vw_Landlord_Ratings`, `vw_Tenant_Ratings`) remain mapped on `AppDbContext` for existing controllers and rating summaries.
-  - **All multi-table mutations outside the 2 Complex SPs, validations, and read aggregations** are implemented directly in C# Services using EF Core `Database.BeginTransactionAsync()` and LINQ projections (`.Select()`, `.Include()`, `.GroupBy()`, `Sum()`, `Average()`, `Count()`).
-  - **Shared Invoice Creation Invariant:** Whenever any C# Service creates a new `Invoice` entity (monthly rent, security deposit, penalty surcharge, or inspection settlement), it **must** explicitly initialize `OriginalAmount = AmountToPay` and `AdjustmentTotal = 0m`.
+  - Runs immediately after `UseAuthentication()` and before `UseAuthorization()` (explicitly bypassing ban checks on `/api/auth/logout`).
+  - Reads the caller's live ban flags from `AppDbContext.Users` (`IsBanned`, `IsPermanentBan`, `BanEndAt`) via `UserAuthCache` (30s TTL, evicted on ban/lift/expiry).
+  - **On-Demand Auto-Unban:** If `user.IsBanned && !user.IsPermanentBan && user.BanEndAt <= now`, atomically restores `Users` (`IsBanned = false`, `IsPermanentBan = false`, `BanEndAt = null`), marks active `Penalty` ban rows `BanStatus = "Expired"`, evicts cache, and proceeds.
+  - **Permanent / Temporary Ban:** Short-circuits with HTTP `403 Forbidden` RFC 7807 `ProblemDetails` (`application/problem+json`) containing extensions `traceId`, `code` (`USER_BANNED_PERMANENT` | `USER_BANNED_TEMPORARY`), `message`, `reason`, `isPermanent`, and `banEndAt`.
+- **EF Core Transactions, Validations & Views:**
+  - **4 Active Database Views:** `vw_Rental_Property_Ratings`, `vw_Landlord_Ratings`, `vw_Tenant_Ratings` (mapped in `AppDbContext`), plus `vw_Property_Complaint_Count` (queried via raw SQL in `PropertyService.GetFlaggedForAdminAsync` with EF Core LINQ fallback on SQL `208`).
+  - **All multi-table mutations outside the transactional SPs, validations, and read aggregations** live in C# Services using EF Core `Database.BeginTransactionAsync()` and LINQ projections.
+  - **Shared Invoice Creation Invariant:** Whenever any C# Service or SP creates a new `Invoice` entity, it initializes `OriginalAmount = AmountToPay` and `AdjustmentTotal = 0m` to satisfy `CK_Invoices_Amount_Math`.
 
-### 2.3 Stored Procedures via EF Core Migrations (Required Backend Deliverable)
-To satisfy the `DB_Project.pdf` requirement of **at least 5 Stored Procedures (3 Simple + 2 Complex)** without cluttering the initial database rebuild script, all 5 Stored Procedures are authored and deployed cleanly through **EF Core Migrations**:
+### 2.3 Stored Procedures, Views & Migrations (Live DB: `db86726`)
+The project implements **7 Stored Procedures**, **4 Database Views**, and **3 Triggers** (exceeding the `DB_Project.pdf` minimum of 5 SPs). The live idempotent programmability script is maintained at `Rental_Property_website/Database/Sync_All_Stored_Procedures.sql`.
 
-- **Zero-Conflict Baseline & Migration Workflow:**
-  1. **Baseline Migration (Member 1 — Day 1):** Create one empty baseline migration (`dotnet ef migrations add InitialBaseline --ignore-changes` or `Add-Migration InitialBaseline` with empty `Up()` and `Down()` methods) and run `dotnet ef database update` (`Update-Database`) so EF Core records `__EFMigrationsHistory` against the existing 25 EER tables **without** attempting to recreate any table.
-  2. **Dedicated Empty Migration Per Stored Procedure:** Each responsible member creates a dedicated custom migration (e.g., `dotnet ef migrations add AddSpPropertySearch` / `Add-Migration AddSpPropertySearch`) whose `Up(MigrationBuilder migrationBuilder)` executes `migrationBuilder.Sql(...)` with `CREATE OR ALTER PROCEDURE [dbo].[sp_...] ...` and whose `Down(MigrationBuilder migrationBuilder)` executes `migrationBuilder.Sql("DROP PROCEDURE IF EXISTS [dbo].[sp_...];")`—touching **no** table definitions.
-  3. **Deployment & Invocation:** Running `dotnet ef database update` (or `Update-Database`) deploys all 5 SPs cleanly to SQL Server (local or MonsterASP.NET). Backend Services invoke them via EF Core (`Database.SqlQuery<T>(...)` / `FromSqlInterpolated(...)` for read SPs and `Database.ExecuteSqlRawAsync(...)` / `ExecuteSqlInterpolatedAsync(...)` with `SqlParameter` OUTPUT parameters for transactional SPs).
+> **Schema Alignment Note:** The repository contains 16 EF Core migrations, 4 of which (`AddLeasePendingTerminationStatus`, `AddInspectionIsFinalized`, `RemoveInvoiceAdjustmentColumns`, `AllowZeroAmountForNonFinancialPenalties`) were **not applied** to live `db86726`. Backend models, `AppDbContext.cs`, DTOs, SPs, and frontend are aligned strictly to live `db86726`.
 
-| # | Migration Name | Stored Procedure | Complexity | Owner | Inputs → Outputs / Core Behavior |
-|---|---|---|---|---|---|
-| 1 | `AddSpPropertySearch` | `sp_Property_Search` | **Simple** | Member 2 | `@District`, `@MinPrice`, `@MaxPrice`, `@MinRooms`, `@AmenityIDs` → Validates `@MinPrice <= @MaxPrice` (`50059`), returns `Available` properties joined with Landlord name & aggregated `Property_Review` ratings, ordered by rating desc / price asc |
-| 2 | `AddSpTenantGetInvoices` | `sp_Tenant_GetInvoices` | **Simple** | Member 3 | `@Tenant_ID`, `@Status`, `@Type` → Returns Tenant-only invoices with Property Address, Landlord Name, `OriginalAmount`, `AdjustmentTotal`, `AmountToPay`, `PaidAmount`, non-negative `BalanceDue`, and `AdjustmentNotes` |
-| 3 | `AddSpLandlordGetFinancialSummary` | `sp_Landlord_GetFinancialSummary` | **Simple** | Member 4 | `@Landlord_ID`, `@From_Date`, `@To_Date` → Validates date range (`50058`), uses UTC `CONVERT(DATE, GETUTCDATE())`, returns PascalCase DTO aliases `TotalRentCollected`, `TotalOverdueBalance`, `TotalExpenses`, and `NetIncome` |
-| 4 | `AddSpApplicationApprove` | `sp_Application_Approve` | **Complex** | Member 3 | `@Landlord_ID`, `@Application_ID`, `@Start_Date`, `@End_Date`, `@Security_Deposit`, `@Terms_And_Conditions`, `@Lease_ID OUTPUT` → Nested-tran-safe atomic transaction using UTC `GETUTCDATE()`: validates Landlord/Pending/Available → approves application → auto-rejects competing pending apps → cancels scheduled viewings → creates `Active` `Lease_Contract` → marks property `Rented` → generates initial `Security Deposit` (if > 0) & `Monthly Rent` `Invoices` |
-| 5 | `AddSpMaintenanceRecordCost` | `sp_Maintenance_RecordCost` | **Complex** | Member 4 | `@Req_ID`, `@Amount`, `@Description`, `@Order_ID`, `@Resolution_Method`, `@Mark_Resolved`, `@Expense_ID OUTPUT` → Nested-tran-safe atomic transaction using UTC `SYSUTCDATETIME()` and `INNER JOIN`s (`Lease_ID` is `NOT NULL`): resolves property's `Landlord_ID` via `Lease_Contract -> Rental_Application -> Rental_Property` → links optional `Service_Order` → inserts/updates Landlord `Expenses` (`Maintenance` or `Service Order`) → updates `Maintenance_Request` (`Actual_Cost`, `Resolution_Method`, `Status = Resolved`, `Resolved_Date`) |
-| 6 | `AddSpInspectionFinalizeDeposit` | `sp_Inspection_FinalizeDeposit` | **Operational SP** | Member 4 | `@Report_ID`, `@Landlord_ID`, `@Due_Days = 7` → Nested-tran-safe atomic transaction using UTC `GETUTCDATE()`: sums `Damage_Record.Cost` vs `Security_Deposit`, creates `Inspection Settlement` Tenant `Invoice` when shortfall > 0, stamps `Inspection_Report.Invoice_ID`, returns settlement breakdown (`ReportId`, `LeaseId`, `SecurityDeposit`, `TotalDamages`, `DepositToReturnToTenant`, `BalanceBilledToTenant`, `SettlementInvoiceId`) |
-| 7 | `AddFlaggedPropertiesViewAndRefreshBansSp` | `sp_Refresh_Expired_Bans` + `vw_Property_Complaint_Count` | **Operational SP & View** | Member 1 / 2 | `@Silent = 1` → Uses UTC `CAST(SYSUTCDATETIME() AS DATETIME2(0))` and nested-tran guard to auto-expire elapsed temporary bans in `Users` & `Penalty`; `vw_Property_Complaint_Count` aggregates `TotalComplaints`, `OpenComplaints`, and `LatestComplaintAt` per property |
-| 8 | `SyncProgrammabilityUtcAndViews` | All 7 SPs + All 4 Views (`vw_*_Ratings` & `vw_Property_Complaint_Count`) | **Idempotent Sync** | Team | Synchronizes UTC timestamps (`GETUTCDATE()` / `SYSUTCDATETIME()`), nested-tran safety, `COALESCE`/`@MinPrice` hardening, and idempotent `CREATE OR ALTER VIEW` definitions for all 4 views & 7 SPs |
-| 9 | `RefactorMaintenanceRequestAndPenaltySchema` (`20261220035559`) | `Maintenance_Request` & `Penalty` Schema + `sp_Maintenance_RecordCost`, `sp_Refresh_Expired_Bans`, `TR_Maintenance_Request_Validate`, `TR_Penalty_Validate` | **Schema Refactor** | Team | Drops `Maintenance_Request.Tenant_ID` & alters `Lease_ID` to `INT NOT NULL` (with pre-flight `THROW 50001` guard), drops `Penalty.{Ban_Lifted_By, Ban_Lifted_At, Admin_ID, Ban_Start_At}`, and re-applies SPs & triggers (standalone SSMS script: `Rental_Property_website/Database/Migrate_Maintenance_And_Penalty_Schema.sql`) |
-| 10 | `RemoveUserAccountStatus` (`20261220042440`) | `Users.Account_Status` Removal + `IX_Users_Banned` + `sp_Refresh_Expired_Bans` + `TR_Users_Validate` | **Schema Refactor** | Team | Dynamically drops constraints/indexes/stats & `Users.Account_Status`, updates filtered `IX_Users_Banned` to `([Is_Banned], [Is_Permanent_Ban], [Ban_End_At]) WHERE ([Is_Banned] = 1)`, updates `sp_Refresh_Expired_Bans` (UTC), and applies `TR_Users_Validate` (standalone SSMS script: `Rental_Property_website/Database/Drop_Users_Account_Status.sql`) |
+| # | Object | Type | Inputs → Outputs / Core Behavior (`Sync_All_Stored_Procedures.sql`) |
+|---|---|---|---|
+| 0 | `dbo.vw_Property_Complaint_Count` | **View** | Aggregates `TotalComplaints`, `OpenComplaints` (`Open`/`In Progress`), and `LatestComplaintAt` per property (`PropertyId`, `Address`, `District`, `Price`, `Status`, `LandlordId`, `LandlordName`, `LandlordUserName`) |
+| 1 | `dbo.sp_Property_Search` | **Simple SP** | `@District`, `@MinPrice`, `@MaxPrice`, `@MinRooms`, `@AmenityIDs` → Validates `@MinPrice <= @MaxPrice` (`50400`), returns `Available` properties joined with Landlord info & aggregated `Property_Review` ratings |
+| 2 | `dbo.sp_Tenant_GetInvoices` | **Simple SP** | `@Tenant_ID`, `@Status`, `@Type` → Returns 13 columns (`InvoiceId`, `LeaseId`, `PropertyId`, `PropertyAddress`, `District`, `LandlordName`, `IssueDate`, `DueDate`, `Type`, `Status`, `AmountToPay`, `PaidAmount`, `BalanceDue`); payment sums/casts widened to `DECIMAL(18,2)` |
+| 3 | `dbo.sp_Landlord_GetFinancialSummary` | **Simple SP** | `@Landlord_ID`, `@From_Date`, `@To_Date` → Validates date range (`50400`), uses `CONVERT(DATE, GETDATE())`, widens aggregates & `NetIncome` to `DECIMAL(18,2)` to prevent arithmetic overflow (`8115`); returns `TotalRentCollected`, `TotalOverdueBalance`, `TotalExpenses`, `NetIncome` (EF Core fallback on SQL `2812` in `LandlordExpenseService`) |
+| 4 | `dbo.sp_Application_Approve` | **Complex SP** | `@Landlord_ID`, `@Application_ID`, `@Start_Date`, `@End_Date`, `@Security_Deposit`, `@Terms_And_Conditions`, `@Lease_ID OUTPUT` → `@StartedTran` + `TRY/CATCH` atomic tx: checks `lc.[Status] = N'Active'`, approves app, rejects competing pending apps, cancels scheduled viewings, creates `Active` lease, marks property `Rented`, creates initial `Security Deposit` (if > 0) & `Monthly Rent` invoices populating `Original_Amount` and `Adjustment_Total = 0` |
+| 5 | `dbo.sp_Maintenance_RecordCost` | **Complex SP** | `@Req_ID`, `@Amount`, `@Description`, `@Order_ID`, `@Resolution_Method`, `@Mark_Resolved`, `@Expense_ID OUTPUT` → `@StartedTran` + `TRY/CATCH` atomic tx (`Lease_ID NOT NULL`): resolves Landlord via lease, links optional `Service_Order`, upserts Landlord `Expenses`, updates `Maintenance_Request` clamping `Resolved_Date >= Request_Date` |
+| 6 | `dbo.sp_Inspection_FinalizeDeposit` | **Transactional SP** | `@Report_ID`, `@Landlord_ID`, `@Due_Days = 7` → `@StartedTran` + `TRY/CATCH` atomic tx on `Expired`/`Terminated` leases; widens `@Property_Address` to `NVARCHAR(255)` and monetary vars to `DECIMAL(18,2)` with `<= 9999999999.99` guards; inserts `Inspection Settlement` invoice (with `Original_Amount` & `Adjustment_Total = 0`) when shortfall > 0 OR inserts Landlord refund `Expenses` row (`Category = 'Other'`, clamped `Expense_Date >= Inspection_Date`) when deposit return > 0; returns **8 columns** including `RefundExpenseId` |
+| 7 | `dbo.sp_Refresh_Expired_Bans` | **Transactional SP** | `@Silent = 1` → `@StartedTran` + `TRY/CATCH` UTC (`SYSUTCDATETIME()`) cleanup resetting elapsed temporary bans on `Users` and marking active `Penalty` ban rows `Expired` |
+
 - **Error Handling & Validation:**
-  - Every request DTO has a FluentValidation validator returning HTTP `400 Bad Request` with field-level errors.
-  - `ExceptionHandlingMiddleware` catches `KeyNotFoundException` (`404`), `UnauthorizedAccessException` (`403`), `InvalidOperationException` / domain exceptions (`400` or `409`), and SQL Server `SqlException` business errors `50051–50066` from the retained SPs (`400`/`409` with clean ProblemDetails messages).
+  - Every request DTO uses **DataAnnotations + custom attributes (`Validation/`) + `IValidatableObject`** and `Program.cs` `InvalidModelStateResponseFactory` returning RFC 7807 `ProblemDetails` with `errors: { ... }` (`400 Bad Request`).
+  - `GlobalExceptionHandler` (`IExceptionHandler`) maps domain exceptions (`BadRequestException` → `400`, `ForbiddenException` → `403`, `NotFoundException` → `404`, `ConflictException` → `409`) and SQL Server errors `50000–51999` (SPs standardize on `50400`, `50403`, `50404`, `50409`; triggers use `51001–51021`) to clean ProblemDetails responses.
 - **Pagination & Human-Readable Lookup Contract:**
-  - List endpoints accept `?page=1&pageSize=20&sortBy=&sortDir=asc|desc` and return `PagedResult<T>` (strict `MaxPageSize = 100` enforced via `PaginationParams`).
-  - Every response DTO includes human-readable display fields (`tenantName`, `landlordName`, `propertyAddress`, `district`, `packageTitle`, etc.) so the Frontend never displays raw IDs.
+  - `PaginationParams` binds either `page` or `pageNumber` (`MaxPageSize = 100`) and returns `PagedResult<T>`. `sortBy`/`sortDir` are supported on search (`PropertyFilterDto`) and Detailed Reports (D1–D4).
+  - Every response DTO includes human-readable display fields (`tenantName`, `landlordName`, `propertyAddress`, `district`, `packageTitle`, etc.).
 
 ### 2.4 Mandatory Senior ASP.NET Core Production-Grade Backend Standards
 Every backend controller, service, middleware, and configuration must strictly uphold these 5 production standards:
@@ -114,14 +113,14 @@ Every backend controller, service, middleware, and configuration must strictly u
 2. **Database & EF Core Performance:**
    - **Mandatory Pagination:** Never return unbounded table scans; enforce `PaginationParams` (`MaxPageSize = 100`) and `PagedResult<T>` metadata on collection endpoints.
    - **Read Optimization:** Use `.AsNoTracking()` on read queries, project directly into DTOs with `.Select(...)`, and avoid N+1 query loops.
-   - **Indexing, Triggers & Delete Behavior:** Maintain explicit indexes on filtered/sorted columns, `OnDelete(...)` rules preventing SQL Server multiple cascade paths, `HasTrigger(...)` on all triggered tables (`Users`, `Penalty`, `Invoices`, `Maintenance_Request`, `Expenses`, etc.), and on-demand per-request connections (`Pooling = false`, `ConnectTimeout = 30`, `ConnectRetryCount = 3`, `ConnectRetryInterval = 5`, `CommandTimeout(60)`).
+   - **Indexing, Triggers & Delete Behavior:** Maintain explicit indexes on filtered/sorted columns, `OnDelete(...)` rules preventing SQL Server multiple cascade paths, `HasTrigger(...)` on triggered tables (`Expenses`, `Invoices`, `Lease_Occupant`, `Maintenance_Request`, `Order_Item`, `Penalty`, `Rent_Payment`, `Service_Order`, `Users`), and SQL connection resilience (`ConnectTimeout = 30`, `ConnectRetryCount = 3`, `ConnectRetryInterval = 5`, `CommandTimeout(60)`).
    - **Transactions & Concurrency:** Wrap multi-step financial/state mutations in `IDbContextTransaction` or transactional Stored Procedures (`UPDLOCK, HOLDLOCK`) and guard concurrent updates.
 3. **Error Handling & Observability:**
    - **Global Exception Handling:** Use centralized `IExceptionHandler` (`GlobalExceptionHandler`) returning RFC 7807 `ProblemDetails` (`application/problem+json`, mapping SQL `50xxx`/`51xxx` errors to `400`/`403`/`404`/`409`) without controller `try/catch` clutter or leaking raw exceptions/SQL internals.
    - **Structured Logging:** Use `ILogger<T>` with structured message templates and `TraceId` (never `Console.WriteLine`).
 4. **Architecture, Validation & Time:**
-   - **Thin Controllers & Real Validation:** Delegate all business rules to `Services/` and validate DTOs + cross-field rules using `FluentValidation` (`FluentValidationActionFilter` returning RFC 7807 `ValidationProblemDetails`).
-   - **UTC Time Everywhere:** Use `DateTime.UtcNow` / `DateTimeOffset.UtcNow` for storage, comparisons, OTPs, token expiry, and timestamps (converting to Egypt local date/time only when displaying or matching SQL `DATE` columns via `AppClock`).
+   - **Thin Controllers & Real Validation:** Delegate all business rules to `Services/` and validate DTOs + cross-field rules using **DataAnnotations + custom attributes (`Validation/`) + `IValidatableObject`** (`InvalidModelStateResponseFactory` returning RFC 7807 `ProblemDetails` with `errors`).
+   - **UTC Time Everywhere:** Use `DateTime.UtcNow` / `DateTimeOffset.UtcNow` for storage, comparisons, OTPs, token expiry, bans, penalties, and review timestamps (serialized with `AppClock.AsUtc` so JSON emits `Z`). Egypt local dates (`AppClock.LocalToday` / SQL `GETDATE()`) are used for `DATE` columns (`IssueDate`, `DueDate`, `ExpenseDate`, `RequestDate`, `ResolvedDate`).
    - **Consistent HTTP Contracts:** Return accurate status codes (`200`, `201`, `204`, `400`, `401`, `403`, `404`, `409`, `429`, `503`).
 5. **.NET Resilience & Resource Management:**
    - **CancellationToken Propagation:** Accept `CancellationToken` in controller actions and propagate through **100%** of service methods, EF Core queries, `BanCheckMiddleware`, and `IEmailService.SendOtpEmailAsync`.
@@ -136,15 +135,16 @@ Every backend controller, service, middleware, and configuration must strictly u
 ## 3. Frontend Architecture (React + TypeScript)
 
 ### 3.1 Modular Role-Based Architecture + CSS Modules (`frontend`)
-All frontend modules follow a strict role-based `src/pages/` architecture with co-located `*.module.css` files and shared Light/Dark CSS custom properties loaded cleanly before component modules in `main.tsx`:
+All frontend modules follow a strict role-based `src/pages/` architecture with co-located `*.module.css` files and shared Light-theme CSS custom properties loaded cleanly before component modules in `main.tsx`:
 ```text
 frontend/
 ├── src/
-│   ├── styles.css            # Global CSS reset (:where(button)), Light & Dark tokens, layout & status rules
+│   ├── styles.css            # Global CSS reset (:where(button)), Light theme tokens, layout & status rules
 │   ├── index.css             # Semantic design tokens (skeleton, chart, spacing, typography)
 │   ├── App.css               # Global .container (1400px), .statsRow, .contentGrid utilities
 │   ├── assets/
 │   ├── components/
+│   │   ├── ApplyNowBanner.tsx, ConfirmDialog.tsx, PasswordInput.tsx, StatusBadge.tsx
 │   │   ├── layout/           # Layout.tsx + Layout.module.css (max-width 1400px shell)
 │   │   ├── banner/           # SubBanner.tsx + SubBanner.module.css (title, icon, actions, back link)
 │   │   ├── card/             # StatCard.tsx, ChartCard.tsx (+ *.module.css)
@@ -153,11 +153,11 @@ frontend/
 │   │   ├── skeleton/         # Skeleton, TableSkeleton, DetailPageSkeleton, CardGridSkeleton, ChartSkeleton, FormSkeleton, InlineSpinner
 │   │   └── common/           # PageSeo, Pagination, EmptyState, ErrorState, ErrorBoundary, ToastContainer, DataTable
 │   ├── constants/            # env, routes, pagination, statuses, validation, chartColors
-│   ├── contexts/             # AuthContext.tsx, BanBannerContext.tsx, ThemeContext.tsx, ToastContext.tsx
-│   ├── hooks/                # queryClient.ts, queryKeys.ts, useAuthQuery.ts, useToast.ts
-│   ├── pages/                # Role-based domain folders (every page paired with co-located *.module.css; ZERO features/ or pages/user/)
+│   ├── contexts/             # AuthContext.tsx, BanBannerContext.tsx, ToastContext.tsx, toastContextDef.ts
+│   ├── hooks/                # queryClient.ts, queryKeys.ts, useAdminUsersPicker.ts, useAuthQuery.ts, useToast.ts
+│   ├── pages/                # Role-based domain folders (every page paired with co-located *.module.css)
 │   │   ├── landing/          # BrowsePropertiesPage, PropertyDetailsPage (+ components/)
-│   │   ├── auth/             # LoginPage, RegisterPage (Gmail OTP), BannedAccountPage
+│   │   ├── auth/             # LoginPage, RegisterPage (2-step Gmail OTP), BannedAccountPage
 │   │   ├── admin/            # amenities/, bans/, complaints/, invoices/, maintenance/, penalties/, properties/, reports/, services/, users/, viewings/
 │   │   ├── landlord/         # applications/, expenses/, finances/, inspections/, maintenance/, payments/, properties/, reviews/, services/, tenants/, viewings/
 │   │   ├── tenant/           # applications/, inspections/, invoices/, maintenance/, reviews/, services/, viewings/
@@ -173,8 +173,8 @@ frontend/
 │   ├── types/
 │   │   ├── dtos/             # Feature & domain DTOs
 │   │   └── responses/        # GenericAPIResponse.ts, PagedResponse.ts, ProblemDetails.ts
-│   ├── utils/                # ErrorHandling.ts, Formatter.ts, csvExport.ts, errorMonitoring.ts, validation.ts
-│   ├── layouts/              # Role Sidebar Shells (PublicLayout, TenantLayout, LandlordLayout, AdminLayout)
+│   ├── utils/                # ErrorHandling.ts, Formatter.ts, csvExport.ts, errorMonitoring.ts, userStatus.ts, validation.ts
+│   ├── layouts/              # Role Sidebar Shells (PublicLayout, TenantLayout, LandlordLayout, AdminLayout, navLinks.ts)
 │   └── routes/               # AppRoutes.tsx, ProtectedRoute.tsx, LazyRoute.tsx, {public,tenant,landlord,admin}Routes.tsx
 ```
 **Component & Styling Conventions:**
@@ -182,12 +182,12 @@ frontend/
 - Compose pages with `<Layout>`, `<PageSeo>`, `<SubBanner>`, `.container` (`max-width: 1400px`), `.statsRow` (`repeat(auto-fit, minmax(250px, 1fr))`) + `<StatCard>`, `.contentGrid` (`1fr 350px`) + `<LongSection>` + `<QuickInfoSection>`, `<Pagination>`, and `<ConfirmModal>`.
 - Responsive breakpoints `@media (max-width: 1024px)` and `@media (max-width: 768px)` in `*.module.css`.
 
-### 3.2 Operation-Oriented Navigation Design (Per Role)
-Menus are organized strictly around **what users do**, never around database table names:
-- **Public Sidebar / Topbar:** `Explore Properties` · `Sign In` · `Create Account`
-- **Tenant Sidebar:** `Explore Properties` · `My Viewings` · `My Applications` · `My Leases & Occupants` · `Pay Rent & Invoices` · `Report & Track Maintenance` · `Move-Out Settlements` · `Browse Service Catalog` · `My Complaints & Penalties` · `Account & Password`
-- **Landlord Sidebar:** `My Properties` · `Viewing Requests` · `Tenant Applications` · `My Tenants & Leases` · `Rent Payments & Overdue` · `Maintenance Requests` · `Move-Out Inspections` · `Service Marketplace & Orders` · `Property Expenses` · `Financial Reports` · `Reviews & Tenant Ratings` · `Complaints & Penalties` · `Account & Password`
-- **Admin Sidebar:** `Executive Dashboard` (Managerial Reports) · `Detailed Reports` · `User Accounts` · `Property Moderation` · `Standard Amenities` · `Platform Leases` · `Invoices & Payments` · `Complaints Queue` · `Penalties & Bans` · `Service Catalog` · `Account & Password`
+### 3.2 Operation-Oriented Navigation Design (Per Role — Matches `layouts/navLinks.ts`)
+Menus are organized strictly around **what users do**, never around database table names (`Profile` is accessed from the topbar user chip):
+- **Public Topbar:** `Explore Properties` · `Login` · `Sign Up`
+- **Tenant Sidebar:** `Explore Properties` · `My Applications` · `My Viewings` · `My Leases` · `My Reviews` · `Pay Rent & Invoices` · `Report & Track Maintenance` · `Move-Out Settlements` · `Browse Services` · `My Complaints` · `My Penalties`
+- **Landlord Sidebar:** `My Properties` · `Viewing Requests` · `Applications` · `My Leases` · `My Tenants` · `Reviews & Ratings` · `Rent Payments` · `Overdue Balances` · `Property Expenses` · `Financial Summary` · `Financial Reports` · `Service Marketplace` · `My Service Orders` · `Maintenance Requests` · `Move-Out Inspections` · `My Complaints` · `My Penalties`
+- **Admin Sidebar:** `Executive Dashboard` · `Detailed Reports` · `Properties` · `Flagged Properties` · `Amenities` · `Service Catalog` · `Viewings` · `Leases` · `Maintenance Oversight` · `Invoices & Payments` · `Complaints Queue` · `Penalties` · `User Bans` · `Users Directory`
 
 ### 3.3 Senior Staff Frontend Engineering Standards & Dedicated Skeleton Loading System (Part 6 Implemented)
 Every screen, modal, table, chart, and form across `frontend/src/` enforces the following 8 production standards:
@@ -201,12 +201,12 @@ Every screen, modal, table, chart, and form across `frontend/src/` enforces the 
    - `@tanstack/react-query` (`src/hooks/queryClient.ts`, `src/hooks/queryKeys.ts`, `useAuthQuery`) replaces manual `useEffect` fetching with request `AbortSignal` cancellation, caching (`staleTime`), background refresh awareness (`isPending` vs `isFetching`), and mutation cache invalidation.
    - All HTTP calls route through `services/apis/client.ts`. All multi-field forms use `react-hook-form` + `@hookform/resolvers/zod` (`src/schemas/`).
 5. **Token-Driven Design System, Mobile-First Responsiveness & a11y:**
-   - CSS custom properties in `src/index.css` & `src/styles.css` power both Light and Dark themes (zero arbitrary hardcoded hex colors in TSX or CSS Modules).
+   - CSS custom properties in `src/index.css` & `src/styles.css` power the Light theme design system (zero arbitrary hardcoded hex colors in TSX or CSS Modules).
    - Accessible `<BaseModal>` (Escape-to-close, backdrop click guard, ARIA dialog semantics), semantic `<button type="button|submit">`, `<label htmlFor>`, zero `<div onClick>`, and responsive grids at `375px` / `768px` / `1280px+`.
 6. **Code Splitting, Core Web Vitals & Server Pagination:**
    - All routes in `src/routes/{publicRoutes,tenantRoutes,landlordRoutes,adminRoutes}.tsx` are `React.lazy` loaded behind `<LazyRoute>` with route-appropriate Skeleton fallbacks, plus manual Vite chunk splitting (`vite.config.ts`) and server-side `<Pagination>` across all list views.
 7. **Frontend Security & Error Monitoring:** Global & route-level `<ErrorBoundary>`, zero `dangerouslySetInnerHTML`, zero secrets in `.env*`/`src/`, strict `userName` read-only lock in `ProfilePage`, and Sentry-ready `src/utils/errorMonitoring.ts`.
-8. **Vitest Unit Tests & E2E Readiness:** Automated Vitest + Testing Library suites (`src/schemas/__tests__/`, `src/utils/__tests__/`, `src/components/skeleton/__tests__/`) plus semantic roles and `data-testid` attributes on core flows.
+8. **Vitest Unit Tests & E2E Readiness:** 9 automated Vitest + Testing Library test files across `src/components/skeleton/__tests__/`, `src/hooks/__tests__/`, `src/pages/admin/users/__tests__/`, `src/schemas/__tests__/`, and `src/utils/__tests__/`, plus semantic roles and `data-testid` attributes on core flows.
 
 ---
 
@@ -217,8 +217,8 @@ Every screen, modal, table, chart, and form across `frontend/src/` enforces the 
 ---
 
 ### Module 0 — Foundation & Shared Infrastructure
-- **Backend Components:** `Program.cs` DI & Swagger setup, `AppDbContext` updated with finalized entity columns (`Users`: `IsBanned`, `BanEndAt`, `IsPermanentBan` — without `AccountStatus`; `Penalty`: `Type`, `Amount`, `Reason`, `IssuedAt`, `BanEndAt`, `IsPermanentBan`, `BanStatus` — without `AdminId`, `BanStartAt`, `BanLiftedAt`, `BanLiftedBy`; `Invoices`: adjustment fields; `MaintenanceRequest`: required `LeaseId` & cost fields — without `TenantId`; `Expenses`: landlord/category/penalty fields) + 3 active rating views, EF Core empty `InitialBaseline` migration, `TokenService` (with legacy plaintext fallback removed), `TokenRevocationStore`, `AuthPolicies`, `ExceptionHandlingMiddleware`, `BanCheckMiddleware`, `PagedResult<T>` & shared DTOs.
-- **Frontend Components:** `client.ts`, `queryClient.ts`, `AuthContext.tsx`, `ProtectedRoute.tsx`, `BanBannerContext.tsx`, `PublicLayout`, `TenantLayout`, `LandlordLayout`, `AdminLayout`, `AppRoutes.tsx`, `StatusBadge`, `ConfirmDialog`, `FormModal`, `ToastProvider`, `DataTable`, `EntitySelect`, `KpiCard`, `ChartCard`.
+- **Backend Components:** `Program.cs` DI & Swagger setup, `AppDbContext` aligned to live `db86726` (25 tables, 3 rating views, 37 CHECK constraints, `HasTrigger(...)`), 16 EF Core migrations + `Database/Sync_All_Stored_Procedures.sql` (7 SPs + `vw_Property_Complaint_Count`), `TokenService` (strict PBKDF2), `TokenRevocationStore`, `AuthPolicies`, `RateLimitPolicies`, `GlobalExceptionHandler`, `BanCheckMiddleware`, `PagedResult<T>` & `PaginationParams`.
+- **Frontend Components:** `client.ts`, `queryClient.ts`, `AuthContext.tsx`, `ProtectedRoute.tsx`, `BanBannerContext.tsx`, `PublicLayout`, `TenantLayout`, `LandlordLayout`, `AdminLayout`, `AppRoutes.tsx`, `StatusBadge`, `ConfirmDialog`, `ConfirmModal`, `BaseModal`, `ToastProvider`, `DataTable`, `StatCard`, `ChartCard`.
 
 ---
 
@@ -226,8 +226,8 @@ Every screen, modal, table, chart, and form across `frontend/src/` enforces the 
 
 **Backend Services & Required EF Core Logic:**
 - `AuthService`:
-  - `RegisterAsync`: validates unique username/email and password strength, hashes password via `TokenService.HashPassword`, creates `User` (`IsBanned = false`, `IsPermanentBan = false`, `BanEndAt = null`) + role row atomically via `BeginTransactionAsync`, returns JWT + profile.
-  - **`LoginAsync` — Exact 3-Step Login Ban Verification Flow:**
+  - `RegisterAsync` → `VerifyOtpAsync` / `ResendOtpAsync`: **2-step Gmail-only OTP flow** supporting BOTH `Tenant` and `Landlord`. `POST /api/auth/register` validates `@gmail.com`, hashes password, caches pending registration in `IMemoryCache` for 10 min, sends 6-digit OTP via `EmailService`, and returns `RegisterPendingResponseDto` (no DB insert yet). `POST /api/auth/verify-otp` (max 5 attempts) creates `User` + role row atomically and returns JWT + profile. `POST /api/auth/resend-otp` enforces 60s cooldown.
+  - **`LoginAsync` — 2-Step Login Ban Verification Flow:**
     1. **Step 1 — Verify Credentials FIRST:** Look up `Users` via EF Core LINQ (`.Include(u => u.Admin).Include(u => u.Landlord).Include(u => u.Tenant)`) matching username or email, and verify the password strictly against the stored PBKDF2 hash via `PasswordHasher<User>.VerifyHashedPassword` (no plaintext fallback). If the user does not exist or the password is wrong, immediately return **`401 Unauthorized`** — never reveal ban status before credentials succeed.
     2. **Step 2 — Check Ban Status AFTER Password Succeeds:** Inspect `user.IsBanned`, `user.IsPermanentBan`, and `user.BanEndAt`:
        - **Case A — Permanent Ban (`IsBanned == true && IsPermanentBan == true`):** Block login immediately with **`403 Forbidden`** (`{ code: "USER_BANNED_PERMANENT", reason: "<latest active Penalty ban Reason>", isPermanent: true }`).
@@ -237,125 +237,117 @@ Every screen, modal, table, chart, and form across `frontend/src/` enforces the 
          - Update the user's active ban row in `Penalty` (`Type == "Ban" && BanStatus == "Active"`): set `BanStatus = "Expired"`.
          - Commit changes, evict auth cache, and **proceed normally to issue the JWT** so the user logs in seamlessly.
     *(2-step login flow: `Users.Account_Status`, `Suspended`, `Deactivated`, and `ACCOUNT_INACTIVE` have been retired; login eligibility is governed solely by `Is_Banned`, `Is_Permanent_Ban`, and `Ban_End_At` UTC.)*
-  - `LogoutAsync`: revokes active JWT `jti` in `TokenRevocationStore`.
-  - `ChangePasswordAsync`: verifies current password hash, enforces password policy, updates stored hash.
-- `ProfileService`:
-  - **Required EF Core LINQ Projection:** Queries `Users` directly with `.Select(...)` computing `FullName = u.Fname + " " + u.Lname` and exact `Age` in C# from `DateOfBirth` (no database view required).
-  - Updates allowed personal fields (`FName`, `LName`, `UserName`, `Phone`, `Date_Of_Birth`) with uniqueness & DOB range validation.
-- `UserManagementService` (Admin):
-  - **Required EF Core LINQ Directory Query:** Filters and paginates `Users` by role (`Admin` / `Landlord` / `Tenant`), derived status (`Active` vs `Banned` translated to `IsBanned`, `IsPermanentBan`, `BanEndAt` UTC), and keyword search (name/email/username), also projecting each user's count of prior non-ban penalties for Admin governance actions.
-  - Creates new `Admin` or `Landlord` accounts inside `BeginTransactionAsync` with PBKDF2-hashed passwords.
-  - `PATCH /api/admin/users/{id}/status` accepts `"Active"` (transactional lift-ban resetting `IsBanned`/`IsPermanentBan`/`BanEndAt` & `Penalty.BanStatus = "Lifted"`, or no-op if already active) and directs `"Banned"` callers to `POST /api/admin/bans` to preserve Ban-Requires-Penalty.
+  - `Logout`: synchronous JWT `jti` revocation in `TokenRevocationStore`.
+- `UserService` (replaces separate `ProfileService` / `UserManagementService` / `ChangePasswordAsync`):
+  - `GetMyProfileAsync` / `GetByIdAsync` (public/optional-auth with privacy redaction) / `UpdateMyProfileAsync`: updates **`FName`, `LName`, `Phone`, `DateOfBirth`** only (`UserName` is strictly immutable).
+  - `ChangePasswordAsync`: verifies current password hash, enforces `NewPassword != CurrentPassword`, updates stored hash.
+  - **Admin Directory Query:** Filters and paginates `Users` by role, `isBanned`, and keyword search, projecting non-ban penalty counts.
+  - `CreateAdminAsync`: creates **Admin accounts only** (`CreateAdminDto` disallows unmapped fields; Landlords self-register via Gmail OTP).
+  - `PATCH /api/admin/users/{id}/status` accepts `"Active"` (transactional lift-ban) and directs `"Banned"` callers to `POST /api/admin/bans`.
 
-**Backend Controllers & API Endpoints (`AuthController`, `UsersController`):**
+**Backend Controllers & API Endpoints (`AuthController`, `UsersController`, `AdminUsersController`):**
 | Method | Route | Roles | Summary |
 |---|---|---|---|
-| `POST` | `/api/auth/register` | P | User registration (with OTP flow); returns JWT + user summary |
-| `POST` | `/api/auth/login` | P | 2-step Login: strict PBKDF2 password check → Ban check (Permanent / Active Temporary / Auto-Unban Expired) → JWT |
-| `POST` | `/api/auth/logout` | T,L,A | Revokes active JWT token |
+| `POST` | `/api/auth/register` | P | Initiates Gmail OTP registration (Tenant or Landlord); returns `RegisterPendingResponseDto` |
+| `POST` | `/api/auth/verify-otp` | P | Verifies 6-digit OTP, creates user + role row, returns JWT |
+| `POST` | `/api/auth/resend-otp` | P | Resends OTP (60s cooldown) |
+| `POST` | `/api/auth/login` | P | 2-step Login: strict PBKDF2 password check → Ban check → JWT |
+| `POST` | `/api/auth/logout` | T,L,A | Revokes active JWT token `jti` |
 | `PUT` | `/api/users/me/password` | T,L,A | Validates old password and stores new PBKDF2 hash |
-| `GET` | `/api/users/me` | T,L,A | Returns current user details (FullName, Age, role, live status) via EF Core projection |
-| `PUT` | `/api/users/me` | T,L,A | Updates personal info (name, username, phone, date of birth) |
-| `GET` | `/api/users` | A | Filter & browse users (`?role=&status=&isBanned=&search=&page=`) with non-ban penalty counts |
-| `POST` | `/api/users/admin` | A | Creates a new `Admin` (or `Landlord` via `/api/admin/users`) account with hashed password |
-| `PATCH` | `/api/admin/users/{id}/status` | A | Accepts `"Active"` (lifts active ban transactionally) or directs `"Banned"` to `POST /api/admin/bans` (`Account_Status` removed) |
+| `GET` | `/api/users/me` | T,L,A | Returns current user details via EF Core projection |
+| `PUT` | `/api/users/me` | T,L,A | Updates `FName`, `LName`, `Phone`, `DateOfBirth` (`UserName` immutable) |
+| `GET` | `/api/users/{id}` | P,T,L,A | Public/optional-auth profile lookup with privacy redaction |
+| `GET` | `/api/users` & `/api/admin/users` | A | Filter & browse users (`?role=&isBanned=&search=&page=`) with non-ban penalty counts |
+| `POST` | `/api/users/admin` & `/api/admin/users/admin` | A | Creates a new **Admin** account with hashed password |
+| `PATCH` | `/api/admin/users/{id}/status` | A | Accepts `"Active"` (lifts active ban transactionally) or directs `"Banned"` to `POST /api/admin/bans` |
 
 **Frontend Pages & User Flows:**
-- `LoginPage` (P): login form; redirects to role home on success; displays clear inline/dedicated banner when `403` returns `USER_BANNED_PERMANENT` (*"Your account is permanently banned"* + reason) or `USER_BANNED_TEMPORARY` (*"Your account is banned until `<Ban_End_At>`"* + reason), and routes to `BannedAccountPage`.
-- `RegisterPage` (P): account sign-up form with validation and instant login.
+- `LoginPage` (P): displays inline ban alert (`code`, `message`, `reason`, and expiry time for temporary bans) on `403`; `client.ts` routes already-logged-in banned users on non-`/login` pages to `BannedAccountPage`.
+- `RegisterPage` (P): 2-step Gmail OTP sign-up form with Tenant/Landlord toggle.
 - `ChangePasswordPage` (T,L,A): current + new + confirm password workflow.
-- `ProfilePage` (T,L,A): edit personal details and view computed full name/age.
-- `BannedAccountPage` (P/T/L): clear explanation screen showing Permanent Ban notice or exact `Ban_End_At` countdown/timestamp, reason (from `Penalty`), and logout button.
-- `Admin/UsersDirectoryPage` (A): searchable table showing Full Name, Username, Email, Role badge, Ban status (`Banned` / `Not Banned` — no separate User Status filter or column), Prior Penalty count, and row actions (Ban / Lift Ban shortcut).
-- `Admin/CreateUserModal` (A): modal to create a new Admin or Landlord account with role selector.
+- `ProfilePage` (T,L,A): edit personal details (`userName` read-only) and view computed full name/age/ban details.
+- `BannedAccountPage` (P/T/L): permanent/temporary ban notice, `reason`, `Ban_End_At`, and logout button.
+- `AdminUsersPage` (A): searchable table with Role & Ban Status filters, non-ban penalty count, and row actions (`View`, `Ban` / `Lift Ban`, `Penalty` — both Ban and Penalty lock the target user and filter complaints strictly to that user).
+- `CreateAdminModal` & `AdminCreateAdminPage` (A): Admin-only account creation (no role selector).
 
 ---
 
 ### Module 2 — Property Listings, Amenities & Admin Moderation
 
-**Backend Services & Required EF Core Logic:**
-- `PropertyDiscoveryService`:
-  - **EF Core SP Migration (`AddSpPropertySearch`):** Member 2 authors the empty EF Core Migration deploying **`sp_Property_Search`** (Simple SP #1) via `migrationBuilder.Sql(...)`.
-  - Searches `Available` properties by invoking `sp_Property_Search` via EF Core (`SqlQuery<PropertySearchItemDto>`) with optional `@District`, `@MinPrice`, `@MaxPrice`, `@MinRooms`, and comma-separated `@AmenityIDs`, returning Landlord Name, review count, and average rating.
-  - Exposes distinct active districts list via EF Core LINQ (`RentalProperties.Select(p => p.District).Distinct().OrderBy(...)`) for filter dropdowns.
-  - Fetches single property details including assigned amenity names, rating stats (`vw_Rental_Property_Ratings`), and recent reviews.
-- `LandlordPropertyService`:
-  - Adds a new property (forced initial status `Pending Approval`), updates property details (owner-only), toggles availability (`Available` ↔ `Inactive`, blocked if currently `Rented`), and replaces assigned amenities list.
-- `PropertyModerationService` (Admin):
-  - Lists listings by status (`Pending Approval`, `Available`, `Rented`, `Under Maintenance`, `Inactive`).
-  - Approves (`Available`) or rejects (`Inactive`) pending listings and stamps moderating `Admin_ID`.
-  - **Flagged Properties Complaint Aggregation:** Lists properties flagged with multiple complaints by querying `dbo.vw_Property_Complaint_Count` (`20261217110500_AddFlaggedPropertiesViewAndRefreshBansSp` + `20261217120000_SyncProgrammabilityUtcAndViews`, with EF Core LINQ fallback) to compute `TotalComplaints`, `OpenComplaints`, and `LatestComplaintAt`, supporting **Force-Delist** (atomically sets `Status = "Inactive"` and auto-cancels upcoming `Scheduled` viewings on that unit).
-- `AmenityService`:
-  - Public read of all standardized amenities; Admin CRUD (validates unique name, prevents deletion if currently assigned to any property).
+**Backend Services & Required EF Core Logic (`PropertyService`, `AmenityService`):**
+- `PropertyService` (unifies discovery, landlord CRUD, and admin moderation):
+  - Searches `Available` properties via **`sp_Property_Search`** (`@District`, `@MinPrice`, `@MaxPrice`, `@MinRooms`, `@AmenityIDs`) with `?search=`, `?sortBy=rating|price_asc|price_desc|newest`, and pagination.
+  - Landlord creates new property (`Pending Approval`), edits details (locks core specs while `Rented`/active lease), deletes unleased property, and transitions status (re-enabling an `Inactive` listing resubmits it to `Pending Approval` for Admin re-approval).
+  - Admin lists, updates status (`PATCH /api/admin/properties/{id}/status`), approves/rejects/deletes, views flagged properties via `dbo.vw_Property_Complaint_Count` (with EF Core LINQ fallback on SQL `208`), and force-delists (blocked if property has an `Active` lease; cancels upcoming `Scheduled` viewings).
+- `AmenityService`: public read + Admin paged/CRUD (409 if assigned to any property).
 
-**Backend Controllers & API Endpoints (`PropertiesController`, `AmenitiesController`):**
+**Backend Controllers & API Endpoints (`PropertiesController`, `LandlordPropertiesController`, `AdminPropertiesController`, `AmenitiesController`):**
 | Method | Route | Roles | Summary |
 |---|---|---|---|
-| `GET` | `/api/properties` | P,T | Search `Available` properties via **`sp_Property_Search`** (`?district=&minPrice=&maxPrice=&minRooms=&amenityIds=`) |
+| `GET` | `/api/properties` | P,T,L,A | `[AllowAnonymous]` search `Available` properties via **`sp_Property_Search`** |
 | `GET` | `/api/properties/districts` | P,T,L,A | Returns distinct district names for UI dropdown filters |
 | `GET` | `/api/properties/{id}` | P,T,L,A | Property full details, amenities list, landlord name, rating stats |
 | `GET` | `/api/landlord/properties` | L | Lists authenticated Landlord's properties with status & ratings |
 | `POST` | `/api/landlord/properties` | L | Adds new property (`Status = Pending Approval`) with initial amenities |
-| `PUT` | `/api/landlord/properties/{id}` | L | Updates property details (owner-only) |
-| `PATCH` | `/api/landlord/properties/{id}/status` | L | Sets `Available`, `Under Maintenance`, or `Inactive` (blocked if `Pending Approval` or `Rented`) |
+| `PUT` | `/api/landlord/properties/{id}` | L | Updates property details (owner-only; core specs locked if rented) |
+| `PATCH` | `/api/landlord/properties/{id}/status` | L | Updates property status (`Inactive` → `Pending Approval` for re-approval) |
 | `PUT` | `/api/landlord/properties/{id}/amenities` | L | Assigns/replaces standardized amenities for the property |
+| `DELETE` | `/api/landlord/properties/{id}` | L | Deletes an unleased property |
 | `GET` | `/api/admin/properties` | A | Lists all listings with status/district/landlord filters |
-| `GET` | `/api/admin/properties/flagged` | A | Lists properties ranked by total & open complaint counts via `dbo.vw_Property_Complaint_Count` (with EF Core LINQ fallback) |
+| `GET` | `/api/admin/properties/flagged` | A | Lists properties ranked by complaint counts via `dbo.vw_Property_Complaint_Count` |
+| `PATCH` | `/api/admin/properties/{id}/status` | A | General Admin status setter (e.g., Restore) |
 | `PATCH` | `/api/admin/properties/{id}/approve` | A | Approves pending listing (`Status = Available`, records `Admin_ID`) |
 | `PATCH` | `/api/admin/properties/{id}/reject` | A | Rejects pending listing (`Status = Inactive`, records `Admin_ID`) |
 | `PATCH` | `/api/admin/properties/{id}/force-delist` | A | Force-delists violating/reported listing (`Inactive`) & cancels upcoming viewings |
-| `GET` | `/api/amenities` | P,T,L,A | Lists all standardized amenities |
-| `POST` | `/api/admin/amenities` | A | Creates a new standardized amenity |
-| `PUT` | `/api/admin/amenities/{id}` | A | Updates amenity name/description |
-| `DELETE` | `/api/admin/amenities/{id}` | A | Deletes unused amenity (returns `409` if linked to properties) |
+| `DELETE` | `/api/admin/properties/{id}` | A | Deletes property (Admin moderation) |
+| `GET` | `/api/amenities` & `/api/admin/amenities` | P,T,L,A / A | Lists standardized amenities (Admin endpoint is paged) |
+| `POST` | `/api/amenities` & `/api/admin/amenities` | A | Creates a new standardized amenity |
+| `PUT` | `/api/amenities/{id}` & `/api/admin/amenities/{id}` | A | Updates amenity name/description (max 100 chars) |
+| `DELETE` | `/api/amenities/{id}` & `/api/admin/amenities/{id}` | A | Deletes unused amenity (`409` if linked to properties) |
 
 **Frontend Pages & User Flows:**
-- `BrowsePropertiesPage` (P,T): card grid with sidebar filters (District dropdown, Price range slider, Rooms, Amenity checkboxes) and sort by rating/price.
-- `PropertyDetailsPage` (P,T,L,A): unit specs, Amenity badges, Landlord name & rating, Property reviews list, and role-aware CTAs (`Schedule Viewing` & `Apply to Rent` for Tenants).
-- `Landlord/MyPropertiesPage` (L): list of owned units with status pills, quick toggle (`Deactivate` / `Under Maintenance`), and ratings.
-- `Landlord/PropertyEditorPage` (L): create/edit form with District input/autocomplete, numeric specs, and Amenity multi-select checkboxes.
-- `Admin/ListingModerationPage` (A): tabbed queue (`Pending Approval`, `All Listings`) with side-drawer detail inspection and `Approve` / `Reject` / `Force-Delist` actions.
-- `Admin/FlaggedPropertiesPage` (A): table of properties sorted by total/open complaint count with one-click `Force-Delist`.
-- `Admin/AmenitiesManagementPage` (A): full CRUD management screen for standardized amenities.
+- `BrowsePropertiesPage` (P,T): card grid with District dropdown, Min/Max price inputs, Rooms, Amenity checkboxes, and sort.
+- `PropertyDetailsPage` (P,T,L,A): unit specs, Amenity badges, Landlord name & rating, Property reviews, inline `PropertyViewingForm`, and inline `PropertyApplyForm`.
+- `LandlordPropertiesPage` & `LandlordPropertyFormPage` (L): list & create/edit screens.
+- `AdminPropertiesPage` (A): tabbed moderation queue with `AdminPropertyInspectModal`.
+- `FlaggedPropertiesPage` (A): properties ranked by total/open complaints with `Force-Delist`.
+- `AdminAmenitiesPage` (A): full CRUD management screen for standardized amenities.
 
 ---
 
 ### Module 3 — Property Viewings & Three-Way Reviews
 
 **Backend Services & Required EF Core Logic:**
-- `ViewingService`:
-  - `ScheduleViewingAsync` (Tenant): ensures property is `Available`, viewing date is today or future, no duplicate viewing for `(Tenant, Property, Date)`, and no overlapping `Scheduled` slot at the exact same property/date/time.
-  - `CancelViewingAsync` (Tenant or Landlord): allows cancelling `Scheduled` appointments only.
-  - `UpdateViewingOutcomeAsync` (Landlord): updates status (`Completed` / `No-Show` / `Cancelled`) and saves `Feedback_Notes`.
-- `ReviewService`:
-  - **Eligibility enforcement via EF Core LINQ:**
-    - Tenant can review a Property (`Property_Review`) or a Landlord (`Landlord_Review`) **only** if the Tenant has (or had) a `Lease_Contract` on that property / with that Landlord.
-    - Landlord can review a Tenant (`Tenant_Review`) **only** if that Tenant has (or had) a `Lease_Contract` on one of the Landlord's properties.
-  - Rating must be an integer `1–5`; supports upsert (create or update existing review per composite pair).
-  - Reads aggregated ratings from the 3 retained rating views (`vw_Rental_Property_Ratings`, `vw_Landlord_Ratings`, `vw_Tenant_Ratings`).
+- `ViewingService` (+ `ViewingLifecycleBackgroundService` running every 1 minute to auto-transition elapsed viewings): supports Tenant scheduling/updating/cancelling, Landlord outcome updates, and Admin oversight (`GetAllForAdminAsync`, `UpdateStatusAsync`).
+- `ReviewService`: 3-way review upsert, **delete**, and overview queries (`GetTenantMyReviewsOverviewAsync`) using `vw_Rental_Property_Ratings`, `vw_Landlord_Ratings`, `vw_Tenant_Ratings`. All `CreatedAt` timestamps are stored in UTC and serialized with `AppClock.AsUtc` (`Z`).
 
-**Backend Controllers & API Endpoints (`ViewingsController`, `ReviewsController`):**
+**Backend Controllers & API Endpoints (`ViewingsController`, `LandlordViewingsController`, `AdminViewingsController`, `ReviewsController`):**
 | Method | Route | Roles | Summary |
 |---|---|---|---|
 | `POST` | `/api/viewings` | T | Schedules a property viewing appointment |
-| `GET` | `/api/viewings/mine` | T | Lists Tenant's upcoming & past viewings (with Property Address & Landlord Name) |
+| `GET` | `/api/viewings/mine` | T | Lists Tenant's upcoming & past viewings |
+| `PUT` | `/api/viewings/{propertyId}/{tenantId}/{viewingDate}` | T | Updates viewing details/notes |
 | `PATCH` | `/api/viewings/{propertyId}/{viewingDate}/cancel` | T | Cancels Tenant's own `Scheduled` viewing |
-| `GET` | `/api/landlord/viewings` | L | Lists viewings scheduled on Landlord's properties (filter by status/property) |
-| `PATCH` | `/api/landlord/viewings/{tenantId}/{propertyId}/{viewingDate}` | L | Updates status (`Completed` / `No-Show` / `Cancelled`) & feedback notes |
+| `GET` | `/api/landlord/viewings` | L | Lists viewings scheduled on Landlord's properties |
+| `PUT` | `/api/landlord/viewings/{propertyId}/{tenantId}/{viewingDate}` | L | Updates status (`Completed` / `No-Show` / `Cancelled`) & feedback notes |
+| `GET` | `/api/admin/viewings` | A | Platform-wide viewing oversight |
+| `PUT` | `/api/admin/viewings/{propertyId}/{tenantId}/{viewingDate}` | A | Admin viewing status/notes update |
 | `GET` | `/api/properties/{id}/reviews` | P,T,L,A | Lists reviews & average rating for a property |
-| `POST` | `/api/reviews/property` | T | Submits or updates Tenant's rating & comment for a rented property |
-| `POST` | `/api/reviews/landlord` | T | Submits or updates Tenant's rating & comment for a Landlord |
-| `GET` | `/api/landlord/reviews` | L | Reads all Tenant reviews left on Landlord's properties & on the Landlord |
-| `POST` | `/api/reviews/tenant` | L | Submits or updates Landlord's rating & behavioral feedback for a Tenant |
-| `GET` | `/api/landlord/tenants/{tenantId}/reviews` | L | Views a Tenant's aggregate rating (`vw_Tenant_Ratings`) & past Landlord reviews |
+| `GET` | `/api/reviews/tenant/mine` | T | Tenant review overview & eligible targets |
+| `POST` | `/api/reviews/property` | T | Submits or updates Tenant's rating for a rented property |
+| `DELETE` | `/api/reviews/property/{propertyId}` | T | Deletes Tenant's property review |
+| `POST` | `/api/reviews/landlord` | T | Submits or updates Tenant's rating for a Landlord |
+| `DELETE` | `/api/reviews/landlord/{landlordId}` | T | Deletes Tenant's landlord review |
+| `GET` | `/api/landlord/reviews` | L | Landlord reviews dashboard |
+| `POST` | `/api/reviews/tenant` | L | Submits or updates Landlord's rating for a Tenant |
+| `DELETE` | `/api/reviews/tenant/{tenantId}` | L | Deletes Landlord's tenant review |
+| `GET` | `/api/landlord/tenants/{tenantId}/reviews` | L | Views a Tenant's aggregate rating & reviews (permits applicants & viewers) |
 
 **Frontend Pages & User Flows:**
-- `Tenant/ScheduleViewingModal` (T): date/time picker opened from `PropertyDetailsPage`.
-- `Tenant/MyViewingsPage` (T): upcoming and historical appointments list with Property Address, Landlord Name, status pill, and `Cancel` button.
-- `Landlord/ViewingsSchedulePage` (L): schedule board with quick outcome actions (`Mark Completed`, `Mark No-Show`, `Add Feedback`).
-- `Tenant/SubmitReviewModal` (T): dual-tab modal launched from `MyLeasesPage` to rate both the Property and the Landlord (1–5 stars + comment).
-- `Landlord/ReviewsAndRatingsPage` (L): overview of Landlord rating + filterable feed of reviews per property.
-- `Landlord/RateTenantModal` (L): launched from `TenantsDirectoryPage` / `TenantHistoryPage` to rate a Tenant.
+- Inline `PropertyViewingForm` on `PropertyDetailsPage` (T).
+- `TenantViewingsPage` (T), `LandlordViewingsPage` (L), `AdminViewingsPage` (A).
+- `TenantReviewsPage` (T) & `SubmitReviewModal` (T).
+- `LandlordReviewsPage` (L) & `RateTenantModal` (L).
 
 ---
 
@@ -368,48 +360,40 @@ Every screen, modal, table, chart, and form across `frontend/src/` enforces the 
   - **EF Core SP Migration (`AddSpApplicationApprove`):** Member 3 authors the empty EF Core Migration deploying **`sp_Application_Approve`** (Complex SP #1) via `migrationBuilder.Sql(...)`.
   - `ApproveApplicationAsync` (Landlord): invokes **`sp_Application_Approve`** via EF Core (`ExecuteSqlRawAsync` with `@Lease_ID OUTPUT` parameter) to atomically validate Landlord ownership / `Pending` application / `Available` property, approve the application, auto-reject competing pending applications on the same property, create an `Active` `Lease_Contract`, set property status to `Rented`, and generate initial `Security Deposit` (if > 0) and first `Monthly Rent` invoices for the Tenant.
   - `RejectApplicationAsync` (Landlord): marks `Pending` application as `Rejected` with optional reason in `Notes`.
-- `LeaseService`:
-  - Tenant views active & past leases with Property Address, District, Landlord Name, terms, deposit, and occupants.
-  - Landlord views leases across owned properties and can terminate or renew a lease (terminating/expiring frees property back to `Available`).
-  - Admin browses, filters, and updates any lease contract across the platform (`Start_Date`, `End_Date`, `Security_Deposit`, `Terms_And_Conditions`, `Status`).
-- `OccupantService`:
-  - **Required EF Core LINQ Projection:** Queries `LeaseOccupants` directly, computing `FullName = o.Fname + " " + o.Lname` and exact `Age` in C# from `DateOfBirth` (no database view required).
-  - Adds/updates/removes co-occupants on an `Active` lease; enforces total occupants (1 primary tenant + co-occupants) ≤ `Rental_Property.Max_Occupants` (when set); auto-assigns next `Occupant_No`.
-- `LandlordTenantDirectoryService`:
-  - Lists Landlord's current and past Tenants with rental history, lease statuses, co-occupants, and aggregate Tenant rating (`vw_Tenant_Ratings`).
-- `LeaseLifecycleBackgroundService`:
-  - Runs daily via EF Core: marks leases past `End_Date` as `Expired`, flips released properties to `Available`, generates monthly `Monthly Rent` invoices for active leases due that billing cycle (**explicitly setting `OriginalAmount = AmountToPay` and `AdjustmentTotal = 0m`**), and marks unpaid past-due invoices as `Overdue`.
+- `LeaseService` (includes co-occupants management — no separate `OccupantService`):
+  - Tenants and Landlords view their own leases via `GET /api/leases/mine`.
+  - Allowed statuses strictly follow `CK_Lease_Contract_Status` (`Active`, `Expired`, `Terminated`, `Renewed` — NO `'Pending Termination'`). Early termination is performed directly by **Admin** (`PATCH /api/leases/{leaseId}/terminate`). No lease renewal endpoint exists.
+  - Admin updates `StartDate`, `EndDate` (`>= today`), `SecurityDeposit`, and `TermsAndConditions` (max 1000 chars) on `Active` leases via `PUT /api/admin/leases/{leaseId}` (does not mutate `Status`).
+  - Co-occupants (`POST/PUT/DELETE /api/leases/{leaseId}/occupants`) are editable by **Tenant, Landlord, and Admin** on `Active` leases; allowed relationships: `Spouse`, `Child`, `Son`, `Daughter`, `Sibling`, `Parent`; DOB bounded `1900-01-01..today`.
+  - *(Note: legacy `request-termination`, `cancel-termination-request`, `approve-termination`, and `reject-termination` endpoints exist in controllers, but `RequestTerminationAsync` rejects `'Pending Termination'` with HTTP 400 to comply with live `CK_Lease_Contract_Status`; UI removes those dead buttons/filters.)*
+- `LandlordTenantDirectoryService`: lists Landlord's current & past Tenants (detail endpoint requires a prior lease with that Landlord; `CreatedAt` on reviews serialized as UTC `Z`).
+- `LeaseLifecycleBackgroundService`: runs **every 1 hour** — expires elapsed leases, frees properties, generates monthly rent invoices (setting `OriginalAmount` & `AdjustmentTotal = 0`), marks overdue invoices, and calls `sp_Refresh_Expired_Bans` (with EF Core fallback).
 
-**Backend Controllers & API Endpoints (`ApplicationsController`, `LeasesController`, `OccupantsController`, `LandlordTenantsController`):**
+**Backend Controllers & API Endpoints (`ApplicationsController`, `LandlordApplicationsController`, `LeasesController`, `AdminLeasesController`, `LandlordTenantsController`):**
 | Method | Route | Roles | Summary |
 |---|---|---|---|
 | `POST` | `/api/applications` | T | Submits a formal rental application (`Move_In_Date`, `Notes`) |
 | `GET` | `/api/applications/mine` | T | Lists Tenant's applications with Property Address & Status |
-| `PATCH` | `/api/applications/{id}/cancel` | T | Withdraws a `Pending` application |
-| `GET` | `/api/landlord/applications` | L | Lists incoming applications (`?status=&propertyId=`) with Tenant Name & Rating |
-| `PATCH` | `/api/landlord/applications/{id}/approve` | L | Approves application (`Start_Date`, `End_Date`, `Security_Deposit`, `Terms`) via **`sp_Application_Approve`** |
-| `PATCH` | `/api/landlord/applications/{id}/reject` | L | Rejects a `Pending` application with notes |
-| `GET` | `/api/leases/mine` | T | Lists Tenant's active and past lease contracts |
-| `GET` | `/api/landlord/leases` | L | Lists leases for Landlord's properties |
-| `GET` | `/api/leases/{id}` | T,L,A | Full lease details (property, parties, terms, deposit, occupants) |
-| `PATCH` | `/api/leases/{id}/terminate` | L,A | Terminates an active lease and restores property availability |
-| `GET` | `/api/admin/leases` | A | Browses/filters all leases platform-wide (`?status=&district=&q=`) |
-| `PUT` | `/api/admin/leases/{id}` | A | Admin updates lease contract dates, terms, deposit, or status |
-| `GET` | `/api/leases/{id}/occupants` | T,L,A | Lists registered co-occupants via EF Core LINQ (computed FullName & Age) |
-| `POST` | `/api/leases/{id}/occupants` | T | Adds a co-occupant (enforces `Max_Occupants`) |
-| `PUT` | `/api/leases/{id}/occupants/{occupantNo}` | T | Updates co-occupant details |
-| `DELETE` | `/api/leases/{id}/occupants/{occupantNo}` | T | Removes a co-occupant |
+| `PUT` / `PATCH` | `/api/applications/{id}/cancel` | T | Withdraws a `Pending` application |
+| `GET` | `/api/landlord/applications` | L | Lists incoming applications (`?status=Pending|Approved|Rejected&propertyId=`) |
+| `PUT` | `/api/landlord/applications/{id}/decide` | L | Approves (via **`sp_Application_Approve`**) or rejects a `Pending` application (`DecideApplicationDto`) |
+| `GET` | `/api/leases/mine` | T,L | Lists authenticated Tenant's or Landlord's leases |
+| `GET` | `/api/leases/{leaseId}` | T,L,A | Full lease details (property, parties, terms, deposit, occupants) |
+| `PATCH` | `/api/leases/{leaseId}/terminate` | A | Directly terminates an active lease and restores property availability |
+| `GET` | `/api/admin/leases` | A | Browses/filters all leases platform-wide (`?status=Active|Expired|Terminated|Renewed&district=&q=`) |
+| `PUT` | `/api/admin/leases/{leaseId}` | A | Admin updates lease dates, deposit, or terms (max 1000 chars) on `Active` leases |
+| `GET` | `/api/leases/{leaseId}/occupants` | T,L,A | Lists registered co-occupants (computed FullName & Age) |
+| `POST` | `/api/leases/{leaseId}/occupants` | T,L,A | Adds a co-occupant (enforces `Max_Occupants`) |
+| `PUT` | `/api/leases/{leaseId}/occupants/{occupantNo}` | T,L,A | Updates co-occupant details |
+| `DELETE` | `/api/leases/{leaseId}/occupants/{occupantNo}` | T,L,A | Removes a co-occupant |
 | `GET` | `/api/landlord/tenants` | L | Lists Landlord's current & past tenants (`?filter=current|past|all`) |
-| `GET` | `/api/landlord/tenants/{tenantId}` | L | Detailed tenant profile, rental history, co-occupants & rating |
+| `GET` | `/api/landlord/tenants/{tenantId}` | L | Detailed tenant profile, rental history, co-occupants & rating (leased tenants only) |
 
 **Frontend Pages & User Flows:**
-- `Tenant/ApplyForPropertyModal` (T): move-in date & applicant notes dialog from `PropertyDetailsPage`.
-- `Tenant/MyApplicationsPage` (T): status tracker with `Withdraw` action on pending requests.
-- `Tenant/MyLeasesPage` (T): Active vs. Past lease cards with direct actions (`View Details`, `Pay Invoices`, `Report Issue`, `Write Review`).
-- `Tenant/LeaseDetailsPage` (T,L,A): contract terms, dates, deposit, and interactive Co-Occupants panel (Add/Edit/Delete for Tenant; read-only for Landlord/Admin).
-- `Landlord/ApplicationsInboxPage` (L): applicant queue showing Tenant Name & average rating, with an `Approve & Create Lease` wizard modal (dates, deposit, terms) and `Reject` action.
-- `Landlord/TenantsDirectoryPage` & `Landlord/TenantHistoryPage` (L): searchable directory of current/past tenants showing full stay history, co-occupants, and `Rate Tenant` button.
-- `Admin/PlatformLeasesPage` (A): searchable platform-wide lease management screen with inline edit drawer.
+- Inline `PropertyApplyForm` on `PropertyDetailsPage` (T) & `TenantApplicationsPage` (T).
+- Shared `pages/shared/leases/LeasesListPage.tsx` & `LeaseDetailsPage.tsx` (T,L,A) with `LeaseAdminEditModal` (A) and interactive `LeaseCoOccupantsSection` (T,L,A). Move-Out Inspection/Settlement links appear only on `Expired`/`Terminated` leases.
+- `LandlordApplicationsPage` (L — filters `Pending`/`Approved`/`Rejected`; links `Approved` applicants to `/landlord/tenants/:id` and `Pending`/`Rejected` applicants to `/users/:id`).
+- `LandlordTenantsPage` & `LandlordTenantHistoryPage` (L).
 
 ---
 
@@ -418,42 +402,32 @@ Every screen, modal, table, chart, and form across `frontend/src/` enforces the 
 **Backend Services & Required EF Core Logic:**
 - `TenantInvoiceService`:
   - **EF Core SP Migration (`AddSpTenantGetInvoices`):** Member 3 authors the empty EF Core Migration deploying **`sp_Tenant_GetInvoices`** (Simple SP #2) via `migrationBuilder.Sql(...)`.
-  - Fetches Tenant invoices by invoking **`sp_Tenant_GetInvoices`** via EF Core (`@Tenant_ID`, optional `@Status`, `@Type`), strictly scoped to the authenticated Tenant's `User_ID` and returning `OriginalAmount`, `AdjustmentTotal`, `AmountToPay`, `PaidAmount`, `BalanceDue`, Property Address, and Landlord Name.
-  - **Required EF Core LINQ Detail Projection:** Loads single invoice detail by joining `Invoices -> LeaseContract -> RentalApplication -> RentalProperty -> Users` + correlated `RentPayments` (`Status == "Completed"`) sum + associated `Penalties` audit trail, returning `OriginalAmount`, `AdjustmentTotal`, `AmountToPay`, `PaidAmount`, `BalanceDue`, payment history, and adjustment/penalty records.
+  - Fetches Tenant invoices by invoking **`sp_Tenant_GetInvoices`** via EF Core (`@Tenant_ID`, optional `@Status`, `@Type`), returning 13 fields (`AmountToPay`, `PaidAmount`, `BalanceDue`, Property Address, Landlord Name, etc.). Note: `OriginalAmount`, `AdjustmentTotal`, and `AdjustmentNotes` are maintained in SQL (`dbo.Invoices`) by `PenaltyService` (`DecreaseTenantInvoice`) and `sp_Application_Approve` / `sp_Inspection_FinalizeDeposit`, though they are not currently projected in `TenantInvoiceItemDto` / `InvoiceDetailDto` / `AdminInvoiceItemDto`.
 - `PaymentService`:
-  - `PayInvoiceAsync` (Tenant): runs inside `BeginTransactionAsync`; validates invoice belongs to caller, status is `Unpaid` / `Partially Paid` / `Overdue`, `AmountPaid > 0` and `<= BalanceDue` (computed via EF Core sum of completed payments); generates unique `Transaction_Ref`; inserts `Rent_Payment` (`Status = "Completed"`); updates invoice status (`Paid` when fully settled, else `Partially Paid`).
-  - `GetLandlordPaymentsAsync` & `GetLandlordOverdueAsync` (Landlord): EF Core LINQ queries projecting completed rent payments received across Landlord's properties and overdue balances (`AmountToPay - CompletedPaidSum`) grouped by Tenant & Property (read-only view of Tenant invoices; Landlords are never billed invoices).
+  - `PayInvoiceAsync` (Tenant): runs inside `BeginTransactionAsync`; validates invoice belongs to caller, status is `Unpaid` / `Partially Paid` / `Overdue`, `AmountPaid > 0` and `<= BalanceDue`; inserts `Rent_Payment` (`Status = "Completed"`); updates invoice status.
+  - `GetLandlordPaymentsAsync` & `GetLandlordOverdueAsync` (Landlord): read-only projections of completed payments and overdue Tenant balances.
 - `AdminInvoiceService`:
-  - **Required EF Core LINQ Platform Audit Query:** Filters all Tenant invoices across the platform (`status`, `type`, `district`, `tenantId`) computing `PaidAmount` and `BalanceDue` via EF Core LINQ (no database view required).
-  - **Required EF Core Transactional Invoice Adjustment (`AdjustInvoiceAsync`):**
-    - Executes inside `Database.BeginTransactionAsync()`.
-    - Validates caller is an `Admin`, `AdjustmentAmount != 0`, `Reason` is non-empty, optional `ComplaintId` exists, target invoice is not `Cancelled`, and `invoice.AmountToPay + AdjustmentAmount >= 0`.
-    - Initializes `invoice.OriginalAmount ??= invoice.AmountToPay`, updates `invoice.AdjustmentTotal += AdjustmentAmount`, `invoice.AmountToPay += AdjustmentAmount`, `invoice.LastAdjustedBy = adminId`, `invoice.LastAdjustedAt = DateTime.UtcNow`, `invoice.AdjustmentNotes = reason`.
-    - Sums completed `RentPayments` on that invoice via EF Core and recalculates `invoice.Status` (`Cancelled` if `NewAmount == 0 && Paid == 0`, `Paid` if `Paid >= NewAmount`, `Partially Paid` if `Paid > 0`, `Overdue` if `DueDate < today`, else `Unpaid`).
-    - Resolves the invoice's `Tenant_ID` via `LeaseContract -> RentalApplication` and inserts a matching audit row into `Penalty` (`TenantId`, `LandlordId = null`, `InvoiceId`, `ComplaintId`, `Type = AdjustmentAmount > 0 ? "Addition" : "Deduction"`, `Amount = Math.Abs(AdjustmentAmount)`, `Reason`, `IssuedAt` UTC) unless called internally from `PenaltyService` (which logs its own `Penalty` row to avoid duplicates).
+  - `GetAllInvoicesAsync` (Admin): filters platform invoices by `status`, `type`, `district`, `tenantId`, `leaseId`, and `search`.
   - `UpdateInvoiceStatusAsync` (Admin): verifies/cancels unpaid invoices cleanly.
-  - `MarkPaymentRefundedAsync` (Admin): wraps in `BeginTransactionAsync`, marks a `Completed` `Rent_Payment` as `Refunded` (using the existing `Rent_Payment.Status` column), and recalculates the parent invoice's status.
+  - `MarkPaymentRefundedAsync` (Admin): marks a `Completed` `Rent_Payment` as `Refunded` and recalculates invoice status.
+  - *(Note: Standalone `AdjustInvoiceAsync` / `POST /api/admin/invoices/{id}/adjust` was removed; Tenant invoice increases/decreases happen through complaint-linked Penalties on `POST /api/admin/penalties`.)*
 
 **Backend Controllers & API Endpoints (`InvoicesController`, `PaymentsController`, `AdminInvoicesController`):**
 | Method | Route | Roles | Summary |
 |---|---|---|---|
 | `GET` | `/api/invoices/mine` | T | Lists authenticated Tenant's invoices (`?status=&type=`) via **`sp_Tenant_GetInvoices`** |
-| `GET` | `/api/invoices/{id}` | T,L,A | Invoice detail via EF Core projection: original amount, adjustments, payments, balance due |
-| `POST` | `/api/invoices/{id}/pay` | T | Processes online payment (`AmountPaid`, `Method`) and updates invoice status |
-| `GET` | `/api/landlord/payments` | L | Lists rent payments received on Landlord's properties (`?propertyId=&from=&to=`) |
+| `GET` | `/api/invoices/{id}` | T,L,A | Invoice detail: amount, payments, balance due, linked penalties |
+| `POST` | `/api/invoices/{id}/pay` | T | Processes payment (`AmountPaid`, `Method`) and updates invoice status |
+| `GET` | `/api/landlord/payments` | L | Lists rent payments received on Landlord's properties |
 | `GET` | `/api/landlord/overdue` | L | Lists overdue Tenant invoices & remaining balances for Landlord's properties |
-| `GET` | `/api/admin/invoices` | A | Platform-wide invoice audit via EF Core LINQ (`?status=&type=&district=&tenantId=`) |
-| `POST` | `/api/admin/invoices/{id}/adjust` | A | **Admin Increase / Decrease** Tenant invoice (`Amount` signed ±, `Reason`, optional `ComplaintId`) via EF Core transaction |
+| `GET` | `/api/admin/invoices` | A | Platform-wide invoice audit (`?status=&type=&district=&tenantId=&leaseId=&search=`) |
 | `PATCH` | `/api/admin/invoices/{id}/status` | A | Admin status verification / cancellation |
 | `PATCH` | `/api/admin/payments/{paymentId}/refund` | A | Marks a completed payment as `Refunded` and recalculates invoice status |
 
 **Frontend Pages & User Flows:**
-- `Tenant/MyInvoicesPage` (T): summary KPIs (Total Unpaid, Overdue, Paid) + filterable invoice list showing Property Address, Invoice Type, Original vs. Adjusted Amount, Balance Due, and `Pay Now` button.
-- `Tenant/InvoiceDetailsAndPayModal` (T): itemized breakdown (including any Admin increase/decrease reason), payment method selector (`Credit Card`, `Debit Card`, `Bank Transfer`, `Digital Wallet`, `Cash`), amount input (full or partial), and printable receipt confirmation.
-- `Landlord/ReceivedPaymentsPage` (L): payment ledger showing Tenant Name, Property Address, Date, Method, Transaction Ref, and Amount.
-- `Landlord/OverdueBalancesPage` (L): prioritized list of overdue Tenant balances with days overdue.
-- `Admin/InvoicesAuditPage` (A): searchable table of all Tenant invoices with `Increase / Decrease` button, `Verify / Cancel` action, and expandable payment history (with `Mark Refunded` action on completed payments).
-- `Admin/AdjustInvoiceModal` (A): clean toggle (`Increase Invoice (+)` vs. `Decrease Invoice (-)`), live preview of `Original -> Current -> New Amount`, mandatory Reason field, and optional Complaint picker.
+- `MyInvoicesPage` & `InvoiceDetailsAndPayModal` (T): summary KPIs, filterable invoice list, itemized breakdown, payment method selector, clamped `Pay Full Balance` button (`<= 1,000,000 EGP`).
+- `LandlordPaymentsPage` (L): shared component rendering `view="payments"` (`/landlord/payments`) and `view="overdue"` (`/landlord/overdue`).
+- `AdminInvoicesAuditPage` & `AdminInvoiceDetailModal` (A): searchable table of Tenant invoices, `Cancel` action, payment history with `Mark Refunded`, and linked penalties.
 
 ---
 
@@ -463,58 +437,39 @@ Every screen, modal, table, chart, and form across `frontend/src/` enforces the 
 - `ComplaintService`:
   - Tenant or Landlord files a complaint linked to one of their own leases (`Filed_By` derived strictly from authenticated role).
   - Admin filters complaints by status (`Open`, `In Progress`, `Resolved`, `Dismissed`), assigns themselves (`In Progress`), and resolves/dismisses them (`Resolved_At` stamped).
-- `PenaltyService`:
-  - **Required EF Core Transactional Penalty Engine (`ImposePenaltyAsync`):**
-    - Executes inside `Database.BeginTransactionAsync()` supporting **both** Complaint-linked and **Direct (no complaint)** penalties on either a Tenant or a Landlord.
-    - **Required C# Validations:** Verifies issuing `Admin` exists; enforces strict recipient XOR (exactly one of `TenantId` or `LandlordId`); validates `Type` is `"Addition"` or `"Deduction"`, `Amount > 0`, `Reason` non-empty, `DueDays >= 0`, and optional `ComplaintId` exists.
-    - **Tenant Branch:**
-      - If `InvoiceId` is provided: verifies via EF Core LINQ (`Invoices -> LeaseContract -> RentalApplication`) that the invoice belongs strictly to `TenantId` (replaces DB trigger validation), then delegates to `AdminInvoiceService.AdjustInvoiceInternalAsync(..., recordPenalty: false)` and inserts 1 `Penalty` row linked to `InvoiceId`.
-      - If `InvoiceId` is null and `Type == "Addition"`: resolves `LeaseId` (explicit or Tenant's active/latest lease, verified to belong to `TenantId`), creates a new `Penalty Adjustment` `Invoice` (**explicitly initializing `OriginalAmount = Amount` and `AdjustmentTotal = 0m`**), and inserts `Penalty` linked to that new invoice.
-      - If `InvoiceId` is null and `Type == "Deduction"`: records standalone credit `Penalty` (`InvoiceId = null`).
-    - **Landlord Branch (Strict Separation — NEVER touches `Invoices`):**
-      - Forces `InvoiceId = null`, inserts `Penalty` for `LandlordId`, and when `Type == "Addition"`, inserts a corresponding `Expense` row (`LandlordId`, `Category = "Penalty"`, `PenaltyId`, `Amount`, `Description = "Admin penalty: " + reason`) after verifying `Penalty.LandlordId == Expense.LandlordId`.
-  - Lists all penalties via EF Core LINQ with recipient name, role, source (`Direct` / `Complaint`), and linked invoice/complaint summary; allows Tenants and Landlords to view their own penalties.
-- `BanService`:
-  - **Mandatory Ban-Requires-Penalty Prerequisite Rule (`BanUserAsync`):**
-    - Before banning any Tenant or Landlord, `BanService` **must** verify via EF Core that the user already has **at least one existing non-ban `Penalty` record**:
-      `var hasPriorPenalty = await _context.Penalties.AnyAsync(p => (p.TenantId == userId || p.LandlordId == userId) && p.Type != "Ban");`
-    - If `hasPriorPenalty == false`, immediately reject with **`400 Bad Request`** (`"Cannot ban user: at least one prior non-ban penalty is required."`).
-  - **Required EF Core Transactional Ban Issuance (`BanUserAsync`):**
-    - Executes inside `Database.BeginTransactionAsync()`.
-    - **Required C# Validations:** Rejects banning any `Admin` or unassigned user (allows ONLY `Tenant` or `Landlord`); enforces the mandatory prior-penalty rule above; validates `Reason` non-empty, optional `ComplaintId` exists, and if temporary (`!IsPermanentBan`), requires `BanEndAt > DateTime.UtcNow` (ban start/issue time is recorded in `IssuedAt` UTC).
-    - First expires any stale temporary ban for that user, then checks `Penalties` via EF Core LINQ to reject any overlapping `Active` ban window (`409 Conflict`).
-    - Atomically performs BOTH writes:
-      1. Inserts the ban audit record into `Penalty` (`Type = "Ban"`, `Amount = 0m`, `TenantId` or `LandlordId`, `Reason`, `IssuedAt` UTC, `BanEndAt`, `IsPermanentBan`, `BanStatus = "Active"`, optional `ComplaintId`). Acting `AdminId` is logged via structured `ILogger<T>`.
-      2. Updates `Users` (strictly the 3 ban columns): `IsBanned = true`, `IsPermanentBan = request.IsPermanentBan`, `BanEndAt = request.IsPermanentBan ? null : request.BanEndAt`.
-    - Immediately evicts the user from `BanCheckMiddleware` cache so subsequent requests are blocked immediately.
-  - **Required EF Core Transactional Ban Lift (`LiftBanAsync`):**
-    - Executes inside `Database.BeginTransactionAsync()`: validates `Admin` and confirms target user is currently banned (`user.IsBanned == true`); marks active `Penalty` ban row(s) `BanStatus = "Lifted"` (acting `AdminId` and UTC lift timestamp logged via structured `ILogger<T>`); resets `Users`: `IsBanned = false`, `IsPermanentBan = false`, `BanEndAt = null`; evicts auth cache.
-  - Lists active & historical bans via EF Core LINQ joining `Penalties` (`Type == "Ban"`) with `Users`.
-- **Automatic Ban Expiration — Dual Guarantee:**
-  1. **On-Demand Auto-Unban:** Enforced in both `AuthService.LoginAsync` (Case C) and `BanCheckMiddleware` whenever a user with `IsBanned == true && !IsPermanentBan && BanEndAt <= now` logs in or hits an endpoint (atomically resets `Users` ban flags and sets `Penalty.BanStatus = "Expired"`).
-  2. **Scheduled Background Auto-Unban (`BanExpiryBackgroundService`):** Runs every 5 minutes inside a scoped EF Core transaction: queries all users where `IsBanned == true && !IsPermanentBan && BanEndAt <= now`, resets `IsBanned = false`, `IsPermanentBan = false`, `BanEndAt = null` on `Users`, marks their active `Penalty` ban rows `BanStatus = "Expired"`, and evicts their cache entries.
+- `PenaltyService` (`CreatePenaltyAsync`):
+  - Executes inside `Database.BeginTransactionAsync()` supporting **Direct (no complaint)** and **Complaint-linked** penalties on either a Tenant or Landlord.
+  - **Enforces `CK_Penalty_Amount_ByType`:** `Amount` MUST be `0.01..1,000,000 EGP` for all `Addition`/`Deduction` penalties (`Amount = 0` is strictly reserved for `Ban` records).
+  - **Direct (no complaint):** `InvoiceAction` MUST be `"None"`. For a **Tenant**, inserts a standalone `Penalty` row (`InvoiceId = null`). For a **Landlord**, inserts a `Penalty` row (`InvoiceId = null`), and if `Type == "Addition"`, inserts an `Expenses` row (`Category = "Penalty"`).
+  - **Complaint-linked** (blocked if complaint is `Resolved`; recipient must be a participant on the complaint's lease):
+    1. `"None"`: records penalty linked to complaint without creating/modifying any invoice or expense.
+    2. `"DecreaseTenantInvoice"` (**Landlord target only**): forces `Type = "Deduction"`, reduces an unpaid/partially-paid invoice of the complaint's Tenant (`OriginalAmount`, `AdjustmentTotal`, `AmountToPay`, `LastAdjustedBy`, `LastAdjustedAt`, `AdjustmentNotes`, `Status`), keeps `Penalty.InvoiceId = null`, creates no Landlord Expense.
+    3. `"LandlordExpense"` (**Landlord target only**): forces `Type = "Addition"`, inserts a read-only Landlord `Expenses` row with **`Category = "Other"`** linked via `PenaltyId`.
+    4. `"AddTenantInvoice"` (**Tenant target only**): forces `Type = "Addition"`, creates a new `Penalty Adjustment` invoice (`OriginalAmount = Amount, AdjustmentTotal = 0m`) and links `Penalty.InvoiceId`.
+- `BanService` (`IssueBanAsync` / `LiftBanAsync`):
+  - Enforces **Ban-Requires-Penalty** prerequisite (`Type != "Ban"`), blocks banning Admins, blocks banning from `Resolved` complaints, blocks overlapping active bans (`409`), enforces UTC future `BanEndAt` for temporary bans, updates `Users` + `Penalty`, evicts `UserAuthCache`, and queues email notifications via `IBackgroundNotificationQueue`.
 
 **Backend Controllers & API Endpoints (`ComplaintsController`, `PenaltiesController`, `BansController`):**
 | Method | Route | Roles | Summary |
 |---|---|---|---|
 | `POST` | `/api/complaints` | T,L | Files a complaint on a lease the caller participates in |
-| `GET` | `/api/complaints/mine` | T,L | Lists caller's submitted complaints & statuses |
-| `GET` | `/api/admin/complaints` | A | Lists all complaints (`?status=&filedBy=&district=`) with Lease, Property & Parties names |
+| `GET` | `/api/complaints/mine` | T,L | Lists caller's complaints (`?direction=FiledByMe|FiledAgainstMe&page=&pageSize=`) |
+| `GET` | `/api/complaints/my-leases` | T,L | Lists eligible leases for filing a complaint |
+| `GET` | `/api/admin/complaints` | A | Lists all complaints (`?status=&filedBy=&district=&search=&involvedUserId=`) |
 | `PATCH` | `/api/admin/complaints/{id}/status` | A | Updates complaint status (`In Progress`, `Resolved`, `Dismissed`) and assigns `Admin_ID` |
-| `POST` | `/api/admin/penalties` | A | Imposes Direct or Complaint-based financial penalty (`Addition`/`Deduction`) via EF Core transaction |
-| `GET` | `/api/admin/penalties` | A | Lists all penalties (`?recipientRole=&type=&source=Direct|Complaint`) |
+| `POST` | `/api/admin/penalties` | A | Imposes Direct or Complaint-based penalty (`Addition`/`Deduction`, `Amount >= 0.01`) |
+| `GET` | `/api/admin/penalties` | A | Lists all penalties (`?recipientRole=&type=&source=Direct|Complaint&search=`) |
+| `GET` | `/api/admin/penalties/tenant-targets/{tenantId}` | A | Lists unpaid Tenant invoices/leases for complaint-linked penalty actions |
 | `GET` | `/api/penalties/mine` | T,L | Lists authenticated user's received penalties (financial & ban history) |
-| `POST` | `/api/admin/bans` | A | Bans a Tenant or Landlord (Temporary or Permanent; optional `ComplaintId`) via EF Core transaction |
+| `POST` | `/api/admin/bans` | A | Bans a Tenant or Landlord (Temporary UTC ISO / Permanent; optional `ComplaintId`) |
 | `GET` | `/api/admin/bans` | A | Lists active bans (`?activeOnly=true`) and historical ban records |
 | `PATCH` | `/api/admin/bans/{userId}/lift` | A | Lifts an active ban early via EF Core transaction |
 
 **Frontend Pages & User Flows:**
-- `Shared/FileComplaintModal` (T,L): select Lease (by Property Address) + issue description.
-- `Shared/MyComplaintsPage` (T,L): status tracker showing filing date, assigned Admin name, and resolution timestamp.
-- `Shared/MyPenaltiesPage` (T,L): transparent history of penalties received, source (`Direct` vs. `Complaint`), linked invoice (for Tenants), and any past ban windows.
-- `Admin/ComplaintsQueuePage` (A): investigation queue with status transitions plus one-click action buttons (`Impose Penalty`, `Ban User`, `Adjust Tenant Invoice`) pre-populated with the complaint & party details.
-- `Admin/PenaltiesManagementPage` (A): full penalties ledger + **`Issue Penalty` Modal** with explicit switch: **Direct Penalty (No Complaint)** vs. **Complaint-Linked**, Recipient picker (by Name & Role), Type (`Addition` / `Deduction`), Amount, optional Lease/Invoice picker (for Tenants), and Reason.
-- `Admin/BansManagementPage` (A): active bans table with countdown/`Ban_End_At` or `Permanent` badge, reason (from `Penalty`), and `Lift Ban` button + **`Issue User Ban` Modal** (`IssueBanModal`) whose user picker excludes Admins, displays each Tenant/Landlord's **prior non-ban penalty count**, disables or validates against banning any user with `0` prior penalties (with a clear tooltip/prompt to impose a financial penalty first), and provides a Temporary (`Ban_End_At`) vs. Permanent toggle, optional Complaint link, and mandatory Reason.
+- `FileComplaintModal` (T,L) & shared `MyComplaintsAndPenaltiesPage.tsx` (T,L — `view="complaints" | "penalties"` with server-side `FiledByMe` / `FiledAgainstMe` tab pagination).
+- `AdminComplaintsPage` / `ComplaintQueueCard` (A): status transitions + `Impose Penalty` & `Ban User` shortcuts.
+- `AdminPenaltiesPage` & `IssuePenaltyModal` (A): locked target user when opened from User Directory; user-scoped complaint dropdown; Direct mode always requires `Amount >= 0.01` (`Addition`/`Deduction`); Complaint-linked mode offers `Penalty with Financial Action` vs `Penalty Record Only` (both requiring `Amount >= 0.01`).
+- `AdminBansPage` & `IssueBanModal` (A): locked target user when opened from User Directory; user-scoped complaint dropdown; prior non-ban penalty prerequisite enforcement; UTC ISO serialization for temporary ban expiry (`banEndAt`).
 
 ---
 
@@ -530,45 +485,45 @@ Every screen, modal, table, chart, and form across `frontend/src/` enforces the 
   - `CloseRequestAsync` (Tenant): confirms repair completion (`Resolved` → `Closed`).
   - **Required EF Core LINQ Cost Projection:** Lists maintenance requests with Tenant Name (projected via `Lease.Application.Tenant`), Property Address, District, Landlord Name, Estimated/Actual Cost, and correlated `RecordedExpense` (sum of `Expenses` linked via `Maintenance_Req_ID` or linked `Service_Order`) without requiring any database view.
 - `InspectionService`:
-  - `CreateInspectionReportAsync` (Landlord): verifies Landlord owns the lease's property and creates one move-out `Inspection_Report` per `Lease_Contract` (enforces 1:1 per lease).
-  - `AddDamageRecordAsync` / `UpdateDamageRecordAsync` / `DeleteDamageRecordAsync` (Landlord): manages itemized `Damage_Record` entries (`Item_No`, `Description`, `Cost`) while the report is not yet finalized (`InvoiceId == null`).
-  - `ConvertDamageToMaintenanceAsync` (Landlord): converts a specific `Damage_Record` `(Report_ID, Item_No)` into a linked `Maintenance_Request` (1:1 per damage item, setting required `LeaseId` from the inspection's lease; `Tenant_ID` is derived via `Lease_Contract -> Rental_Application -> Tenant_ID`) so it can be repaired and logged into Landlord `Expenses`.
+  - `CreateReportAsync` (Landlord): creates one move-out `Inspection_Report` per `Expired`/`Terminated` `Lease_Contract` (1:1).
+  - `AddDamageAsync` / `UpdateDamageAsync` / `DeleteDamageAsync` (Landlord): edits `Damage_Record` rows while unfinalized. Because live `Inspection_Report` has NO `Is_Finalized` column, `IsFinalized` is derived from `InvoiceId != null || HasDepositRefundExpenseAsync(...)` (matching `Expenses` with `Category = 'Other'` and prefix `"Security Deposit Refund (Move-Out Inspection): {Address} — Deposit "`).
+  - `ConvertDamageToMaintenanceAsync` (Landlord): converts a `Damage_Record` into a linked `Maintenance_Request`.
 - `DepositSettlementService`:
-  - **Stored Procedure Deposit Settlement (`FinalizeDepositSettlementAsync` via `dbo.sp_Inspection_FinalizeDeposit`):**
-    - Invokes **`dbo.sp_Inspection_FinalizeDeposit`** via EF Core `SqlQueryRaw<DepositSettlementSpRowDto>` (`20261217100500_AddSpInspectionFinalizeDeposit` + `20261217120000_SyncProgrammabilityUtcAndViews`).
-    - Verifies Landlord owns the inspection's property and `Inspection_Report.Invoice_ID == null` (`409` if already finalized), acquiring `UPDLOCK, HOLDLOCK` row locks.
-    - Sums `Damage_Record.Cost` and compares against `Lease_Contract.Security_Deposit`.
-    - Computes `BalanceBilledToTenant = MAX(0, TotalDamages - SecurityDeposit)` and `DepositToReturnToTenant = MAX(0, SecurityDeposit - TotalDamages)`.
-    - If `BalanceBilledToTenant > 0`: inserts an `Inspection Settlement` Tenant `Invoice` (using UTC `CONVERT(DATE, GETUTCDATE())`, initializing `Original_Amount = BalanceBilledToTenant` and `Adjustment_Total = 0m`) and stamps `Inspection_Report.Invoice_ID`.
-    - Returns the complete settlement breakdown DTO (`SecurityDeposit`, `TotalDamages`, `BalanceBilledToTenant`, `DepositToReturnToTenant`, `SettlementInvoiceId`).
+  - Invokes **`dbo.sp_Inspection_FinalizeDeposit`** on `Expired`/`Terminated` leases. If `BalanceBilledToTenant > 0`, inserts an `Inspection Settlement` Tenant `Invoice` (initializing `Original_Amount` & `Adjustment_Total = 0`) and stamps `Inspection_Report.Invoice_ID`. If `DepositToReturnToTenant > 0`, inserts a read-only Landlord `Expenses` row (`Category = 'Other'`). Returns 8 fields including `RefundExpenseId` & `RefundExpenseCreated`.
 
 **Backend Controllers & API Endpoints (`MaintenanceController`, `InspectionsController`):**
 | Method | Route | Roles | Summary |
 |---|---|---|---|
-| `POST` | `/api/maintenance` | T | Reports a maintenance issue on Tenant's active lease (EF Core ownership validation) |
+| `GET` | `/api/maintenance/my-leases` | T | Lists active leases eligible for maintenance requests |
+| `POST` | `/api/maintenance` | T | Reports a maintenance issue on Tenant's active lease |
 | `GET` | `/api/maintenance/mine` | T | Lists Tenant's maintenance requests & repair status |
+| `GET` | `/api/maintenance/{id}` | T,L,A | Detailed view of a maintenance request |
 | `PATCH` | `/api/maintenance/{id}/close` | T | Confirms resolved repair and sets status to `Closed` |
-| `GET` | `/api/landlord/maintenance` | L | Lists maintenance requests & costs across Landlord's properties via EF Core LINQ |
+| `GET` | `/api/landlord/maintenance` | L | Lists maintenance requests & costs across Landlord's properties |
+| `GET` | `/api/landlord/maintenance/service-orders` | L | Lists linkable service orders for internal resolution |
+| `PATCH` | `/api/landlord/maintenance/{id}` | L | Updates maintenance request details/status |
 | `PATCH` | `/api/landlord/maintenance/{id}/start` | L | Moves request to `In Progress` (+ optional `EstimatedCost`) |
 | `POST` | `/api/landlord/maintenance/{id}/resolve-internal` | L | Links `ServiceOrderId` and records Landlord Expense via **`sp_Maintenance_RecordCost`** |
 | `POST` | `/api/landlord/maintenance/{id}/resolve-external` | L | Records external repair cost directly into Landlord `Expenses` via **`sp_Maintenance_RecordCost`** |
-| `POST` | `/api/landlord/inspections` | L | Creates a move-out inspection report for a lease |
-| `GET` | `/api/inspections/lease/{leaseId}` | T,L,A | Retrieves inspection report, itemized damages & deposit settlement summary |
+| `GET` | `/api/admin/maintenance` | A | Admin oversight list (supports partial substring `?district=`) |
+| `GET` | `/api/landlord/inspections/eligible-leases` | L | Lists `Expired`/`Terminated` leases without an inspection report |
+| `GET` | `/api/landlord/inspections` | L | Lists Landlord's inspection reports |
+| `POST` | `/api/landlord/inspections` | L | Creates a move-out inspection report for an ended lease |
+| `GET` | `/api/tenant/inspections` | T | Lists Tenant's move-out inspection settlements |
+| `GET` | `/api/inspections/{reportId}` | T,L,A | Retrieves inspection report by `reportId` |
+| `GET` | `/api/inspections/lease/{leaseId}` | T,L,A | Retrieves inspection report by `leaseId` |
 | `POST` | `/api/landlord/inspections/{reportId}/damages` | L | Adds an itemized damage record (`Description`, `Cost`) |
 | `PUT` | `/api/landlord/inspections/{reportId}/damages/{itemNo}` | L | Updates an itemized damage record (before settlement) |
 | `DELETE` | `/api/landlord/inspections/{reportId}/damages/{itemNo}` | L | Removes a damage record (before settlement / if not converted) |
 | `POST` | `/api/landlord/inspections/{reportId}/damages/{itemNo}/to-maintenance` | L | Converts a damage item into a `Maintenance_Request` |
 | `POST` | `/api/landlord/inspections/{reportId}/finalize` | L | Finalizes move-out deposit settlement via **`sp_Inspection_FinalizeDeposit`** |
 
-**Frontend Pages & User Flows:**
-- `Tenant/ReportMaintenanceModal` (T): select active lease (by Property Address) + issue description.
-- `Tenant/MyMaintenancePage` (T): status tracker (`Open` → `In Progress` → `Resolved` → `Closed`) with `Confirm & Close` action.
-- `Landlord/MaintenanceBoardPage` (L): Kanban/tabular board filtered by property & status, showing Tenant Name, Property Address, Estimated vs. Actual Cost.
-- `Landlord/ResolveMaintenanceModal` (L): two-tab resolution flow:
-  - **Resolve Internally:** pick or launch a Landlord `Service_Order` → auto-records Expense.
-  - **Resolve Externally:** enter contractor cost, method, and notes → auto-records Expense.
-- `Landlord/MoveOutInspectionPage` (L): select lease → create report → add itemized damages with running sum vs. Security Deposit → one-click `Convert to Maintenance` per item → `Finalize Deposit Settlement` button showing generated shortfall invoice or refundable deposit amount.
-- `Tenant/InspectionSettlementView` (T): read-only itemized damage breakdown, deposit comparison, and direct link to pay any `Inspection Settlement` invoice.
+**Frontend Pages & User Flows (Multi-page architecture):**
+- Tenant Maintenance: `TenantMaintenanceListPage`, `TenantMaintenanceCreatePage`, `TenantMaintenanceDetailPage`.
+- Landlord Maintenance: `LandlordMaintenanceListPage`, `LandlordMaintenanceDetailPage` (inline `MaintenanceResolutionPanel` & `MaintenanceStatusForm`).
+- Admin Maintenance: `AdminMaintenanceListPage` (`/admin/maintenance`).
+- Landlord Inspections: `LandlordInspectionsListPage`, `LandlordInspectionCreatePage`, `LandlordInspectionDetailPage`.
+- Tenant Inspections: `TenantInspectionsListPage`, `TenantInspectionDetailPage` (clearly distinguishes `Unpaid` shortfall invoices vs `Deposit Refunded` / `Settled`).
 
 ---
 
@@ -588,17 +543,18 @@ Every screen, modal, table, chart, and form across `frontend/src/` enforces the 
   - Strictly scoped to the authenticated Landlord's `User_ID`.
   - **Required C# Ownership Validation:** Before saving any `Expense`, validates that any referenced `OrderId`, `MaintenanceReqId` (via `LeaseContract -> RentalApplication -> RentalProperty`), or `PenaltyId` belongs strictly to the same `LandlordId`.
   - Lists all Landlord expenses filtered by `Category` (`Maintenance`, `Service Order`, `Penalty`, `Other`) and date range.
-  - Allows logging, editing, and deleting manual expenses (`Category = "Other"` only; system-generated `Maintenance`, `Service Order`, and `Penalty` expenses are read-only for audit integrity).
-  - Invokes **`sp_Landlord_GetFinancialSummary`** via EF Core (`@Landlord_ID`, optional `@From_Date`, `@To_Date`) for top-level Rent Collected / Overdue / Total Expenses / Net Income, combined with an **EF Core LINQ `.GroupBy(e => e.Category)`** query for category totals (`Count`, `Sum`, `Average`, `Min`, `Max`).
+  - Allows logging, editing, and deleting manual expenses (`Category = "Other"` with null FKs and NOT matching `DepositRefundDescriptionPrefix`; system-generated `Maintenance`, `Service Order`, `Penalty`, deposit-refund, and complaint-linked penalty expenses are read-only).
+  - Invokes **`sp_Landlord_GetFinancialSummary`** via EF Core (with EF Core fallback on SQL `2812`) for top-level Rent Collected / Overdue / Total Expenses / Net Income, combined with EF Core `.GroupBy(e => e.Category)` stats.
 
 **Backend Controllers & API Endpoints (`ServiceCatalogController`, `ServiceOrdersController`, `LandlordExpensesController`):**
 | Method | Route | Roles | Summary |
 |---|---|---|---|
 | `GET` | `/api/catalog` | T,L,A | Lists active `Service_Package` offerings (`?category=&q=`) |
-| `GET` | `/api/admin/catalog` | A | Lists all catalog packages (including inactive) |
+| `GET` | `/api/admin/catalog` | A | Lists all catalog packages (`?isActive=` supported) |
 | `POST` | `/api/admin/catalog` | A | Creates a new `Service_Package` (`Admin_ID` stamped) |
 | `PUT` | `/api/admin/catalog/{id}` | A | Updates package title, category, description, estimated time, price |
 | `PATCH` | `/api/admin/catalog/{id}/toggle` | A | Activates or deactivates a catalog package |
+| `GET` | `/api/landlord/orders/maintenance-options` | L | Lists linkable maintenance requests for checkout |
 | `POST` | `/api/landlord/orders` | L | Places a `Service_Order` with `items[]` and optional `maintenanceReqId` |
 | `GET` | `/api/landlord/orders` | L | Lists Landlord's service orders with items & EF Core computed `TotalAmount` |
 | `GET` | `/api/landlord/orders/{id}` | L,A | Order details, line items, linked maintenance request (if any) |
@@ -607,23 +563,18 @@ Every screen, modal, table, chart, and form across `frontend/src/` enforces the 
 | `POST` | `/api/landlord/expenses` | L | Logs a manual Landlord property expense (`Category = Other`) |
 | `PUT` | `/api/landlord/expenses/{id}` | L | Updates a manual (`Other`) expense |
 | `DELETE` | `/api/landlord/expenses/{id}` | L | Deletes a manual (`Other`) expense |
-| `GET` | `/api/landlord/finance/summary` | L | Calls **`sp_Landlord_GetFinancialSummary`** + EF Core category breakdown |
+| `GET` | `/api/landlord/finance/summary` | L | Calls **`sp_Landlord_GetFinancialSummary`** (`DECIMAL(18,2)`) + EF Core category breakdown |
 
 **Frontend Pages & User Flows:**
-- `Admin/ServiceCatalogPage` (A): full catalog management table with category filter, Add/Edit modal, and Active/Inactive toggle switch.
-- `Landlord/ServiceMarketplacePage` (L): browsable service package cards with shopping-cart drawer, quantity controls, optional Maintenance Request selector (by Property Address & Issue), and `Place Order` checkout.
-- `Landlord/MyServiceOrdersPage` (L): order history with status progression buttons (`Confirm`, `Start`, `Mark Completed`, `Cancel`) and computed totals.
-- `Tenant/BrowseServicesPage` (T): clean read-only catalog browser showing available platform service packages and estimated times.
-- `Landlord/ExpensesManagerPage` (L): category summary pills (`Maintenance`, `Service Order`, `Penalty`, `Other`), date-range filter, expense ledger, and `Log Manual Expense` modal.
-- `Landlord/FinancialSummaryPage` (L): KPI cards (`Rent Collected`, `Overdue Balance`, `Total Expenses`, `Net Income`) + category breakdown pie chart.
+- `AdminServiceCatalogPage` (A), `LandlordServiceMarketplacePage` (L), `LandlordServiceOrdersPage` (L), `TenantBrowseServicesPage` (T), `LandlordExpensesPage` (L), `LandlordFinancialSummaryPage` (L).
 
 ---
 
 ### Module 9 — GUI Analytics & Statistical Reporting (10 Managerial + 4 Detailed Reports)
 
-All reports are computed live via **EF Core LINQ projections & aggregations** over the 25 base tables (plus the 3 active rating views for M5) and rendered directly in the React GUI using `KpiCard`, `ChartCard` (Recharts), and `DataTable` (group-by, multi-column sort, filter, CSV export).
+All reports are computed live via **EF Core LINQ projections & aggregations** over the 25 base tables (plus the 3 rating views for M5 and `sp_Landlord_GetFinancialSummary` for D2), support **server-side CSV export (`?format=csv`)**, and render directly in the React GUI using `StatCard`, `ChartCard` (Recharts), and `DataTable`.
 
-**Backend Services (`ManagerialReportServiceA`, `ManagerialReportServiceB`, `DetailedReportServiceC`) & Endpoints (`ReportsController`):**
+**Backend Services (`ManagerialReportService`, `DetailedReportService`) & Endpoints (`ReportsController`):**
 
 #### A. Managerial Statistical Reports (10 Reports — Exceeds `DB_Project.pdf` minimum of 8)
 | # | Endpoint (`GET`) | Roles | EF Core LINQ Numeric Metrics (Min / Max / Avg / Count / Sum) & Visual |
@@ -642,15 +593,15 @@ All reports are computed live via **EF Core LINQ projections & aggregations** ov
 #### B. Detailed Tabular Reports (4 Reports — Exceeds `DB_Project.pdf` minimum of 3)
 | # | Endpoint (`GET`) | Roles | Grouping, Sorting & Columns Displayed in GUI `DataTable` |
 |---|---|---|---|
-| **D1** | `/api/admin/reports/detailed/district-invoices` | A | EF Core LINQ grouped by `District` → `Invoice Status` → `Invoice Type`; Invoice Count, Original Total, Net Adjustments, Billed Total, Paid Total, Balance Due; sortable & filterable by District/Date |
+| **D1** | `/api/admin/reports/detailed/district-invoices` | A | EF Core LINQ grouped by `District` → `Invoice Status` → `Invoice Type`; Invoice Count, `BilledTotal`, `PaidTotal`, `BalanceDue`; sortable, filterable & CSV exportable |
 | **D2** | `/api/landlord/reports/detailed/property-statement` | L | EF Core LINQ grouped by `Property Address` → `Year-Month`; Rent Collected, Maintenance Expenses, Service Order Expenses, Penalty/Other Expenses, Net Cash Flow; filterable by date range & property |
 | **D3** | `/api/reports/detailed/maintenance-audit` | L,A | Scoped to own properties for `L` / all properties for `A`; EF Core LINQ grouped by `Property Address` → `Status`; Tenant Name, Request Date, Resolved Date, Resolution Days, Method, Estimated Cost, Actual Cost, Recorded Expense |
 | **D4** | `/api/admin/reports/detailed/governance-ledger` | A | EF Core LINQ grouped by `Recipient Role` → `Penalty Type` (`Addition`, `Deduction`, `Ban`) → `Source` (`Direct`, `Complaint`); Recipient Name, Reason, Amount or Ban Period Summary, Status, Issued Date, Property Address |
 
 **Frontend Pages:**
-- `Admin/ManagerialDashboardPage` (A): executive dashboard organized in 2 sections (Operations & Market M1–M5; Maintenance, Finance & Governance M6–M10) with refresh button and date filters.
-- `Admin/DetailedReportsPage` (A): tabbed report studio (`District Invoices D1`, `Maintenance Audit D3`, `Governance Ledger D4`) with group-by toggles, multi-column sorting, search filters, and one-click CSV export.
-- `Landlord/LandlordReportsPage` (L): Landlord financial KPIs + tabbed detailed tables (`Property Statement D2`, `Maintenance Audit D3`) with date-range filters and CSV export.
+- `AdminManagerialReportsPage` (A): executive dashboard (M1–M10) with refresh, date filters, and server-side CSV export.
+- `AdminDetailedReportsPage` (A): tabbed report studio (`District Invoices D1`, `Maintenance Audit D3`, `Governance Ledger D4`) with group-by toggles, sorting, search filters, and CSV export.
+- `LandlordReportsPage` (L): Landlord financial KPIs + tabbed detailed tables (`Property Statement D2`, `Maintenance Audit D3`) with date-range filters and CSV export.
 
 ---
 
@@ -659,14 +610,15 @@ All reports are computed live via **EF Core LINQ projections & aggregations** ov
 ### 5.1 Balanced Workload Matrix
 Every member owns a strictly equal vertical slice combining **Backend Controllers + EF Core Services/Transactions/Validations + SP Integration + React Pages + Final Submission Deliverables**.
 
+> **Current Implementation Inventory:** Across the implemented repo, there are **28 controllers (145 action methods / 149 `[Http*]` route bindings)**, **31 backend services & background workers** (`26` in `Services/Implementations/`, `EmailService`, `4` hosted services in `Services/BackgroundJobs/`), **16 EF Core migrations + `Database/Sync_All_Stored_Procedures.sql`** deploying **7 Stored Procedures, 4 Database Views, and 3 Triggers**, and **54 `*Page.tsx` + 12 `*Modal.tsx` frontend components (66 screens/modals)**. DI is registered centrally in `Extensions/ServiceCollectionExtensions.AddApplicationServices()`, and routes are organized by role in `frontend/src/routes/{publicRoutes,tenantRoutes,landlordRoutes,adminRoutes}.tsx`.
+
 | Metric | Member 1 | Member 2 | Member 3 | Member 4 | Total |
 |---|---:|---:|---:|---:|---:|
 | **Owned Modules** | M0 (Core Shell) + M1 + M6 | M2 + M3 + M9 (M1–M5, D1) | M4 + M5 + M9 (M6–M10, D2) | M7 + M8 + M9 (D3, D4) | 10 |
-| **API Endpoints** | 19 (+ Core Auth/Ban Middleware & Shell) | 28 (+ 6 Report Endpoints) | 27 (+ 6 Report Endpoints) | 28 (+ 2 Report Endpoints + Export) | **102** |
-| **Backend Services / Jobs** | 7 (`Auth`, `Profile`, `UserMgmt`, `Complaint`, `Penalty`, `Ban`, `BanExpiryJob`) | 7 (`PropertyDiscovery`, `LandlordProperty`, `Moderation`, `Amenity`, `Viewing`, `Review`, `ReportA`) | 8 (`Application`, `Lease`, `Occupant`, `TenantDir`, `LeaseJob`, `TenantInvoice`, `Payment`, `AdminInvoice` + `ReportB`) | 7 (`Maintenance`, `Inspection`, `Deposit`, `Catalog`, `Order`, `Expense`, `ReportC`) | **29** |
-| **EF Core SP Migrations & Integrations (5 SPs)** | Empty `InitialBaseline` migration (records existing 25 tables cleanly without recreating them) | **1 Simple SP Migration + Integration:** `AddSpPropertySearch` (`sp_Property_Search`) + 3 Rating Views | **1 Simple + 1 Complex SP Migrations + Integration:** `AddSpTenantGetInvoices` (`sp_Tenant_GetInvoices`), `AddSpApplicationApprove` (`sp_Application_Approve`) | **1 Simple + 1 Complex SP Migrations + Integration:** `AddSpLandlordGetFinancialSummary` (`sp_Landlord_GetFinancialSummary`), `AddSpMaintenanceRecordCost` (`sp_Maintenance_RecordCost`) | **Baseline + 5 SP Migrations** (3 Simple + 2 Complex) |
-| **Migrated EF Core Logic Owned** | 3-step Login ban check + On-demand & Scheduled auto-unban + Ban-Requires-Penalty prerequisite + `PenaltyService`/`BanService` tx + `BanCheckMiddleware` | `PropertyModeration` complaint-count LINQ + Reviews eligibility LINQ + M1–M5 & D1 LINQ | `AdminInvoiceService` adjust tx + `Invoice` original-amount init + `Occupant` LINQ + `Invoice` balance LINQ + M6–M10 & D2 LINQ | `DepositSettlement` finalize tx + `Maintenance` lease validation + `Expense` owner validation + `Order` totals & `Maintenance` cost LINQ + D3/D4 LINQ | **100% Covered** |
-| **Frontend Pages / Modals** | 13 (+ 4 Layouts & Auth/Ban Guards) | 14 (+ Shared `DataTable` & `EntitySelect`) | 14 (+ M6–M10 Widgets & D2 Tab) | 14 (+ Shared `ChartCard` & CSV Export) | **55** |
+| **API Endpoints (Implemented)** | Auth, Users, AdminUsers, Complaints, Penalties, Bans | Properties, Landlord/AdminProperties, Amenities, Viewings, Landlord/AdminViewings, Reviews, Reports M1–M5/D1 | Applications, LandlordApplications, Leases, AdminLeases, LandlordTenants, Invoices, Payments, AdminInvoices, Reports M6–M10/D2 | Maintenance, Inspections, ServiceCatalog, ServiceOrders, LandlordExpenses, Reports D3/D4 | **145 actions / 149 routes (28 controllers)** |
+| **Backend Services / Jobs** | `Auth`, `User`, `Token`, `Complaint`, `Penalty`, `Ban`, `BanExpiryJob`, `NotificationWorker` | `Property`, `Amenity`, `Viewing`, `ViewingJob`, `Review`, `ManagerialReportService` (M1–M5) | `Application`, `Lease`, `LandlordTenantDirectory`, `LeaseJob`, `TenantInvoice`, `Payment`, `AdminInvoice`, `ManagerialReportService` (M6–M10) | `Maintenance`, `Inspection`, `DepositSettlement`, `ServiceCatalog`, `ServiceOrder`, `LandlordExpense`, `DetailedReportService` (D1–D4) | **31 services/jobs** |
+| **Stored Procedures / Views** | `sp_Refresh_Expired_Bans` | `sp_Property_Search` + `vw_Property_Complaint_Count` + 3 Rating Views | `sp_Tenant_GetInvoices` + `sp_Application_Approve` | `sp_Landlord_GetFinancialSummary` + `sp_Maintenance_RecordCost` + `sp_Inspection_FinalizeDeposit` | **7 SPs + 4 Views + 3 Triggers** |
+| **Frontend Pages / Modals** | Auth, Profile, Admin Users, Complaints, Penalties, Bans | Landing, Properties, Amenities, Viewings, Reviews, Admin Reports (M1–M5, D1) | Applications, Shared Leases, Tenants, Invoices, Payments, Landlord Reports (D2), Admin Reports (M6–M10) | Maintenance, Inspections, Marketplace, Orders, Expenses, Admin Detailed Reports (D3, D4), Landlord Reports (D3) | **54 pages + 12 modals** |
 | **Submission Deliverables** | Schema Report + Cover Page Template | GUI Usability Audit (Zero IDs) + Swagger/API Docs | `ID.txt` + Workload Document + Demo Script | E2E Integration Testing + Final Submission Package & README | **Balanced** |
 
 ---
@@ -675,48 +627,48 @@ Every member owns a strictly equal vertical slice combining **Backend Controller
 
 #### Member 1 — Core Foundation, Security, User Control & Admin Governance
 - **Backend Ownership:**
-  - Core Shell: `Program.cs`, `AppDbContext.cs` (3 ban columns on `Users`, plus `Penalty`/`Invoices`/`Maintenance`/`Expenses` columns), `Migrations/InitialBaseline` (empty EF Core baseline migration), `Security/*` (including removing plaintext fallback in `TokenService.cs`), `Middleware/{ExceptionHandlingMiddleware,BanCheckMiddleware}.cs`, `DTOs/Common/*`
-  - Controllers: `AuthController`, `UsersController`, `ComplaintsController`, `PenaltiesController`, `BansController`
-  - Services: `AuthService`, `ProfileService`, `UserManagementService`, `ComplaintService`, `PenaltyService`, `BanService`, `BanExpiryBackgroundService`
-  - **Key EF Core Tasks:** Implement 2-step `LoginAsync` (credentials first → Permanent/Temporary ban block → on-demand auto-unban of expired temporary bans → JWT); implement `BanCheckMiddleware` (3-column `Users` check + on-demand auto-unban); `ProfileService` FullName/Age LINQ; `PenaltyService.ImposePenaltyAsync` transaction (Direct or Complaint, Tenant invoice vs. Landlord Expense + Tenant invoice ownership check); `BanService.BanUserAsync` (strict **Ban-Requires-Penalty** prerequisite check, block banning Admins, block overlapping active bans, atomic `Penalty` ban insert + 3-column `Users` update) & `LiftBanAsync`; `BanExpiryBackgroundService` scheduled 5-minute auto-unban job.
+  - Core Shell: `Program.cs`, `AppDbContext.cs` (aligned strictly to live `db86726`), `Extensions/ServiceCollectionExtensions.cs`, `Services/Implementations/TokenService.cs` (strict PBKDF2), `Security/*`, `Middleware/{GlobalExceptionHandler,BanCheckMiddleware}.cs`, `DTOs/Common/*`
+  - Controllers: `AuthController`, `UsersController`, `AdminUsersController`, `ComplaintsController`, `PenaltiesController`, `BansController`
+  - Services: `AuthService`, `UserService`, `TokenService`, `ComplaintService`, `PenaltyService`, `BanService`, `BanExpiryBackgroundService`, `BackgroundNotificationWorker`
+  - **Key EF Core Tasks:** 2-step `LoginAsync` (credentials first → Permanent/Temporary ban block → on-demand auto-unban of expired temporary bans → JWT); `BanCheckMiddleware` (JWT `jti` revocation + 3-column `Users` check + on-demand auto-unban); `UserService` (`FName`/`LName`/`Phone`/`DOB` updates, immutable `UserName`, Admin-only creation); `PenaltyService.CreatePenaltyAsync` transaction (Direct or Complaint, enforcing `Amount >= 0.01`, Tenant invoice vs. Landlord Expense); `BanService.IssueBanAsync` (strict **Ban-Requires-Penalty** prerequisite, block banning Admins, block overlapping active bans, atomic `Penalty` ban insert + 3-column `Users` update) & `LiftBanAsync`; `BanExpiryBackgroundService` scheduled auto-unban job.
 - **Frontend Ownership:**
   - Shell: `src/services/apis/client.ts`, `src/contexts/*`, `src/layouts/*`, `src/components/{StatusBadge,ConfirmDialog,ToastContainer}.tsx`, `src/components/modal/BaseModal.tsx`
-  - Pages: `src/pages/auth/*` (including Permanent vs. Temporary `Ban_End_At` login banners), `src/pages/shared/{profile,complaints}/*`, `src/pages/admin/{users,complaints,penalties,bans}/*` (including `IssueBanModal` displaying prior penalty count & disabling users with 0 penalties)
+  - Pages: `src/pages/auth/*` (including Permanent vs. Temporary `Ban_End_At` login banners), `src/pages/shared/{profile,complaints}/*`, `src/pages/admin/{users,complaints,penalties,bans}/*` (including `IssueBanModal` & `IssuePenaltyModal` with locked target user and user-scoped complaint dropdown)
 - **Submission Deliverables:** Final Database Schema Report (corrected EER diagram + relational schema diagram with PKs, FKs, and constraints) + Cairo University Cover Page template for all reports.
 
 #### Member 2 — Property Discovery, Moderation, Amenities, Viewings, Reviews & Reports Part A
 - **Backend Ownership:**
-  - Migrations: `Migrations/AddSpPropertySearch` (deploys **`sp_Property_Search`** via `migrationBuilder.Sql(...)`)
-  - Controllers: `PropertiesController`, `AmenitiesController`, `ViewingsController`, `ReviewsController`, `ReportsPartAController`
-  - Services: `PropertyDiscoveryService` (integrates **`sp_Property_Search`**), `LandlordPropertyService`, `PropertyModerationService`, `AmenityService`, `ViewingService`, `ReviewService`, `ManagerialReportServiceA` (M1–M5 + D1)
-  - **Key EF Core Tasks:** Author & apply `AddSpPropertySearch` EF Core Migration and integrate `sp_Property_Search`; implement `PropertyModerationService` flagged-properties complaint count LINQ aggregation & Force-Delist transaction; implement 3-way Review eligibility checks & ratings via the 3 retained rating views; implement EF Core LINQ reports M1–M5 and Detailed Report D1.
+  - Database Objects: `dbo.sp_Property_Search` + `dbo.vw_Property_Complaint_Count` + 3 Rating Views
+  - Controllers: `PropertiesController`, `LandlordPropertiesController`, `AdminPropertiesController`, `AmenitiesController`, `ViewingsController`, `LandlordViewingsController`, `AdminViewingsController`, `ReviewsController`, `ReportsController` (M1–M5, D1)
+  - Services: `PropertyService` (unifies discovery, landlord CRUD & moderation, integrates **`sp_Property_Search`**), `AmenityService`, `ViewingService`, `ViewingLifecycleBackgroundService`, `ReviewService`, `ManagerialReportService` (M1–M5), `DetailedReportService` (D1)
+  - **Key EF Core Tasks:** Integrate `sp_Property_Search`; `PropertyService` flagged-properties aggregation via `dbo.vw_Property_Complaint_Count` (with EF Core LINQ fallback) & Force-Delist transaction; 3-way Review upsert/delete/eligibility checks & UTC `Z` serialization; EF Core LINQ reports M1–M5 and Detailed Report D1.
 - **Frontend Ownership:**
   - Shared UI: `src/components/common/DataTable.tsx`, `src/components/card/StatCard.tsx`
-  - Pages: `src/pages/landing/*`, `src/pages/admin/{properties,amenities,viewings,reports}/*`, `src/pages/landlord/{properties,viewings,reviews}/*`, `src/pages/tenant/{viewings,reviews}/*` (`AdminManagerialReportsPage` M1–M5 & `D1`)
-- **Submission Deliverables:** Cross-app GUI Usability & Operation-Oriented Audit (verifying zero raw IDs shown to users and consistent naming across all 55 screens) + API Swagger/Postman collection export.
+  - Pages: `src/pages/landing/*`, `src/pages/admin/{properties,amenities,viewings,reports}/*`, `src/pages/landlord/{properties,viewings,reviews}/*`, `src/pages/tenant/{viewings,reviews}/*` (`AdminManagerialReportsPage` M1–M5 & `AdminDetailedReportsPage` D1)
+- **Submission Deliverables:** Cross-app GUI Usability & Operation-Oriented Audit (verifying zero raw IDs shown to users and consistent naming across all 54 pages + 12 modals) + API Swagger/Postman collection export.
 
 #### Member 3 — Rental Applications, Leases, Co-Occupants, Tenant Billing & Reports Part B
 - **Backend Ownership:**
-  - Migrations: `Migrations/AddSpApplicationApprove` (deploys **`sp_Application_Approve`**) and `Migrations/AddSpTenantGetInvoices` (deploys **`sp_Tenant_GetInvoices`**) via `migrationBuilder.Sql(...)`
-  - Controllers: `ApplicationsController`, `LeasesController`, `OccupantsController`, `LandlordTenantsController`, `InvoicesController`, `PaymentsController`, `AdminInvoicesController`, `ReportsPartBController`
-  - Services: `ApplicationService` (integrates **`sp_Application_Approve`**), `LeaseService`, `OccupantService`, `LandlordTenantDirectoryService`, `LeaseLifecycleBackgroundService`, `TenantInvoiceService` (integrates **`sp_Tenant_GetInvoices`**), `PaymentService`, `AdminInvoiceService`, `ManagerialReportServiceB` (M6–M10 + D2)
-  - **Key EF Core Tasks:** Author & apply `AddSpApplicationApprove` and `AddSpTenantGetInvoices` EF Core Migrations and integrate both SPs; implement `AdminInvoiceService.AdjustInvoiceAsync` EF Core transaction (signed +/- adjustment, recalculating `Status`, logging `Penalty` audit row); enforce `OriginalAmount = AmountToPay` / `AdjustmentTotal = 0m` initialization on all new invoices; implement `OccupantService` FullName/Age LINQ; implement EF Core invoice balance & payment refund transactions; implement EF Core LINQ reports M6–M10 and Detailed Report D2.
+  - Database Objects: `dbo.sp_Application_Approve` and `dbo.sp_Tenant_GetInvoices`
+  - Controllers: `ApplicationsController`, `LandlordApplicationsController`, `LeasesController`, `AdminLeasesController`, `LandlordTenantsController`, `InvoicesController`, `PaymentsController`, `AdminInvoicesController`, `ReportsController` (M6–M10, D2)
+  - Services: `ApplicationService` (integrates **`sp_Application_Approve`**), `LeaseService` (includes co-occupants management), `LandlordTenantDirectoryService`, `LeaseLifecycleBackgroundService` (hourly), `TenantInvoiceService` (integrates **`sp_Tenant_GetInvoices`**), `PaymentService`, `AdminInvoiceService`, `ManagerialReportService` (M6–M10), `DetailedReportService` (D2)
+  - **Key EF Core Tasks:** Integrate `sp_Application_Approve` and `sp_Tenant_GetInvoices`; enforce `CK_Lease_Contract_Status` (`Active`, `Expired`, `Terminated`, `Renewed`) & `OriginalAmount = AmountToPay` / `AdjustmentTotal = 0m` initialization on all new invoices; co-occupant FullName/Age LINQ (editable by Tenant, Landlord & Admin); invoice payment & refund transactions; EF Core LINQ reports M6–M10 and Detailed Report D2.
 - **Frontend Ownership:**
   - Pages: `src/pages/tenant/{applications,invoices}/*`, `src/pages/landlord/{applications,payments,tenants}/*`, `src/pages/shared/leases/*`, `src/pages/admin/invoices/*`, `src/pages/landlord/finances/LandlordReportsPage.tsx` (`D2`), `src/pages/admin/reports/AdminManagerialReportsPage.tsx` (`M6–M10`)
 - **Submission Deliverables:** `ID.txt` (team & member roster), Workload Distribution Document (explicitly listing every file/endpoint/page owned by each member for individual grading), and Live Demo Script covering all 3 roles + business rules.
 
 #### Member 4 — Maintenance, Move-Out Inspections, Service Marketplace, Expenses & Reports Part C
 - **Backend Ownership:**
-  - Migrations: `Migrations/AddSpMaintenanceRecordCost` (deploys **`sp_Maintenance_RecordCost`**) and `Migrations/AddSpLandlordGetFinancialSummary` (deploys **`sp_Landlord_GetFinancialSummary`**) via `migrationBuilder.Sql(...)`
-  - Controllers: `MaintenanceController`, `InspectionsController`, `ServiceCatalogController`, `ServiceOrdersController`, `LandlordExpensesController`, `ReportsPartCController`
-  - Services: `MaintenanceService` (integrates **`sp_Maintenance_RecordCost`**), `InspectionService`, `DepositSettlementService`, `ServiceCatalogService`, `ServiceOrderService`, `LandlordExpenseService` (integrates **`sp_Landlord_GetFinancialSummary`**), `DetailedReportServiceC` (D3 & D4)
-  - **Key EF Core Tasks:** Author & apply `AddSpMaintenanceRecordCost` and `AddSpLandlordGetFinancialSummary` EF Core Migrations and integrate both SPs; implement `DepositSettlementService.FinalizeDepositSettlementAsync` EF Core transaction (summing damages, computing shortfall/refund, generating `Inspection Settlement` invoice with `OriginalAmount` initialized, linking `Inspection_Report.Invoice_ID`); implement `MaintenanceService` Tenant lease ownership validation & cost breakdown LINQ; implement `ServiceOrderService` order-total LINQ & completion-to-expense logic; implement `LandlordExpenseService` Landlord ownership validation (order/maintenance/penalty) & category `.GroupBy()` LINQ; implement Detailed Reports D3 & D4.
+  - Database Objects: `dbo.sp_Maintenance_RecordCost`, `dbo.sp_Inspection_FinalizeDeposit`, and `dbo.sp_Landlord_GetFinancialSummary`
+  - Controllers: `MaintenanceController`, `InspectionsController`, `ServiceCatalogController`, `ServiceOrdersController`, `LandlordExpensesController`, `ReportsController` (D3, D4)
+  - Services: `MaintenanceService` (integrates **`sp_Maintenance_RecordCost`**), `InspectionService` (derived `IsFinalized`), `DepositSettlementService` (integrates **`sp_Inspection_FinalizeDeposit`**), `ServiceCatalogService`, `ServiceOrderService`, `LandlordExpenseService` (integrates **`sp_Landlord_GetFinancialSummary`** with SQL `2812` fallback), `DetailedReportService` (D3 & D4)
+  - **Key EF Core Tasks:** Integrate `sp_Maintenance_RecordCost`, `sp_Inspection_FinalizeDeposit` (inserting settlement invoice on shortfall OR Landlord refund expense on deposit return), and `sp_Landlord_GetFinancialSummary` (`DECIMAL(18,2)`); `MaintenanceService` Tenant lease ownership validation & partial district search; `ServiceOrderService` order-total LINQ & completion-to-expense logic; `LandlordExpenseService` ownership validation & category `.GroupBy()` LINQ; Detailed Reports D3 & D4.
 - **Frontend Ownership:**
   - Shared UI: `src/components/card/ChartCard.tsx`, `src/utils/csvExport.ts`
-  - Pages: `src/pages/{tenant,landlord,admin}/maintenance/*`, `src/pages/{tenant,landlord}/inspections/*`, `src/pages/{admin,landlord,tenant}/services/*`, `src/pages/landlord/{expenses,finances}/*`, `src/pages/admin/reports/AdminDetailedReportsPage.tsx`, `src/pages/landlord/finances/LandlordReportsPage.tsx` (`D3`, `D4`)
-- **Submission Deliverables:** End-to-end integration test pass (verifying Direct Penalties, Bans, Invoice Adjustments, Tenant-only Invoices, Landlord-only Expenses, Maintenance-to-Expenses, all 5 SPs, and all 14 reports) + Final Soft-Copy Submission Archive & `README.md`.
+  - Pages: `src/pages/{tenant,landlord,admin}/maintenance/*`, `src/pages/{tenant,landlord}/inspections/*`, `src/pages/{admin,landlord,tenant}/services/*`, `src/pages/landlord/{expenses,finances}/*`, `src/pages/admin/reports/AdminDetailedReportsPage.tsx` (`D3`, `D4`), `src/pages/landlord/finances/LandlordReportsPage.tsx` (`D2`, `D3`)
+- **Submission Deliverables:** End-to-end integration test pass (verifying Direct/Complaint Penalties, Bans, Tenant-only Invoices, Landlord-only Expenses, Maintenance-to-Expenses, all 7 SPs, 4 views, and all 14 reports) + Final Soft-Copy Submission Archive & `README.md`.
 
-> **Shared-File Merge Rule:** Only `Program.cs` (DI lines) and `src/routes/AppRoutes.tsx` are touched by multiple members. Each member registers their own services via a dedicated extension method (`AddMember1Services()`, `AddMember2Services()`, `AddMember3Services()`, `AddMember4Services()`) and their own route array (`member1Routes`, `member2Routes`, `member3Routes`, `member4Routes`), eliminating Git merge conflicts.
+> **Shared-File Structure Note:** All backend services are registered centrally in `Extensions/ServiceCollectionExtensions.AddApplicationServices()`, and frontend routes are split by role in `frontend/src/routes/{publicRoutes,tenantRoutes,landlordRoutes,adminRoutes}.tsx`.
 
 ---
 
@@ -765,7 +717,7 @@ flowchart TD
 **Key Integration Handshakes:**
 1. **Day 1 Unblock:** Member 1 pushes updated `AppDbContext` entity properties (for Users/Penalty/Invoices/Maintenance/Expenses) so Members 2, 3, and 4 compile cleanly in parallel.
 2. **Phase 2 Handshake:** Member 3's `sp_Application_Approve` depends on `Available` properties from Member 2; Member 4's Maintenance flow depends on `Active` leases from Member 3.
-3. **Phase 3 Handshake:** Member 1's `PenaltyService` calls Member 3's `AdminInvoiceService.AdjustInvoiceInternalAsync` when adjusting an existing Tenant invoice; Member 1's Landlord Penalty flow and Member 4's Maintenance/Order flows write to Landlord `Expenses`, immediately reflected in Member 4's Expenses screen and `sp_Landlord_GetFinancialSummary`.
+3. **Phase 3 Handshake:** `PenaltyService.CreatePenaltyAsync` updates `Invoices` directly for complaint-linked `DecreaseTenantInvoice` / `AddTenantInvoice` actions (preserving `Original_Amount`, `Adjustment_Total`, `Last_Adjusted_By`, `Last_Adjusted_At`, `Adjustment_Notes`) and inserts `Expenses` for Landlord `Addition` / `LandlordExpense` penalties, immediately reflected in Landlord Expenses and `sp_Landlord_GetFinancialSummary`.
 
 ---
 
@@ -778,12 +730,12 @@ This checklist maps **100%** of the official `DB_Project.pdf` evaluation criteri
 | **User Support** | 5% | Multiple user types supported | 3 authenticated roles (`Tenant`, `Landlord`, `Admin`) + Public browsing | M1 |
 | | | No hardcoded passwords; stored in DB; encrypted recommended | PBKDF2-HMAC-SHA512 hashed passwords via `PasswordHasher<User>` stored in `Users.Password` (plaintext fallback removed) | M1 |
 | | | Individual username & password; Sign Up, Login, Logout, Change Password | Full Auth module (`RegisterPage`, `LoginPage`, Logout token revocation, `ChangePasswordPage`) | M1 |
-| | | First Admin created manually & can change password; Admin creates other Admins through app | Seeded Admin changes password via `ChangePasswordPage`; `POST /api/users/admin` + `CreateUserModal` creates additional Admins & Landlords | M1 |
-| **System Functionality** | 50% | Comprehensive features for all user types; NO direct DB access after completion | 102 API endpoints + 55 React screens/modals covering all 25 EER entities end-to-end | All |
-| | | **At least 5 Stored Procedures used in the app (3 simple + 2 complex)** | **Exactly 5 self-contained Stored Procedures deployed via EF Core Migrations (`Update-Database`) and invoked by Backend Services** — **3 Simple** (`sp_Property_Search`, `sp_Tenant_GetInvoices`, `sp_Landlord_GetFinancialSummary`) + **2 Complex** (`sp_Application_Approve`, `sp_Maintenance_RecordCost`) | M2, M3, M4 |
-| **Reporting Facility** | 10% | **At least 8 Managerial statistical reports** (numeric stats: min, max, avg, count, sum) rendered in GUI | **10 Managerial Reports (M1–M10)** computed via EF Core LINQ and rendered live in `Admin/ManagerialDashboardPage` with KPI cards & Recharts visuals | M2 (M1–M5), M3 (M6–M10) |
-| | | **At least 3 Detailed statistical reports** (tabular with group-by, sorting, filtering) rendered in GUI | **4 Detailed Reports (D1–D4)** computed via EF Core LINQ and rendered live in `DataTable` with group-by, sorting, filtering & CSV export | M2 (D1), M3 (D2), M4 (D3–D4) |
-| **GUI Quality** | 10% | Hide DB internals; **display Names instead of IDs** everywhere; **operation-oriented** interface | `EntitySelect` name pickers, full display DTOs (`TenantName`, `LandlordName`, `PropertyAddress`, `PackageTitle`), task-based role sidebars | M2 (Audit) + All |
+| | | First Admin created manually & can change password; Admin creates other Admins through app | Seeded Admin changes password via `ChangePasswordPage`; `POST /api/users/admin` & `POST /api/admin/users/admin` + `CreateAdminModal` / `AdminCreateAdminPage` create additional **Admin** accounts (Tenants & Landlords self-register via Gmail OTP) | M1 |
+| **System Functionality** | 50% | Comprehensive features for all user types; NO direct DB access after completion | 145 actions / 149 routes across 28 controllers + 54 React pages & 12 modals covering all 25 EER entities end-to-end | All |
+| | | **At least 5 Stored Procedures used in the app (3 simple + 2 complex)** | **7 Stored Procedures + 4 Database Views + 3 Triggers** deployed via `Database/Sync_All_Stored_Procedures.sql` & EF Core migrations (`sp_Property_Search`, `sp_Tenant_GetInvoices`, `sp_Landlord_GetFinancialSummary`, `sp_Application_Approve`, `sp_Maintenance_RecordCost`, `sp_Inspection_FinalizeDeposit`, `sp_Refresh_Expired_Bans`) | M2, M3, M4 |
+| **Reporting Facility** | 10% | **At least 8 Managerial statistical reports** (numeric stats: min, max, avg, count, sum) rendered in GUI | **10 Managerial Reports (M1–M10)** computed via EF Core LINQ (`ManagerialReportService`) and rendered live in `AdminManagerialReportsPage` with KPI cards, Recharts visuals & server-side CSV export | M2 (M1–M5), M3 (M6–M10) |
+| | | **At least 3 Detailed statistical reports** (tabular with group-by, sorting, filtering) rendered in GUI | **4 Detailed Reports (D1–D4)** computed via EF Core LINQ (`DetailedReportService`) and rendered live in `DataTable` with group-by, sorting, filtering & server-side CSV export | M2 (D1), M3 (D2), M4 (D3–D4) |
+| **GUI Quality** | 10% | Hide DB internals; **display Names instead of IDs** everywhere; **operation-oriented** interface | `useAdminUsersPicker` & user-scoped pickers, full display DTOs (`TenantName`, `LandlordName`, `PropertyAddress`, `PackageTitle`), task-based role sidebars (`navLinks.ts`) | M2 (Audit) + All |
 | **Individual Role** | Graded Individually | Every member clearly identifies their exact implementation role | Per-member folder ownership, Git commit history & formal Workload Document | M3 (Doc) + All |
 | **Final Delivery Package** | Mandatory | **(1) `ID.txt`** (team & member info) | Prepared & verified against official format | M3 |
 | | | **(2) Workload Document** (items implemented by each member) | Exact mapping of Modules, Controllers, Services, SPs, EF Core logic, Reports & Pages per member | M3 |
@@ -793,28 +745,24 @@ This checklist maps **100%** of the official `DB_Project.pdf` evaluation criteri
 
 ### Pre-Submission Verification Checklist
 - [ ] All 4 team members can log in as Tenant, Landlord, and Admin using real PBKDF2 hashed passwords; pasting a raw DB hash string is rejected.
-- [ ] Admin can create a new Admin and a new Landlord directly from the UI.
-- [ ] Admin can issue a **Direct Penalty** (without a complaint) on both a Tenant (creates/adjusts Invoice) and a Landlord (records Landlord Expense) via EF Core transactions.
-- [ ] Admin can **Ban** a Tenant or Landlord (temporary with `Ban_End_At` or permanent) **only if they have ≥ 1 prior non-ban `Penalty`**, atomically writing `Penalty(Type='Ban', Ban_Status='Active')` and updating `Users(Is_Banned=1, Is_Permanent_Ban, Ban_End_At)`.
+- [ ] Admin can create a new Admin directly from the UI (`CreateAdminModal` / `AdminCreateAdminPage`); Landlords & Tenants self-register via Gmail 6-digit OTP.
+- [ ] Admin can issue a **Direct Penalty** (without a complaint, `Amount >= 0.01` per `CK_Penalty_Amount_ByType`) on both a Tenant (standalone `Penalty` row with `InvoiceId = null`) and a Landlord (records read-only Landlord Expense `Category = "Penalty"` on `Addition`) via EF Core transactions.
+- [ ] Admin can **Ban** a Tenant or Landlord (temporary with UTC ISO `Ban_End_At` or permanent) **only if they have ≥ 1 prior non-ban `Penalty`**, atomically writing `Penalty(Type='Ban', Amount=0, Ban_Status='Active')` and updating `Users(Is_Banned=1, Is_Permanent_Ban, Ban_End_At)`.
 - [ ] Login verifies credentials **first** (`401` on bad password), blocks permanent bans (`USER_BANNED_PERMANENT`) and active temporary bans (`USER_BANNED_TEMPORARY` showing `Ban_End_At`), and **auto-unbans expired temporary bans** both on-demand (login & `BanCheckMiddleware`) and via `BanExpiryBackgroundService`.
-- [ ] Admin can **Increase** and **Decrease** a Tenant invoice cleanly via EF Core transactions with full `Penalty` audit history.
+- [ ] Admin can apply complaint-linked Tenant invoice actions (`AddTenantInvoice` when penalizing a Tenant; `DecreaseTenantInvoice` when penalizing a Landlord) cleanly via EF Core transactions in `PenaltyService` with full `Penalty` audit history.
 - [ ] Zero Landlord invoices and zero Tenant expenses exist anywhere in API or UI.
 - [ ] Resolving a Maintenance Request (internally via Service Order or externally) automatically records the cost in Landlord `Expenses` via `sp_Maintenance_RecordCost`.
-- [ ] All **5 EF Core SP Migrations** (`AddSpPropertySearch`, `AddSpTenantGetInvoices`, `AddSpLandlordGetFinancialSummary`, `AddSpApplicationApprove`, `AddSpMaintenanceRecordCost`) apply cleanly via `Update-Database`, and all **5 Stored Procedures** (3 Simple + 2 Complex) are invoked live by the Backend during the demo.
+- [ ] All **7 Stored Procedures** (`sp_Property_Search`, `sp_Tenant_GetInvoices`, `sp_Landlord_GetFinancialSummary`, `sp_Application_Approve`, `sp_Maintenance_RecordCost`, `sp_Inspection_FinalizeDeposit`, `sp_Refresh_Expired_Bans`), **4 Views**, and **3 Triggers** are synced on `db86726` via `Database/Sync_All_Stored_Procedures.sql` and invoked live by the Backend.
 - [ ] All **10 Managerial Reports** and **4 Detailed Reports** render cleanly in React with charts, group-by, sorting, and filtering.
 - [ ] Zero raw numeric IDs appear in user-facing dropdowns, tables, or cards; every menu is operation-oriented.
 - [ ] Final soft copy contains `ID.txt`, Workload Document, Schema Report (with official Cairo University Cover Page), and runnable Project Source Files.
 
 ---
 
-## 7. Phased Remaining Execution Roadmap (Batches 4–6)
+## 7. Implementation Status & Final Submission Remaining Items
 
-1. **Batch 4 — Module 7 + SP Migration #4 (`sp_Maintenance_RecordCost`):**
-   - **Backend:** `AddSpMaintenanceRecordCost` EF Core migration; `MaintenanceService` + `MaintenanceController` (Tenant lease ownership validation, Landlord start work, `resolve-internal` & `resolve-external` calling `sp_Maintenance_RecordCost` -> `Expenses`, Tenant close); `InspectionService` + `DepositSettlementService` + `InspectionsController` (1:1 move-out report, damage CRUD, `to-maintenance`, transactional `finalize` creating `Inspection Settlement` Tenant invoice when shortfall > 0). Also wire `ServiceOrderService` completion of maintenance-linked orders to `sp_Maintenance_RecordCost`.
-   - **Frontend (Modular `pages/` + `services/apis/` + `types/dtos/` + `*.module.css`):** Tenant Maintenance list/create modal & Move-Out Settlement view; Landlord Maintenance Board, Resolve Maintenance modal (Internal Service Order vs. External Contractor), and Move-Out Inspection + Deposit Settlement workflow.
-2. **Batch 5 — Modules 2–4 Remaining Gaps + SP Migration #5 (`sp_Property_Search`):**
-   - **Backend:** `AddSpPropertySearch` migration wired into `PropertyService.GetAvailableAsync` (with multi-`amenityIds`, sorting); `GET /api/properties/districts`; `GET /api/admin/properties/flagged` + Force-Delist; Amenity `409 Conflict` delete guard; Viewing cross-tenant overlap guard & `?propertyId=` filter; `ReviewService` + `ReviewsController` (3-way Property/Landlord/Tenant reviews + eligibility checks); Co-Occupants Tenant CRUD + `1 + co-occupants <= Max_Occupants`; `LandlordTenantDirectoryService` + `LandlordTenantsController`; `LeaseLifecycleBackgroundService` (daily expiry, monthly rent invoice generation, overdue marking).
-   - **Frontend (Modular `pages/` + `*.module.css`):** District dropdown + multi-amenity filter + sort on Browse Properties; Property Reviews section & Tenant `SubmitReviewModal`; `Admin/FlaggedPropertiesPage`; `Landlord/ReviewsAndRatingsPage` & `RateTenantModal`; `Landlord/TenantsDirectoryPage` & `TenantHistoryPage`; Tenant Co-Occupants interactive editor on Lease Details.
-3. **Batch 6 — Module 9 (14 GUI Reports) + Senior Standards QA + Final Submission:**
-   - **Backend:** `ManagerialReportServiceA` (M1–M5), `ManagerialReportServiceB` (M6–M10), `DetailedReportServiceC` (D1–D4), `ReportsController`, plus full pass verifying `CancellationToken`, pagination caps, IDOR checks, and FluentValidation across all endpoints.
-   - **Frontend:** Shared `DataTable` (group-by, multi-sort, filter, CSV export), `ChartCard` (Recharts), `Admin/ManagerialDashboardPage` (M1–M10), `Admin/DetailedReportsPage` (D1, D3, D4), `Landlord/LandlordReportsPage` (D2, D3), plus `README.md`, `ID.txt`, Workload Doc, Schema Report, and Live Demo Script.
+1. **Completed Code Deliverables (Batches 1–6):**
+   - **Backend:** All 28 controllers (145 actions / 149 routes), 31 services/workers, DataAnnotations + custom attributes validation, `GlobalExceptionHandler`, `BanCheckMiddleware`, 7 Stored Procedures (`Database/Sync_All_Stored_Procedures.sql`), 4 database views (including `vw_Property_Complaint_Count`), 3 triggers, and all 14 GUI reports (M1–M10 + D1–D4) with server-side CSV export are **implemented and aligned to live `db86726`**.
+   - **Frontend:** All 54 pages + 12 modals across Public, Tenant, Landlord, and Admin roles with TanStack Query, RHF + Zod schemas, CSS Modules + Light Theme design tokens, Recharts visuals, Skeleton loading system, and Vitest test suites are **implemented and verified**.
+2. **External University Submission Deliverables (Not in Git Root):**
+   - Prepare final `ID.txt`, formal Workload Distribution Document, Database Schema Report (with official Cairo University cover page & EER/relational diagrams), and Live Demo Script.

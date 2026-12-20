@@ -169,6 +169,7 @@ export const AdminCreateAdminPage: React.FC = () => {
               <input
                 id="admin-dob"
                 type="date"
+                min="1900-01-01"
                 max={getLocalTodayStr()}
                 {...register("dateOfBirth")}
               />

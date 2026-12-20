@@ -278,12 +278,7 @@ export const LandlordExpensesPage: React.FC = () => {
         open={modalOpen}
         editingExpense={editingExpense}
         onClose={() => setModalOpen(false)}
-        onSaved={(_saved, isEdit) => {
-          toast.success(
-            isEdit ? "Manual expense updated successfully." : "Manual expense logged successfully."
-          );
-          void queryClient.invalidateQueries({ queryKey: queryKeys.expenses.all });
-        }}
+        onSaved={() => {}}
       />
 
       <ConfirmModal

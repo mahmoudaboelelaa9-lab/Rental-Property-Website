@@ -120,7 +120,11 @@ const InvoicePayForm: React.FC<PaySectionProps> = ({ detail, onSuccess }) => {
           <button
             type="button"
             className="btn btn-outline btn-sm"
-            onClick={() => setValue("amountPaid", detail.balanceDue, { shouldValidate: true })}
+            onClick={() =>
+              setValue("amountPaid", Math.min(detail.balanceDue, MAX_NUMERIC_VALUE), {
+                shouldValidate: true,
+              })
+            }
           >
             Pay Full Balance
           </button>

@@ -326,6 +326,11 @@ namespace Rental_Property_website.Services.Implementations
                 })
                 .ToListAsync(ct);
 
+            foreach (var review in reviews)
+            {
+                review.CreatedAt = AppClock.AsUtc(review.CreatedAt);
+            }
+
             var myReview = reviews.FirstOrDefault(r => r.LandlordId == landlordId);
 
             var utcNow = DateTime.UtcNow;

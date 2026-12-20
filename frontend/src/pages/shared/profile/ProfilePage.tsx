@@ -13,7 +13,7 @@ import { queryClient } from "../../../hooks/queryClient";
 import { queryKeys } from "../../../hooks/queryKeys";
 import { updateProfileSchema, type UpdateProfileFormValues } from "../../../schemas/userSchemas";
 import { getErrorMessage } from "../../../utils/ErrorHandling";
-import { formatDate } from "../../../utils/Formatter";
+import { formatDate, formatDateTime } from "../../../utils/Formatter";
 import {
   getUserBanTooltip,
   getUserStatusLabel,
@@ -146,6 +146,7 @@ const ProfileEditForm: React.FC<ProfileEditFormProps> = ({ profile }) => {
             <input
               id="profile-dob"
               type="date"
+              min="1900-01-01"
               max={getLocalTodayStr()}
               {...register("dateOfBirth")}
             />
@@ -252,7 +253,7 @@ export const ProfilePage: React.FC = () => {
           {profile.isPermanentBan
             ? " — Permanent ban."
             : profile.banEndAt
-              ? ` — Ends ${formatDate(profile.banEndAt)}.`
+              ? ` — Ends ${formatDateTime(profile.banEndAt)}.`
               : "."}
         </div>
       )}

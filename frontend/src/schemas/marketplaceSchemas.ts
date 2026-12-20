@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { MAX_NUMERIC_VALUE } from "../constants/validation";
+import { getLocalDateOffsetStr } from "../utils/validation";
 
 export const servicePackageSchema = z.object({
   title: z
@@ -26,7 +27,14 @@ export const expenseFormSchema = z.object({
     .number({ invalid_type_error: "Amount must be a valid number." })
     .min(0.01, "Amount must be at least 0.01 EGP.")
     .max(MAX_NUMERIC_VALUE, `Amount cannot exceed ${MAX_NUMERIC_VALUE.toLocaleString()} EGP.`),
-  expenseDate: z.string().trim().min(1, "Expense date is required."),
+  expenseDate: z
+    .string()
+    .trim()
+    .min(1, "Expense date is required.")
+    .refine(
+      (val) => val >= "2000-01-01" && val <= getLocalDateOffsetStr(1),
+      "Expense date must be between 2000-01-01 and tomorrow."
+    ),
   description: z
     .string()
     .trim()

@@ -70,10 +70,10 @@ export const AdminUsersTable: React.FC<AdminUsersTableProps> = ({
                   )}
                 </td>
                 <td>
-                  <span>{u.priorPenaltyCount} total</span>
-                  {u.nonBanPenaltyCount > 0 && (
-                    <div className="field-hint">{u.nonBanPenaltyCount} non-ban</div>
-                  )}
+                  <span>
+                    {u.nonBanPenaltyCount} {u.nonBanPenaltyCount === 1 ? "penalty" : "penalties"}
+                  </span>
+                  {u.nonBanPenaltyCount > 0 && <div className="field-hint">non-ban</div>}
                 </td>
                 <td>
                   {u.reviewCount && u.reviewCount > 0 && u.avgRating != null ? (

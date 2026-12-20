@@ -220,6 +220,18 @@ export const ManagerialPartACharts: React.FC<Props> = ({
                 stackId="a"
                 fill="var(--chart-3)"
               />
+              <Bar
+                dataKey="pendingApprovalCount"
+                name="Pending Approval"
+                stackId="a"
+                fill="var(--chart-4)"
+              />
+              <Bar
+                dataKey="inactiveCount"
+                name="Inactive"
+                stackId="a"
+                fill="var(--chart-5)"
+              />
             </BarChart>
           </ResponsiveContainer>
         )}

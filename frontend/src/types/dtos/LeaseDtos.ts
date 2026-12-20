@@ -1,8 +1,7 @@
-export type LeaseStatus = "Active" | "Pending Termination" | "Expired" | "Terminated" | "Renewed";
+export type LeaseStatus = "Active" | "Expired" | "Terminated" | "Renewed";
 
 export const LEASE_STATUS_OPTIONS: LeaseStatus[] = [
   "Active",
-  "Pending Termination",
   "Expired",
   "Terminated",
   "Renewed",

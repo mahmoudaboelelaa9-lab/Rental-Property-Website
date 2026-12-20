@@ -14,6 +14,7 @@ namespace Rental_Property_website.Services.Interfaces
             int callerUserId,
             string callerRole,
             PaginationParams paging,
+            string? direction = null,
             CancellationToken ct = default);
         Task<List<ComplaintLeaseOptionDto>> GetMyComplaintLeaseOptionsAsync(
             int callerUserId,

@@ -42,6 +42,19 @@ describe("ErrorHandling", () => {
     expect(msg).toContain("Only @gmail.com addresses are allowed.");
   });
 
+  it("prefers specific field error over generic ASP.NET validation detail", () => {
+    const err = makeAxiosError(400, {
+      title: "Validation Failed",
+      detail: "One or more validation errors occurred.",
+      errors: {
+        Amount: ["Penalty amount must be between 0.01 and 1,000,000 EGP."],
+      },
+    });
+
+    const msg = getErrorMessage(err, "Fallback");
+    expect(msg).toBe("Penalty amount must be between 0.01 and 1,000,000 EGP.");
+  });
+
   it("uses fallback message for unknown non-Axios values", () => {
     expect(getErrorMessage(null, "Unable to save changes.")).toBe("Unable to save changes.");
     expect(parseProblemDetails(new Error("Offline failure"), "Fallback").message).toBe(

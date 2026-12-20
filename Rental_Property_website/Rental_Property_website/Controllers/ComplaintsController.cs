@@ -33,13 +33,14 @@ namespace Rental_Property_website.Controllers
         [HttpGet("api/complaints/mine")]
         [Authorize(Roles = "Tenant,Landlord")]
         public async Task<ActionResult<PagedResult<ComplaintItemDto>>> GetMyComplaints(
+            [FromQuery] string? direction = null,
             [FromQuery] PaginationParams? pagination = null,
             CancellationToken ct = default)
         {
             var userId = User.GetRequiredUserId();
             var role = User.GetRole();
             var paging = pagination ?? new PaginationParams();
-            var complaints = await _complaintService.GetMyComplaintsAsync(userId, role, paging, ct);
+            var complaints = await _complaintService.GetMyComplaintsAsync(userId, role, paging, direction, ct);
 
             return Ok(complaints);
         }

@@ -295,6 +295,7 @@ export const RegisterPage: React.FC = () => {
                 <input
                   id="reg-dob"
                   type="date"
+                  min="1900-01-01"
                   max={getLocalTodayStr()}
                   {...registerForm.register("dateOfBirth")}
                 />

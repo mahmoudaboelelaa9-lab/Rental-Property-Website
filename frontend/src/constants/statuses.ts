@@ -6,7 +6,7 @@ export const PROPERTY_STATUSES = [
   "Inactive",
 ] as const;
 
-export const LEASE_STATUSES = ["Active", "Pending Termination", "Expired", "Terminated"] as const;
+export const LEASE_STATUSES = ["Active", "Expired", "Terminated", "Renewed"] as const;
 
 export const VIEWING_STATUSES = ["Scheduled", "Completed", "Cancelled", "No-Show"] as const;
 
@@ -20,13 +20,19 @@ export const INVOICE_STATUSES = [
   "Cancelled",
 ] as const;
 
-export const MAINTENANCE_STATUSES = ["Pending", "In Progress", "Resolved", "Closed"] as const;
+export const MAINTENANCE_STATUSES = ["Open", "In Progress", "Resolved", "Closed"] as const;
 
 export const INSPECTION_STATUSES = ["Pending Settlement", "Settled", "Closed"] as const;
 
-export const COMPLAINT_STATUSES = ["Open", "Under Review", "Resolved", "Dismissed"] as const;
+export const COMPLAINT_STATUSES = ["Open", "In Progress", "Resolved", "Dismissed"] as const;
 
-export const ORDER_STATUSES = ["Pending", "In Progress", "Completed", "Cancelled"] as const;
+export const ORDER_STATUSES = [
+  "Pending",
+  "Confirmed",
+  "In Progress",
+  "Completed",
+  "Cancelled",
+] as const;
 
 export const EXPENSE_CATEGORIES = ["Maintenance", "Service Order", "Penalty", "Other"] as const;
 

@@ -26,7 +26,11 @@ export const governanceApi = {
   },
 
   async getMyComplaintsPaged(
-    params?: { pageNumber?: number; pageSize?: number },
+    params?: {
+      pageNumber?: number;
+      pageSize?: number;
+      direction?: "FiledByMe" | "FiledAgainstMe";
+    },
     signal?: AbortSignal
   ): Promise<PagedResult<ComplaintItem>> {
     const { data } = await apiClient.get<PagedResult<ComplaintItem>>("/complaints/mine", {
@@ -34,6 +38,7 @@ export const governanceApi = {
       params: {
         pageNumber: params?.pageNumber ?? 1,
         pageSize: params?.pageSize ?? DEFAULT_PAGE_SIZE,
+        direction: params?.direction || undefined,
       },
     });
     return data;

@@ -11,7 +11,11 @@ import {
   type AdminLeaseEditValues,
 } from "../../../../schemas/leasingSchemas";
 import { getErrorMessage } from "../../../../utils/ErrorHandling";
-import { blockInvalidNumericKeys, MAX_NUMERIC_VALUE } from "../../../../utils/validation";
+import {
+  blockInvalidNumericKeys,
+  getLocalTodayStr,
+  MAX_NUMERIC_VALUE,
+} from "../../../../utils/validation";
 import { leasesApi } from "../../../../services/apis/shared/LeaseAPIs";
 import type { LeaseDetail } from "../../../../types/dtos/LeaseDtos";
 
@@ -93,6 +97,7 @@ const LeaseAdminEditBody: React.FC<{
             <input
               id="admin-lease-end"
               type="date"
+              min={getLocalTodayStr()}
               aria-invalid={Boolean(errors.endDate)}
               {...register("endDate")}
             />
@@ -131,7 +136,7 @@ const LeaseAdminEditBody: React.FC<{
           <textarea
             id="admin-lease-terms"
             rows={4}
-            maxLength={2000}
+            maxLength={1000}
             aria-invalid={Boolean(errors.termsAndConditions)}
             {...register("termsAndConditions")}
           />

@@ -8,8 +8,6 @@ interface LeasesTableProps {
   leases: LeaseSummary[];
   detailBasePath: string;
   isAdmin: boolean;
-  isLandlord: boolean;
-  isTenant: boolean;
   onAction: (action: LeaseActionTarget) => void;
 }
 
@@ -17,8 +15,6 @@ export const LeasesTable: React.FC<LeasesTableProps> = ({
   leases,
   detailBasePath,
   isAdmin,
-  isLandlord,
-  isTenant,
   onAction,
 }) => {
   return (
@@ -60,83 +56,12 @@ export const LeasesTable: React.FC<LeasesTableProps> = ({
               <td>{l.occupantsCount}</td>
               <td>
                 <StatusBadge status={l.status} />
-                {l.status === "Pending Termination" && isLandlord && (
-                  <div className="field-hint">Awaiting Admin Approval</div>
-                )}
-                {l.status === "Pending Termination" && isTenant && (
-                  <div className="field-hint">
-                    Termination requested by landlord — awaiting Admin review
-                  </div>
-                )}
               </td>
               <td>
                 <div className="action-row">
                   <Link to={`${detailBasePath}/${l.leaseId}`} className="btn btn-primary btn-sm">
                     Manage
                   </Link>
-
-                  {isLandlord && l.status === "Active" && (
-                    <button
-                      type="button"
-                      className="btn btn-warning btn-sm"
-                      onClick={() =>
-                        onAction({
-                          kind: "request",
-                          leaseId: l.leaseId,
-                          propertyAddress: l.propertyAddress,
-                        })
-                      }
-                    >
-                      Request Termination
-                    </button>
-                  )}
-
-                  {isLandlord && l.status === "Pending Termination" && (
-                    <button
-                      type="button"
-                      className="btn btn-outline btn-sm"
-                      onClick={() =>
-                        onAction({
-                          kind: "cancel",
-                          leaseId: l.leaseId,
-                          propertyAddress: l.propertyAddress,
-                        })
-                      }
-                    >
-                      Cancel Request
-                    </button>
-                  )}
-
-                  {isAdmin && l.status === "Pending Termination" && (
-                    <>
-                      <button
-                        type="button"
-                        className="btn btn-danger btn-sm"
-                        onClick={() =>
-                          onAction({
-                            kind: "approve",
-                            leaseId: l.leaseId,
-                            propertyAddress: l.propertyAddress,
-                          })
-                        }
-                      >
-                        Approve Termination
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-outline btn-sm"
-                        onClick={() =>
-                          onAction({
-                            kind: "reject",
-                            leaseId: l.leaseId,
-                            propertyAddress: l.propertyAddress,
-                          })
-                        }
-                      >
-                        Reject Request
-                      </button>
-                    </>
-                  )}
 
                   {isAdmin && l.status === "Active" && (
                     <button

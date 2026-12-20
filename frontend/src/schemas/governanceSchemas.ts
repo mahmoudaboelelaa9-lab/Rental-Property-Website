@@ -38,7 +38,7 @@ export const issuePenaltyReasonSchema = z.object({
 export const issuePenaltySchema = z.object({
   amount: z.coerce
     .number({ invalid_type_error: "Penalty amount must be a valid number." })
-    .min(0, "Penalty amount cannot be negative.")
+    .min(0.01, "Penalty amount must be at least 0.01 EGP.")
     .max(MAX_NUMERIC_VALUE, `Cannot exceed ${MAX_NUMERIC_VALUE.toLocaleString()} EGP.`),
   reason: z
     .string()
@@ -63,22 +63,19 @@ export interface PenaltySubmissionValidationInput {
 export function validatePenaltySubmission(
   input: PenaltySubmissionValidationInput
 ): string | null {
-  if (!input.hasFinancialAction) {
-    if (input.invoiceAction !== "None") {
-      return "A 'Penalty Only' record cannot include a financial or invoice action.";
-    }
-    if (input.amount != null && input.amount !== 0) {
-      return "A non-financial 'Penalty Only' record must have amount = 0.";
-    }
-    return null;
-  }
-
-  // Financial action enabled -> single unified positive amount required
+  // All Addition / Deduction penalties require Amount > 0 (Amount = 0 is strictly reserved for Bans per CK_Penalty_Amount_ByType).
   if (input.amount == null || !Number.isFinite(input.amount) || input.amount < 0.01) {
-    return "Amount must be greater than 0 EGP.";
+    return "Penalty amount must be between 0.01 and 1,000,000 EGP.";
   }
   if (input.amount > MAX_NUMERIC_VALUE) {
     return `Amount cannot exceed ${MAX_NUMERIC_VALUE.toLocaleString()} EGP.`;
+  }
+
+  if (!input.hasFinancialAction) {
+    if (input.invoiceAction !== "None") {
+      return "A penalty record without invoice/expense action cannot include a financial action.";
+    }
+    return null;
   }
 
   if (!input.isComplaintLinked) {

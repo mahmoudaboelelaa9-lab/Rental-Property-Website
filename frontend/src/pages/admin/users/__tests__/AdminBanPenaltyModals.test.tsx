@@ -302,7 +302,7 @@ describe("IssueBanModal", () => {
 });
 
 describe("IssuePenaltyModal", () => {
-  it("locks target user, allows 0-complaint submission, and supports FiledBy complaints with target-role panels", async () => {
+  it("locks target user, shows direct positive-amount penalty controls without 0 EGP option, and supports FiledBy complaint scopes", async () => {
     mockGetAdminComplaints.mockResolvedValueOnce(makePaged([]));
 
     const onCreated = vi.fn();
@@ -316,23 +316,41 @@ describe("IssuePenaltyModal", () => {
       await screen.findByText(/No complaints filed by or against this user/i)
     ).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText(/Description \/ Reason/i), {
-      target: { value: "Direct warning penalty" },
+    // Direct penalty mode shows positive-amount controls immediately (no 0-EGP "Issue Penalty Only" toggle)
+    expect(screen.queryByRole("button", { name: "Issue Penalty Only" })).toBeNull();
+    expect(screen.getByTestId("direct-financial-panel")).toBeInTheDocument();
+
+    // Rejects zero amount
+    fireEvent.change(screen.getByLabelText(/Amount \(EGP\)/i), {
+      target: { value: "0" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Issue Penalty Only" }));
+    fireEvent.change(screen.getByLabelText(/Description \/ Reason/i), {
+      target: { value: "Direct fine penalty" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Issue Addition Penalty" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/0\.01/);
+    expect(mockCreatePenalty).not.toHaveBeenCalled();
+
+    // Submits positive direct penalty
+    fireEvent.change(screen.getByLabelText(/Amount \(EGP\)/i), {
+      target: { value: "250" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Issue Addition Penalty" }));
 
     await waitFor(() => {
       expect(mockCreatePenalty).toHaveBeenCalledWith(
         expect.objectContaining({
           recipientUserId: 10,
           complaintId: null,
-          amount: 0,
-          reason: "Direct warning penalty",
+          type: "Addition",
+          amount: 250,
+          invoiceAction: "None",
+          reason: "Direct fine penalty",
         })
       );
     });
 
-    // Re-open for Landlord with a FiledBy complaint and verify Landlord financial panel renders
+    // Re-open for Landlord with a FiledBy complaint and verify default financial action panel + record-only scope
     mockGetAdminComplaints.mockResolvedValueOnce(
       makePaged([
         makeComplaint({
@@ -358,9 +376,16 @@ describe("IssuePenaltyModal", () => {
       expect(complaintSelect).not.toBeDisabled();
     });
     fireEvent.change(complaintSelect, { target: { value: "44" } });
-    fireEvent.click(screen.getByRole("button", { name: "Penalty with Financial Action" }));
 
+    // Defaults to "Penalty with Financial Action"
     expect(screen.getByTestId("complaint-landlord-financial-panel")).toBeInTheDocument();
+
+    // Switching to "Penalty Record Only" still requires positive amount
+    fireEvent.click(
+      screen.getByRole("button", { name: "Penalty Record Only (No Invoice / Expense Action)" })
+    );
+    expect(screen.getByTestId("penalty-only-notice")).toBeInTheDocument();
+    expect(screen.getByLabelText(/Amount \(EGP\)/i)).toBeInTheDocument();
   });
 
   it("disables complaint dropdown until a recipient is selected in standalone mode", async () => {

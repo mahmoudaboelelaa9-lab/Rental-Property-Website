@@ -53,13 +53,20 @@ describe("domainSchemas", () => {
     ).toBe(false);
   });
 
-  it("changePasswordSchema rejects mismatched confirmation passwords", () => {
+  it("changePasswordSchema rejects mismatched confirmation and same password", () => {
     const res = changePasswordSchema.safeParse({
       currentPassword: "OldPassword1",
       newPassword: "NewPassword1",
       confirmPassword: "DifferentPassword",
     });
     expect(res.success).toBe(false);
+
+    const samePw = changePasswordSchema.safeParse({
+      currentPassword: "SamePassword1",
+      newPassword: "SamePassword1",
+      confirmPassword: "SamePassword1",
+    });
+    expect(samePw.success).toBe(false);
   });
 
   it("propertyFormSchema allows blank optional maxOccupants and rejects negative rent", () => {
@@ -88,12 +95,14 @@ describe("domainSchemas", () => {
     expect(invalid.success).toBe(false);
   });
 
-  it("amenityFormSchema requires at least 2 characters", () => {
+  it("amenityFormSchema requires 2 to 100 characters", () => {
     expect(amenityFormSchema.safeParse({ amenityName: "Elevator" }).success).toBe(true);
+    expect(amenityFormSchema.safeParse({ amenityName: "A".repeat(100) }).success).toBe(true);
+    expect(amenityFormSchema.safeParse({ amenityName: "A".repeat(101) }).success).toBe(false);
     expect(amenityFormSchema.safeParse({ amenityName: "A" }).success).toBe(false);
   });
 
-  it("adminLeaseEditSchema validates endDate is strictly after startDate", () => {
+  it("adminLeaseEditSchema validates endDate, past endDate, and 1000-char terms", () => {
     expect(
       adminLeaseEditSchema.safeParse({
         startDate: "2026-06-01",
@@ -103,9 +112,25 @@ describe("domainSchemas", () => {
     ).toBe(false);
     expect(
       adminLeaseEditSchema.safeParse({
+        startDate: "2020-01-01",
+        endDate: "2020-06-01",
+        securityDeposit: 5000,
+      }).success
+    ).toBe(false);
+    expect(
+      adminLeaseEditSchema.safeParse({
         startDate: "2026-06-01",
         endDate: "2027-06-01",
         securityDeposit: 5000,
+        termsAndConditions: "x".repeat(1001),
+      }).success
+    ).toBe(false);
+    expect(
+      adminLeaseEditSchema.safeParse({
+        startDate: "2026-06-01",
+        endDate: "2027-06-01",
+        securityDeposit: 5000,
+        termsAndConditions: "x".repeat(1000),
       }).success
     ).toBe(true);
   });
@@ -115,7 +140,7 @@ describe("domainSchemas", () => {
     expect(coOccupantSchema.safeParse({ fName: "", lName: "Hassan" }).success).toBe(false);
   });
 
-  it("validatePenaltySubmission enforces Penalty Only (0 EGP) and directional complaint financial actions", () => {
+  it("validatePenaltySubmission requires Amount > 0 (CK_Penalty_Amount_ByType) and directional complaint financial actions", () => {
     expect("adminId" in issuePenaltySchema.shape).toBe(false);
     expect("banStartAt" in issuePenaltySchema.shape).toBe(false);
     expect("banLiftedAt" in issuePenaltySchema.shape).toBe(false);
@@ -146,10 +171,13 @@ describe("domainSchemas", () => {
     ).toBe(false);
     expect(issuePenaltyReasonSchema.safeParse({ reason: "Noise violation" }).success).toBe(true);
     expect(issuePenaltySchema.safeParse({ amount: 0, reason: "Formal warning" }).success).toBe(
+      false
+    );
+    expect(issuePenaltySchema.safeParse({ amount: 0.01, reason: "Minimal fine" }).success).toBe(
       true
     );
 
-    // Option A: Penalty Only (Amount = 0) works for both complaint directions & direct
+    // Record-only penalty still rejects 0 EGP and accepts > 0 EGP
     expect(
       validatePenaltySubmission({
         isComplaintLinked: true,
@@ -159,7 +187,7 @@ describe("domainSchemas", () => {
         amount: 0,
         todayIso: "2026-12-19",
       })
-    ).toBeNull();
+    ).toMatch(/0\.01/i);
 
     expect(
       validatePenaltySubmission({
@@ -170,7 +198,7 @@ describe("domainSchemas", () => {
         amount: 50,
         todayIso: "2026-12-19",
       })
-    ).toMatch(/amount = 0/i);
+    ).toBeNull();
 
     // Direct penalty blocks complaint financial actions
     expect(

@@ -30,9 +30,18 @@ export function parseProblemDetails(
     if (raw && typeof raw === "object") {
       const fieldErrors: ValidationErrorsMap = raw.errors ?? {};
       const firstFieldError = Object.values(fieldErrors).flat().find(Boolean);
+      const isGenericValidationDetail =
+        !raw.detail ||
+        raw.detail.trim().toLowerCase() === "one or more validation errors occurred.";
 
       const message =
-        raw.detail || raw.message || firstFieldError || raw.title || error.message || fallback;
+        (isGenericValidationDetail ? firstFieldError : undefined) ||
+        raw.detail ||
+        raw.message ||
+        firstFieldError ||
+        raw.title ||
+        error.message ||
+        fallback;
 
       return {
         status,

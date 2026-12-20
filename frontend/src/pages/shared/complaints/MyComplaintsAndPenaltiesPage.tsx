@@ -8,8 +8,6 @@ import { TableSkeleton } from "../../../components/skeleton";
 import { StatusBadge } from "../../../components/StatusBadge";
 import { DEFAULT_ADMIN_PAGE_SIZE } from "../../../constants/pagination";
 import { useAuthQuery } from "../../../hooks/useAuthQuery";
-import { useToast } from "../../../hooks/useToast";
-import { queryClient } from "../../../hooks/queryClient";
 import { queryKeys } from "../../../hooks/queryKeys";
 import { formatDateTime } from "../../../utils/Formatter";
 import { governanceApi } from "../../../services/apis/shared/GovernanceAPIs";
@@ -22,7 +20,6 @@ interface Props {
 }
 
 export const MyComplaintsAndPenaltiesPage: React.FC<Props> = ({ role, view }) => {
-  const toast = useToast();
   const [searchParams] = useSearchParams();
   const preselectedLeaseParam = searchParams.get("leaseId");
   const preselectedLeaseId = preselectedLeaseParam ? Number(preselectedLeaseParam) : undefined;
@@ -34,10 +31,14 @@ export const MyComplaintsAndPenaltiesPage: React.FC<Props> = ({ role, view }) =>
 
   const basePrefix = role === "Tenant" ? "/tenant" : "/landlord";
   const pageParams = useMemo(() => ({ pageNumber: page, pageSize }), [page, pageSize]);
+  const complaintParams = useMemo(
+    () => ({ pageNumber: page, pageSize, direction: complaintTab }),
+    [page, pageSize, complaintTab]
+  );
 
   const complaintsQuery = useAuthQuery(
-    (signal) => governanceApi.getMyComplaintsPaged(pageParams, signal),
-    queryKeys.governance.myComplaints(pageParams),
+    (signal) => governanceApi.getMyComplaintsPaged(complaintParams, signal),
+    queryKeys.governance.myComplaints(complaintParams),
     { enabled: view === "complaints" }
   );
 
@@ -50,26 +51,7 @@ export const MyComplaintsAndPenaltiesPage: React.FC<Props> = ({ role, view }) =>
   const complaints = useMemo(() => complaintsQuery.data?.items ?? [], [complaintsQuery.data]);
   const penalties = useMemo(() => penaltiesQuery.data?.items ?? [], [penaltiesQuery.data]);
 
-  const filedByMe = useMemo(
-    () =>
-      complaints.filter(
-        (c) =>
-          (c.direction ?? (c.filedBy === role ? "FiledByMe" : "FiledAgainstMe")) === "FiledByMe"
-      ),
-    [complaints, role]
-  );
-
-  const filedAgainstMe = useMemo(
-    () =>
-      complaints.filter(
-        (c) =>
-          (c.direction ?? (c.filedBy === role ? "FiledByMe" : "FiledAgainstMe")) ===
-          "FiledAgainstMe"
-      ),
-    [complaints, role]
-  );
-
-  const activeComplaints = complaintTab === "FiledByMe" ? filedByMe : filedAgainstMe;
+  const activeComplaints = complaints;
   const activeQuery = view === "complaints" ? complaintsQuery : penaltiesQuery;
 
   return (
@@ -115,18 +97,30 @@ export const MyComplaintsAndPenaltiesPage: React.FC<Props> = ({ role, view }) =>
               role="tab"
               aria-selected={complaintTab === "FiledByMe"}
               className={`tab-btn ${complaintTab === "FiledByMe" ? "active" : ""}`}
-              onClick={() => setComplaintTab("FiledByMe")}
+              onClick={() => {
+                setComplaintTab("FiledByMe");
+                setPage(1);
+              }}
             >
-              Complaints I Filed ({filedByMe.length})
+              Complaints I Filed
+              {complaintTab === "FiledByMe" && complaintsQuery.data != null
+                ? ` (${complaintsQuery.data.totalCount})`
+                : ""}
             </button>
             <button
               type="button"
               role="tab"
               aria-selected={complaintTab === "FiledAgainstMe"}
               className={`tab-btn ${complaintTab === "FiledAgainstMe" ? "active" : ""}`}
-              onClick={() => setComplaintTab("FiledAgainstMe")}
+              onClick={() => {
+                setComplaintTab("FiledAgainstMe");
+                setPage(1);
+              }}
             >
-              Complaints Against Me ({filedAgainstMe.length})
+              Complaints Against Me
+              {complaintTab === "FiledAgainstMe" && complaintsQuery.data != null
+                ? ` (${complaintsQuery.data.totalCount})`
+                : ""}
             </button>
           </div>
         )}
@@ -322,11 +316,8 @@ export const MyComplaintsAndPenaltiesPage: React.FC<Props> = ({ role, view }) =>
         preselectedLeaseId={preselectedLeaseId}
         onClose={() => setModalOpen(false)}
         onCreated={() => {
-          toast.success(
-            "Complaint submitted successfully. An administrator will review it shortly."
-          );
           setComplaintTab("FiledByMe");
-          void queryClient.invalidateQueries({ queryKey: queryKeys.governance.all });
+          setPage(1);
         }}
       />
     </div>

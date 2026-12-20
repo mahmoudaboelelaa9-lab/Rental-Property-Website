@@ -23,7 +23,6 @@ export const LeasesListPage: React.FC = () => {
   const { user } = useAuth();
   const isAdmin = user?.role === "Admin";
   const isLandlord = user?.role === "Landlord";
-  const isTenant = user?.role === "Tenant";
 
   const detailBasePath = isAdmin
     ? "/admin/leases"
@@ -73,23 +72,8 @@ export const LeasesListPage: React.FC = () => {
     isAdmin ? queryKeys.leases.admin(adminParams) : queryKeys.leases.mine(mineParams)
   );
 
-  const pendingBadgeQuery = useAuthQuery(
-    (signal) =>
-      leasesApi.getAllAdminLeasesPaged(
-        { status: "Pending Termination", pageNumber: 1, pageSize: 1 },
-        signal
-      ),
-    queryKeys.leases.admin({ badge: "pending-termination" }),
-    { enabled: isAdmin }
-  );
-
   const leases = listQuery.data?.items ?? [];
   const districts = districtsQuery.data ?? [];
-  const pendingTerminationCount = isAdmin
-    ? statusFilter === "Pending Termination" && !districtFilter && !appliedSearch
-      ? (listQuery.data?.totalCount ?? 0)
-      : (pendingBadgeQuery.data?.totalCount ?? 0)
-    : 0;
 
   return (
     <div className={styles.pageContainer}>
@@ -99,9 +83,9 @@ export const LeasesListPage: React.FC = () => {
           <h2>{isAdmin ? "All Lease Contracts" : "My Lease Contracts"}</h2>
           <p className="subtitle">
             {isAdmin
-              ? "Review termination requests, edit lease terms, or directly terminate active contracts"
+              ? "Edit active lease terms or terminate active contracts"
               : isLandlord
-                ? "Manage your active leases, occupants, and submit termination requests for Admin review"
+                ? "Manage your active leases and registered occupants"
                 : "View your active and past lease contracts and registered occupants"}
             {listQuery.isFetching && !listQuery.isPending ? " · Refreshing..." : ""}
           </p>
@@ -110,41 +94,6 @@ export const LeasesListPage: React.FC = () => {
           Refresh
         </button>
       </div>
-
-      {isAdmin && pendingTerminationCount > 0 && (
-        <div className="pending-banner">
-          <div>
-            <strong>
-              {pendingTerminationCount} Pending Termination{" "}
-              {pendingTerminationCount === 1 ? "Request" : "Requests"}
-            </strong>{" "}
-            awaiting Admin review.
-          </div>
-          {statusFilter !== "Pending Termination" ? (
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={() => {
-                setStatusFilter("Pending Termination");
-                setPage(1);
-              }}
-            >
-              Review Pending Requests
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="btn btn-outline btn-sm"
-              onClick={() => {
-                setStatusFilter("");
-                setPage(1);
-              }}
-            >
-              Show All Leases
-            </button>
-          )}
-        </div>
-      )}
 
       <div className="card">
         <form
@@ -193,9 +142,6 @@ export const LeasesListPage: React.FC = () => {
             {LEASE_STATUS_OPTIONS.map((opt) => (
               <option key={opt} value={opt}>
                 {opt}
-                {isAdmin && opt === "Pending Termination" && pendingTerminationCount > 0
-                  ? ` (${pendingTerminationCount})`
-                  : ""}
               </option>
             ))}
           </select>
@@ -244,8 +190,6 @@ export const LeasesListPage: React.FC = () => {
               leases={leases}
               detailBasePath={detailBasePath}
               isAdmin={isAdmin}
-              isLandlord={isLandlord}
-              isTenant={isTenant}
               onAction={setPendingAction}
             />
             {listQuery.data && (

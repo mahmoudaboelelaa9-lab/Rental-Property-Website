@@ -67,6 +67,11 @@ namespace Rental_Property_website.Services.Implementations
                 })
                 .ToListAsync(ct);
 
+            foreach (var item in items)
+            {
+                item.CreatedAt = AppClock.AsUtc(item.CreatedAt);
+            }
+
             return new PropertyReviewsSummaryDto
             {
                 PropertyId = propertyInfo.PropertyId,
@@ -121,6 +126,16 @@ namespace Rental_Property_website.Services.Implementations
                     CreatedAt = r.CreatedAt
                 })
                 .ToListAsync(ct);
+
+            foreach (var review in propertyReviews)
+            {
+                review.CreatedAt = AppClock.AsUtc(review.CreatedAt);
+            }
+
+            foreach (var review in landlordReviews)
+            {
+                review.CreatedAt = AppClock.AsUtc(review.CreatedAt);
+            }
 
             var leasedTargets = await _context.LeaseContracts
                 .AsNoTracking()
@@ -238,7 +253,7 @@ namespace Rental_Property_website.Services.Implementations
 
             await _context.SaveChangesAsync(ct);
 
-            return await _context.PropertyReviews
+            var result = await _context.PropertyReviews
                 .AsNoTracking()
                 .Where(r => r.TenantId == tenantId && r.PropertyId == dto.PropertyId)
                 .Select(r => new PropertyReviewItemDto
@@ -253,6 +268,9 @@ namespace Rental_Property_website.Services.Implementations
                     CreatedAt = r.CreatedAt
                 })
                 .FirstAsync(ct);
+
+            result.CreatedAt = AppClock.AsUtc(result.CreatedAt);
+            return result;
         }
 
         public async Task DeletePropertyReviewAsync(int tenantId, int propertyId, CancellationToken ct = default)
@@ -339,7 +357,7 @@ namespace Rental_Property_website.Services.Implementations
 
             await _context.SaveChangesAsync(ct);
 
-            return await _context.LandlordReviews
+            var result = await _context.LandlordReviews
                 .AsNoTracking()
                 .Where(r => r.TenantId == tenantId && r.LandlordId == dto.LandlordId)
                 .Select(r => new LandlordReviewItemDto
@@ -353,6 +371,9 @@ namespace Rental_Property_website.Services.Implementations
                     CreatedAt = r.CreatedAt
                 })
                 .FirstAsync(ct);
+
+            result.CreatedAt = AppClock.AsUtc(result.CreatedAt);
+            return result;
         }
 
         public async Task DeleteLandlordReviewAsync(int tenantId, int landlordId, CancellationToken ct = default)
@@ -536,6 +557,21 @@ namespace Rental_Property_website.Services.Implementations
                 })
                 .ToListAsync(ct);
 
+            foreach (var review in propReviewsPage)
+            {
+                review.CreatedAt = AppClock.AsUtc(review.CreatedAt);
+            }
+
+            foreach (var review in landlordReviews)
+            {
+                review.CreatedAt = AppClock.AsUtc(review.CreatedAt);
+            }
+
+            foreach (var review in myTenantReviews)
+            {
+                review.CreatedAt = AppClock.AsUtc(review.CreatedAt);
+            }
+
             return new LandlordReviewsDashboardDto
             {
                 LandlordId = landlordId,
@@ -619,7 +655,7 @@ namespace Rental_Property_website.Services.Implementations
 
             await _context.SaveChangesAsync(ct);
 
-            return await _context.TenantReviews
+            var result = await _context.TenantReviews
                 .AsNoTracking()
                 .Where(r => r.LandlordId == landlordId && r.TenantId == dto.TenantId)
                 .Select(r => new TenantReviewItemDto
@@ -633,6 +669,9 @@ namespace Rental_Property_website.Services.Implementations
                     CreatedAt = r.CreatedAt
                 })
                 .FirstAsync(ct);
+
+            result.CreatedAt = AppClock.AsUtc(result.CreatedAt);
+            return result;
         }
 
         public async Task DeleteTenantReviewAsync(int landlordId, int tenantId, CancellationToken ct = default)
@@ -754,6 +793,16 @@ namespace Rental_Property_website.Services.Implementations
                     CreatedAt = r.CreatedAt
                 })
                 .ToListAsync(ct);
+
+            if (myReview != null)
+            {
+                myReview.CreatedAt = AppClock.AsUtc(myReview.CreatedAt);
+            }
+
+            foreach (var item in items)
+            {
+                item.CreatedAt = AppClock.AsUtc(item.CreatedAt);
+            }
 
             return new TenantReviewsSummaryDto
             {

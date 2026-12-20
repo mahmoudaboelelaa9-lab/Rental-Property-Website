@@ -66,21 +66,28 @@ export const TenantInspectionDetailPage: React.FC<Props> = ({ lookupBy = "report
     );
   }
 
+  const hasSettlementInvoice =
+    report.isFinalized &&
+    (report.settlementInvoiceId != null || report.balanceBilledToTenant > 0);
+  const badgeStatus = !report.isFinalized
+    ? "Open"
+    : hasSettlementInvoice
+      ? report.settlementInvoiceStatus || "Unpaid"
+      : report.depositToReturnToTenant > 0
+        ? "Deposit Refunded"
+        : "Settled";
+
   return (
     <Layout
       banner={
         <SubBanner
           title={report.propertyAddress}
           subtitle={`${report.district} · Landlord: ${report.landlordName} · Inspected ${formatDate(report.inspectionDate)}`}
-          badge={
-            <StatusBadge
-              status={report.isFinalized ? report.settlementInvoiceStatus || "Unpaid" : "Open"}
-            />
-          }
+          badge={<StatusBadge status={badgeStatus} />}
           backTo="/tenant/inspections"
           backLabel="Back to Move-Out Settlements"
           actions={
-            report.isFinalized ? (
+            hasSettlementInvoice ? (
               <Link to="/tenant/invoices" className="btn btn-primary">
                 Pay Settlement Invoice
               </Link>
@@ -116,7 +123,7 @@ export const TenantInspectionDetailPage: React.FC<Props> = ({ lookupBy = "report
           value={formatCurrency(report.balanceBilledToTenant)}
           variant={report.balanceBilledToTenant > 0 ? "danger" : "default"}
           footerLink={
-            report.isFinalized ? { to: "/tenant/invoices", label: "Open My Invoices" } : undefined
+            hasSettlementInvoice ? { to: "/tenant/invoices", label: "Open My Invoices" } : undefined
           }
         />
       </div>
@@ -186,9 +193,13 @@ export const TenantInspectionDetailPage: React.FC<Props> = ({ lookupBy = "report
             },
             {
               label: "Settlement Invoice",
-              value: report.isFinalized
+              value: hasSettlementInvoice
                 ? report.settlementInvoiceStatus || "Issued"
-                : "None issued",
+                : report.isFinalized && report.depositToReturnToTenant > 0
+                  ? "Deposit refund issued (no invoice)"
+                  : report.isFinalized
+                    ? "Settled (0 EGP balance)"
+                    : "None issued",
             },
           ]}
           footer={
@@ -200,7 +211,7 @@ export const TenantInspectionDetailPage: React.FC<Props> = ({ lookupBy = "report
               >
                 View Lease Contract
               </Link>
-              {report.isFinalized && (
+              {hasSettlementInvoice && (
                 <Link
                   to="/tenant/invoices"
                   className="btn btn-primary full-width"

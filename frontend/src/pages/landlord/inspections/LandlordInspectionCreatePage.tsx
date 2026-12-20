@@ -19,7 +19,7 @@ import { LandlordInspectionAPIs } from "../../../services/apis/landlord/Landlord
 import type { EligibleInspectionLease } from "../../../types/dtos/InspectionDtos";
 import { getErrorMessage } from "../../../utils/ErrorHandling";
 import { formatCurrency, formatDate } from "../../../utils/Formatter";
-import { getLocalTodayStr } from "../../../utils/validation";
+import { getLocalDateOffsetStr, getLocalTodayStr } from "../../../utils/validation";
 import styles from "./LandlordInspectionCreatePage.module.css";
 
 interface InspectionCreateValues {
@@ -104,6 +104,7 @@ const InspectionCreateForm: React.FC<{
               id="insp-date-input"
               type="date"
               min="2000-01-01"
+              max={getLocalDateOffsetStr(7)}
               aria-invalid={Boolean(errors.inspectionDate)}
               {...register("inspectionDate")}
             />
@@ -210,7 +211,7 @@ export const LandlordInspectionCreatePage: React.FC = () => {
       ) : !leases || leases.length === 0 ? (
         <EmptyState
           title="No Eligible Leases"
-          description="Move-out inspections are only available for Expired, Terminated, or Pending Termination leases that do not already have a report."
+          description="Move-out inspections are only available for Expired or Terminated leases that do not already have a report."
           actionLabel="Return to Inspections"
           actionTo="/landlord/inspections"
         />

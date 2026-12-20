@@ -5,10 +5,15 @@ import {
   MIN_USERNAME_LENGTH,
   OTP_REGEX,
 } from "../constants/validation";
+import { getLocalTodayStr } from "../utils/validation";
 
 export const loginSchema = z.object({
-  identifier: z.string().trim().min(1, "Email or username is required."),
-  password: z.string().min(1, "Password is required."),
+  identifier: z
+    .string()
+    .trim()
+    .min(1, "Email or username is required.")
+    .max(100, "Max 100 characters."),
+  password: z.string().min(1, "Password is required.").max(100, "Max 100 characters."),
 });
 
 export const registerSchema = z.object({
@@ -24,13 +29,21 @@ export const registerSchema = z.object({
     .string()
     .trim()
     .toLowerCase()
+    .max(100, "Max 100 characters.")
     .regex(GMAIL_REGEX, "Please enter a valid Gmail address ending with @gmail.com."),
   password: z
     .string()
     .min(MIN_PASSWORD_LENGTH, `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`)
     .max(100, "Max 100 characters."),
   phone: z.string().trim().max(20, "Max 20 characters.").optional(),
-  dateOfBirth: z.string().trim().optional(),
+  dateOfBirth: z
+    .string()
+    .trim()
+    .refine(
+      (val) => val === "" || (val >= "1900-01-01" && val <= getLocalTodayStr()),
+      "Date of birth must be between 1900-01-01 and today."
+    )
+    .optional(),
 });
 
 export const otpVerifySchema = z.object({

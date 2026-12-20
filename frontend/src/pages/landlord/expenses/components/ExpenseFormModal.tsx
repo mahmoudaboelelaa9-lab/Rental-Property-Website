@@ -11,6 +11,7 @@ import { getErrorMessage } from "../../../../utils/ErrorHandling";
 import {
   MAX_NUMERIC_VALUE,
   blockInvalidNumericKeys,
+  getLocalDateOffsetStr,
   getLocalTodayStr,
 } from "../../../../utils/validation";
 import { expensesApi } from "../../../../services/apis/landlord/LandlordExpenseAPIs";
@@ -119,6 +120,7 @@ const ExpenseFormBody: React.FC<{
               id="expense-date"
               type="date"
               min="2000-01-01"
+              max={getLocalDateOffsetStr(1)}
               aria-invalid={Boolean(errors.expenseDate)}
               {...register("expenseDate")}
             />

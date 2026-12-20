@@ -287,7 +287,7 @@ export const AdminAmenitiesPage: React.FC = () => {
               Amenity Name *
               <input
                 id="amenity-name-input"
-                maxLength={80}
+                maxLength={100}
                 placeholder="e.g., Central AC, Balcony, Elevator"
                 aria-invalid={Boolean(errors.amenityName)}
                 {...register("amenityName")}

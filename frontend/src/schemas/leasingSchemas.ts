@@ -39,7 +39,14 @@ export const coOccupantSchema = z.object({
   fName: z.string().trim().min(1, "First name is required.").max(50),
   lName: z.string().trim().min(1, "Last name is required.").max(50),
   relationship: z.string().trim().max(50).optional(),
-  dateOfBirth: z.string().trim().optional(),
+  dateOfBirth: z
+    .string()
+    .trim()
+    .refine(
+      (val) => val === "" || (val >= "1900-01-01" && val <= getLocalTodayStr()),
+      "Date of birth must be between 1900-01-01 and today."
+    )
+    .optional(),
 });
 
 export const adminLeaseEditSchema = z
@@ -53,11 +60,15 @@ export const adminLeaseEditSchema = z
     termsAndConditions: z
       .string()
       .trim()
-      .max(2000, "Terms & conditions cannot exceed 2000 characters.")
+      .max(1000, "Terms & conditions cannot exceed 1000 characters.")
       .optional(),
   })
   .refine((v) => v.endDate > v.startDate, {
     message: "End date must be after start date.",
+    path: ["endDate"],
+  })
+  .refine((v) => v.endDate >= getLocalTodayStr(), {
+    message: "End date cannot be in the past for an ongoing lease.",
     path: ["endDate"],
   });
 

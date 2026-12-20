@@ -98,8 +98,8 @@ const IssuePenaltyContent: React.FC<{
   const [recipientFilter, setRecipientFilter] = useState("");
   const [pinnedRecipient, setPinnedRecipient] = useState<UserListItem | null>(null);
 
-  // Penalty scope (Option A: Penalty Only vs Option B: With Financial Action)
-  const [hasFinancialAction, setHasFinancialAction] = useState(false);
+  // Penalty scope (Complaint-linked only: With Financial Action vs Record Only; both require Amount > 0)
+  const [hasFinancialAction, setHasFinancialAction] = useState(true);
 
   // Complaint-linked Case 1 (target = Landlord): mutually exclusive financial action
   const [landlordFinancialChoice, setLandlordFinancialChoice] = useState<
@@ -257,7 +257,7 @@ const IssuePenaltyContent: React.FC<{
   );
 
   const resetFinancialState = () => {
-    setHasFinancialAction(false);
+    setHasFinancialAction(true);
     setLandlordFinancialChoice("DecreaseTenantInvoice");
     setSelectedInvoiceId("");
     setAmountInput("");
@@ -301,13 +301,14 @@ const IssuePenaltyContent: React.FC<{
       resolvedComplaintId = parsedComplaintId;
     }
 
-    const submittedAmount = hasFinancialAction ? parsedAmount : 0;
+    const submittedAmount = parsedAmount;
+    const isComplaintLinked = Boolean(activeComplaint);
 
     const validationError = validatePenaltySubmission({
-      isComplaintLinked: Boolean(activeComplaint),
+      isComplaintLinked,
       complaintFiledBy: activeComplaint?.filedBy ?? null,
       targetRole: selectedParty.role,
-      hasFinancialAction,
+      hasFinancialAction: isComplaintLinked ? hasFinancialAction : true,
       invoiceAction: effectiveInvoiceAction,
       amount: submittedAmount,
       targetInvoiceId: selectedInvoiceId ? Number(selectedInvoiceId) : null,
@@ -322,20 +323,18 @@ const IssuePenaltyContent: React.FC<{
       return;
     }
 
-    const resolvedType: "Addition" | "Deduction" = !hasFinancialAction
-      ? "Addition"
-      : activeComplaint
-        ? effectiveInvoiceAction === "DecreaseTenantInvoice"
-          ? "Deduction"
-          : "Addition"
-        : directPenaltyType;
+    const resolvedType: "Addition" | "Deduction" = !isComplaintLinked || !hasFinancialAction
+      ? directPenaltyType
+      : effectiveInvoiceAction === "DecreaseTenantInvoice"
+        ? "Deduction"
+        : "Addition";
 
     try {
       await governanceApi.createPenalty({
         complaintId: resolvedComplaintId,
         recipientUserId: parsedRecipientId,
         type: resolvedType,
-        amount: submittedAmount ?? 0,
+        amount: submittedAmount!,
         reason: values.reason.trim(),
         invoiceAction: effectiveInvoiceAction,
         targetInvoiceId:
@@ -357,15 +356,15 @@ const IssuePenaltyContent: React.FC<{
       });
 
       const formattedAmount = (submittedAmount ?? 0).toLocaleString();
-      const successMessage = !hasFinancialAction
-        ? `Non-financial penalty recorded for ${selectedParty.fullName}.`
-        : effectiveInvoiceAction === "DecreaseTenantInvoice"
-          ? `Penalty issued to ${selectedParty.fullName} and tenant invoice decreased by ${formattedAmount} EGP.`
-          : effectiveInvoiceAction === "LandlordExpense"
-            ? `Penalty issued to ${selectedParty.fullName} and ${formattedAmount} EGP logged under Landlord Expenses (Other).`
-            : effectiveInvoiceAction === "AddTenantInvoice"
-              ? `Penalty issued to ${selectedParty.fullName} and new ${formattedAmount} EGP invoice added.`
-              : `${resolvedType} penalty (${formattedAmount} EGP) issued to ${selectedParty.fullName}.`;
+      const successMessage = !isComplaintLinked
+        ? `${resolvedType} penalty (${formattedAmount} EGP) issued to ${selectedParty.fullName}.`
+        : !hasFinancialAction
+          ? `${resolvedType} penalty (${formattedAmount} EGP) recorded for ${selectedParty.fullName}.`
+          : effectiveInvoiceAction === "DecreaseTenantInvoice"
+            ? `Penalty issued to ${selectedParty.fullName} and tenant invoice decreased by ${formattedAmount} EGP.`
+            : effectiveInvoiceAction === "LandlordExpense"
+              ? `Penalty issued to ${selectedParty.fullName} and ${formattedAmount} EGP logged under Landlord Expenses (Other).`
+              : `Penalty issued to ${selectedParty.fullName} and new ${formattedAmount} EGP invoice added.`;
 
       toast.success(successMessage);
       onCreated();
@@ -401,15 +400,15 @@ const IssuePenaltyContent: React.FC<{
       ? Math.min(selectedInvoice.balanceDue, MAX_NUMERIC_VALUE)
       : MAX_NUMERIC_VALUE;
 
-  const submitLabel = !hasFinancialAction
-    ? "Issue Penalty Only"
-    : activeComplaint
-      ? effectiveInvoiceAction === "DecreaseTenantInvoice"
+  const submitLabel = !activeComplaint
+    ? `Issue ${directPenaltyType} Penalty`
+    : !hasFinancialAction
+      ? "Issue Penalty Record"
+      : effectiveInvoiceAction === "DecreaseTenantInvoice"
         ? "Issue Penalty & Decrease Invoice"
         : effectiveInvoiceAction === "LandlordExpense"
           ? "Issue Penalty & Charge Landlord"
-          : "Issue Penalty & Add Invoice"
-      : `Issue ${directPenaltyType} Penalty`;
+          : "Issue Penalty & Add Invoice";
 
   const disableSubmit =
     isSubmitting ||
@@ -456,25 +455,13 @@ const IssuePenaltyContent: React.FC<{
           onLoadMoreUsers={usersPicker.loadMore}
         />
 
-        {/* Penalty Scope: Penalty Only vs. Penalty with Financial Action */}
-        {(activeComplaint || selectedParty) && (
+        {/* Complaint-linked Penalty Scope: With Financial Action vs. Penalty Record Only (both require Amount > 0) */}
+        {activeComplaint && selectedParty && (
           <div>
             <span style={{ display: "block", marginBottom: "0.35rem", fontWeight: 600 }}>
               Penalty Scope *
             </span>
             <div className="role-toggle" data-testid="penalty-scope-toggle">
-              <button
-                type="button"
-                className={`role-option ${!hasFinancialAction ? "active" : ""}`}
-                onClick={() => {
-                  setHasFinancialAction(false);
-                  setSelectedInvoiceId("");
-                  setAmountInput("");
-                  setServerError("");
-                }}
-              >
-                Penalty Only (No Financial Action)
-              </button>
               <button
                 type="button"
                 className={`role-option ${hasFinancialAction ? "active" : ""}`}
@@ -485,25 +472,80 @@ const IssuePenaltyContent: React.FC<{
               >
                 Penalty with Financial Action
               </button>
+              <button
+                type="button"
+                className={`role-option ${!hasFinancialAction ? "active" : ""}`}
+                onClick={() => {
+                  setHasFinancialAction(false);
+                  setSelectedInvoiceId("");
+                  setServerError("");
+                }}
+              >
+                Penalty Record Only (No Invoice / Expense Action)
+              </button>
             </div>
           </div>
         )}
 
-        {/* Option A: Penalty Only Info */}
-        {!hasFinancialAction && (activeComplaint || selectedParty) && (
+        {/* Complaint-linked Penalty Record Only (still requires positive amount per CK_Penalty_Amount_ByType) */}
+        {activeComplaint && !hasFinancialAction && selectedParty && (
           <div
             data-testid="penalty-only-notice"
             style={{
-              padding: "0.75rem 0.9rem",
+              padding: "0.9rem",
               borderRadius: "8px",
               border: "1px solid var(--border-default)",
               background: "var(--bg-subtle)",
-              fontSize: "0.88rem",
+              display: "flex",
+              flexDirection: "column",
+              gap: "0.85rem",
             }}
           >
-            <strong>Warning / Record Only (0 EGP):</strong> Records this penalty on{" "}
-            <strong>{selectedParty ? selectedParty.fullName : "the recipient"}</strong>&apos;s
-            account without creating or modifying any invoice or landlord expense.
+            <div style={{ fontSize: "0.88rem" }}>
+              <strong>Record Only (No Invoice / Expense Action):</strong> Records this penalty on{" "}
+              <strong>{selectedParty.fullName}</strong>&apos;s account linked to this complaint
+              without creating or modifying any invoice or landlord expense. Zero-amount (0 EGP)
+              records are reserved strictly for Bans.
+            </div>
+
+            <div className="role-toggle">
+              <button
+                type="button"
+                className={`role-option ${directPenaltyType === "Addition" ? "active" : ""}`}
+                onClick={() => setDirectPenaltyType("Addition")}
+              >
+                Addition (Fine / Charge)
+              </button>
+              <button
+                type="button"
+                className={`role-option ${directPenaltyType === "Deduction" ? "active" : ""}`}
+                onClick={() => setDirectPenaltyType("Deduction")}
+              >
+                Deduction (Credit / Reduction)
+              </button>
+            </div>
+
+            <label htmlFor="penalty-unified-amount">
+              Amount (EGP) *
+              <input
+                id="penalty-unified-amount"
+                type="number"
+                min={0.01}
+                max={MAX_NUMERIC_VALUE}
+                step="0.01"
+                required
+                placeholder="Enter amount (0.01 – 1,000,000)"
+                value={amountInput}
+                onKeyDown={(e) => blockInvalidNumericKeys(e, true)}
+                onChange={(e) => {
+                  setAmountInput(e.target.value);
+                  setServerError("");
+                }}
+              />
+              <span className="field-hint">
+                Required (&gt; 0 EGP). Counts toward the Ban prerequisite.
+              </span>
+            </label>
           </div>
         )}
 
@@ -574,7 +616,7 @@ const IssuePenaltyContent: React.FC<{
                     <div className="alert alert-warning" style={{ marginBottom: 0 }}>
                       <strong>{activeComplaint.tenantName}</strong> has no unpaid or partially paid
                       invoices available to decrease. Switch to{" "}
-                      <strong>Add Charge on Landlord</strong> or <strong>Penalty Only</strong>.
+                      <strong>Add Charge on Landlord</strong> or <strong>Penalty Record Only</strong>.
                     </div>
                   ) : (
                     <div
@@ -801,8 +843,8 @@ const IssuePenaltyContent: React.FC<{
           </div>
         )}
 
-        {/* Option B: Direct Penalty Financial Controls (No linked complaint) */}
-        {hasFinancialAction && !activeComplaint && selectedParty && (
+        {/* Direct Penalty Controls (No linked complaint — always requires positive amount) */}
+        {!activeComplaint && selectedParty && (
           <div
             data-testid="direct-financial-panel"
             style={{
@@ -840,6 +882,7 @@ const IssuePenaltyContent: React.FC<{
                 min={0.01}
                 max={MAX_NUMERIC_VALUE}
                 step="0.01"
+                required
                 placeholder="Enter amount (0.01 – 1,000,000)"
                 value={amountInput}
                 onKeyDown={(e) => blockInvalidNumericKeys(e, true)}
@@ -848,6 +891,10 @@ const IssuePenaltyContent: React.FC<{
                   setServerError("");
                 }}
               />
+              <span className="field-hint">
+                Zero-amount (0 EGP) records are reserved strictly for Bans. All penalties require an
+                amount greater than 0 EGP and count toward the Ban prerequisite.
+              </span>
             </label>
 
             {selectedParty.role === "Landlord" && directPenaltyType === "Addition" && (
@@ -929,7 +976,7 @@ export const IssuePenaltyModal: React.FC<Props> = ({
           ? "Locked strictly to the party this complaint was filed against."
           : isLockedToUser
             ? "Target user is locked to the selected account. Optional complaint links are filtered strictly to this user."
-            : "Record a warning or financial penalty (Direct or Complaint-linked)."
+            : "Issue a Direct or Complaint-linked financial penalty."
       }
       titleId="issue-penalty-title"
       size="lg"

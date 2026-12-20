@@ -52,7 +52,7 @@ export const amenityFormSchema = z.object({
     .string()
     .trim()
     .min(2, "Amenity name must be at least 2 characters.")
-    .max(80, "Amenity name cannot exceed 80 characters."),
+    .max(100, "Amenity name cannot exceed 100 characters."),
 });
 
 export type PropertyFormValues = z.infer<typeof propertyFormSchema>;

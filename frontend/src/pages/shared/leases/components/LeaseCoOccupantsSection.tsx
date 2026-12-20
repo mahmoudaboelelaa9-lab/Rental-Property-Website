@@ -221,7 +221,13 @@ export const LeaseCoOccupantsSection: React.FC<LeaseCoOccupantsSectionProps> = (
               </label>
               <label htmlFor="occ-dob">
                 Date of Birth
-                <input id="occ-dob" type="date" {...register("dateOfBirth")} />
+                <input
+                  id="occ-dob"
+                  type="date"
+                  min="1900-01-01"
+                  max={new Date().toISOString().slice(0, 10)}
+                  {...register("dateOfBirth")}
+                />
               </label>
             </div>
 

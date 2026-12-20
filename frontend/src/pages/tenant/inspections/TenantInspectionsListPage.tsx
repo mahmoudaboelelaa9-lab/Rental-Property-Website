@@ -136,7 +136,13 @@ export const TenantInspectionsListPage: React.FC = () => {
                         <td>
                           <StatusBadge
                             status={
-                              rep.isFinalized ? rep.settlementInvoiceStatus || "Unpaid" : "Open"
+                              !rep.isFinalized
+                                ? "Open"
+                                : rep.settlementInvoiceId != null || rep.balanceBilledToTenant > 0
+                                  ? rep.settlementInvoiceStatus || "Unpaid"
+                                  : rep.depositToReturnToTenant > 0
+                                    ? "Deposit Refunded"
+                                    : "Settled"
                             }
                           />
                         </td>

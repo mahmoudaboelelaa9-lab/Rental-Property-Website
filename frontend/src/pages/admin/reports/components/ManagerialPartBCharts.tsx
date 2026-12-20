@@ -179,18 +179,31 @@ export const ManagerialPartBCharts: React.FC<Props> = ({
             : undefined
         }
       >
-        {m8 && (
-          <ResponsiveContainer width="100%" height={270}>
-            <BarChart data={m8.complaintsByStatus}>
-              <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" />
-              <XAxis dataKey="label" />
-              <YAxis />
-              <Tooltip formatter={(val) => formatNumberTooltip(val)} />
-              <Legend />
-              <Bar dataKey="count" name="Complaints" fill="var(--chart-5)" radius={[4, 4, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        )}
+        {m8 &&
+          (m8.complaintsByStatus.length === 0 ? (
+            <p
+              className="field-hint"
+              style={{ textAlign: "center", padding: "3rem 1rem", margin: 0 }}
+            >
+              No complaints recorded in this date range.
+            </p>
+          ) : (
+            <ResponsiveContainer width="100%" height={270}>
+              <BarChart data={m8.complaintsByStatus}>
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" />
+                <XAxis dataKey="label" />
+                <YAxis />
+                <Tooltip formatter={(val) => formatNumberTooltip(val)} />
+                <Legend />
+                <Bar
+                  dataKey="count"
+                  name="Complaints"
+                  fill="var(--chart-5)"
+                  radius={[4, 4, 0, 0]}
+                />
+              </BarChart>
+            </ResponsiveContainer>
+          ))}
       </ChartCard>
 
       <ChartCard

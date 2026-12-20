@@ -21,13 +21,30 @@ import styles from "./LandlordTenantHistoryPage.module.css";
 export const LandlordTenantHistoryPage: React.FC = () => {
   const { tenantId } = useParams<{ tenantId: string }>();
   const numericTenantId = Number(tenantId);
+  const isValidTenantId = Number.isFinite(numericTenantId) && numericTenantId > 0;
   const [rateOpen, setRateOpen] = useState(false);
 
   const { data, isPending, isError, parsedError, refetch } = useAuthQuery(
     (signal) => LandlordTenantAPIs.getTenantDetail(numericTenantId, signal),
     queryKeys.tenants.landlordHistory(numericTenantId),
-    { enabled: Number.isFinite(numericTenantId) && numericTenantId > 0 }
+    { enabled: isValidTenantId }
   );
+
+  if (!isValidTenantId) {
+    return (
+      <Layout
+        banner={
+          <SubBanner
+            title="Tenant Rental History"
+            backTo="/landlord/tenants"
+            backLabel="Back to Tenants Directory"
+          />
+        }
+      >
+        <ErrorState error="Invalid tenant ID." />
+      </Layout>
+    );
+  }
 
   if (isPending) {
     return (

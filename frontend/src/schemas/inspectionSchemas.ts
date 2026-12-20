@@ -1,9 +1,17 @@
 import { z } from "zod";
 import { MAX_NUMERIC_VALUE } from "../constants/validation";
+import { getLocalDateOffsetStr } from "../utils/validation";
 
 export const createInspectionSchema = z.object({
   leaseId: z.string().trim().min(1, "Please select a lease contract."),
-  inspectionDate: z.string().trim().min(1, "Inspection date is required."),
+  inspectionDate: z
+    .string()
+    .trim()
+    .min(1, "Inspection date is required.")
+    .refine(
+      (val) => val >= "2000-01-01" && val <= getLocalDateOffsetStr(7),
+      "Inspection date must be between 2000-01-01 and 7 days from today."
+    ),
   description: z.string().trim().max(500, "Notes cannot exceed 500 characters.").optional(),
 });
 

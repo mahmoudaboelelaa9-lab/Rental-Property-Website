@@ -8,7 +8,6 @@ import { TableSkeleton } from "../../../components/skeleton";
 import { StatusBadge } from "../../../components/StatusBadge";
 import { DEFAULT_PAGE_SIZE } from "../../../constants/pagination";
 import { ROUTES } from "../../../constants/routes";
-import { APPLICATION_STATUSES } from "../../../constants/statuses";
 import { useAuthQuery } from "../../../hooks/useAuthQuery";
 import { queryKeys } from "../../../hooks/queryKeys";
 import { propertiesApi } from "../../../services/apis/shared/PropertyAPIs";
@@ -16,6 +15,8 @@ import { applicationsApi } from "../../../services/apis/shared/ApplicationAPIs";
 import { LandlordApplicationCard } from "./components/LandlordApplicationCard";
 import type { RentalApplicationItem } from "../../../types/dtos/ApplicationDtos";
 import styles from "./LandlordApplicationsPage.module.css";
+
+const LANDLORD_APPLICATION_STATUSES = ["Pending", "Approved", "Rejected"] as const;
 
 export const LandlordApplicationsPage: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState("");
@@ -104,7 +105,7 @@ export const LandlordApplicationsPage: React.FC = () => {
             }}
           >
             <option value="">All Statuses</option>
-            {APPLICATION_STATUSES.map((st) => (
+            {LANDLORD_APPLICATION_STATUSES.map((st) => (
               <option key={st} value={st}>
                 {st}
               </option>
@@ -159,7 +160,13 @@ export const LandlordApplicationsPage: React.FC = () => {
                   {applications.map((app) => (
                     <tr key={app.applicationId}>
                       <td>
-                        <Link to={ROUTES.LANDLORD.TENANT_HISTORY(app.tenantId)}>
+                        <Link
+                          to={
+                            app.status === "Approved"
+                              ? ROUTES.LANDLORD.TENANT_HISTORY(app.tenantId)
+                              : ROUTES.USER_PROFILE(app.tenantId)
+                          }
+                        >
                           {app.tenantName}
                         </Link>
                         <div className="field-hint">
