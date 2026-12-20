@@ -291,18 +291,26 @@ namespace Rental_Property_website.Services.Implementations
                 Value = to.HasValue ? to.Value.ToDateTime(TimeOnly.MinValue) : DBNull.Value
             };
 
-            var summaryRows = await _context.Database
-                .SqlQueryRaw<LandlordFinancialSummaryRowDto>(
-                    "EXEC [dbo].[sp_Landlord_GetFinancialSummary] @Landlord_ID, @From_Date, @To_Date",
-                    landlordParam,
-                    fromParam,
-                    toParam)
-                .ToListAsync(ct);
-
-            var spSummary = summaryRows.FirstOrDefault();
-            if (spSummary is null)
+            LandlordFinancialSummaryRowDto spSummary;
+            try
             {
-                spSummary = new LandlordFinancialSummaryRowDto();
+                var summaryRows = await _context.Database
+                    .SqlQueryRaw<LandlordFinancialSummaryRowDto>(
+                        "EXEC [dbo].[sp_Landlord_GetFinancialSummary] @Landlord_ID, @From_Date, @To_Date",
+                        landlordParam,
+                        fromParam,
+                        toParam)
+                    .ToListAsync(ct);
+
+                spSummary = summaryRows.FirstOrDefault() ?? new LandlordFinancialSummaryRowDto();
+            }
+            catch (SqlException ex) when (ex.Number == 2812)
+            {
+                _logger.LogWarning(
+                    "Stored procedure dbo.sp_Landlord_GetFinancialSummary was not found (SQL error {SqlNumber}). Falling back to EF Core summary aggregation.",
+                    ex.Number);
+
+                spSummary = await ComputeFinancialSummaryFallbackAsync(landlordId, from, to, ct);
             }
 
             var expenseQuery = _context.Expenses
@@ -367,6 +375,80 @@ namespace Rental_Property_website.Services.Implementations
                 NetIncome = spSummary.NetIncome,
                 ExpenseCount = totalExpenseCount,
                 CategoryBreakdown = breakdown
+            };
+        }
+
+        private async Task<LandlordFinancialSummaryRowDto> ComputeFinancialSummaryFallbackAsync(
+            int landlordId,
+            DateOnly? from,
+            DateOnly? to,
+            CancellationToken ct)
+        {
+            var payQuery = _context.RentPayments
+                .AsNoTracking()
+                .Where(p => p.Status == "Completed" && p.Invoice.Lease.Application.Property.LandlordId == landlordId);
+
+            if (from.HasValue)
+            {
+                payQuery = payQuery.Where(p => p.PaymentDate >= from.Value);
+            }
+
+            if (to.HasValue)
+            {
+                payQuery = payQuery.Where(p => p.PaymentDate <= to.Value);
+            }
+
+            var rentCollected = await payQuery.SumAsync(p => (decimal?)p.AmountPaid, ct) ?? 0m;
+
+            var expQuery = _context.Expenses
+                .AsNoTracking()
+                .Where(e => e.LandlordId == landlordId);
+
+            if (from.HasValue)
+            {
+                expQuery = expQuery.Where(e => e.ExpenseDate >= from.Value);
+            }
+
+            if (to.HasValue)
+            {
+                expQuery = expQuery.Where(e => e.ExpenseDate <= to.Value);
+            }
+
+            var totalExpenses = await expQuery.SumAsync(e => (decimal?)e.Amount, ct) ?? 0m;
+
+            var todayLocal = AppClock.LocalToday;
+            var overdueQuery = _context.Invoices
+                .AsNoTracking()
+                .Where(i =>
+                    i.Lease.Application.Property.LandlordId == landlordId
+                    && (i.Status == "Overdue" || ((i.Status == "Unpaid" || i.Status == "Partially Paid") && i.DueDate < todayLocal)));
+
+            if (from.HasValue)
+            {
+                overdueQuery = overdueQuery.Where(i => i.DueDate >= from.Value);
+            }
+
+            if (to.HasValue)
+            {
+                overdueQuery = overdueQuery.Where(i => i.DueDate <= to.Value);
+            }
+
+            var overdueRows = await overdueQuery
+                .Select(i => new
+                {
+                    i.AmountToPay,
+                    Paid = i.RentPayments.Where(p => p.Status == "Completed").Sum(p => (decimal?)p.AmountPaid) ?? 0m
+                })
+                .ToListAsync(ct);
+
+            var overdueBalance = overdueRows.Sum(i => Math.Max(0m, i.AmountToPay - i.Paid));
+
+            return new LandlordFinancialSummaryRowDto
+            {
+                TotalRentCollected = decimal.Round(rentCollected, 2),
+                TotalOverdueBalance = decimal.Round(overdueBalance, 2),
+                TotalExpenses = decimal.Round(totalExpenses, 2),
+                NetIncome = decimal.Round(rentCollected - totalExpenses, 2)
             };
         }
 

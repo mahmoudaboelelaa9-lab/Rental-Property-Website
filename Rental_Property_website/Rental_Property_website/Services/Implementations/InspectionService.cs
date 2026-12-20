@@ -22,8 +22,8 @@ namespace Rental_Property_website.Services.Implementations
 
         internal static string BuildDepositRefundPrefix(string propertyAddress)
         {
-            var truncatedAddress = propertyAddress.Length > 200
-                ? propertyAddress.Substring(0, 200)
+            var truncatedAddress = propertyAddress.Length > 255
+                ? propertyAddress.Substring(0, 255)
                 : propertyAddress;
 
             return $"{DepositRefundDescriptionPrefix}{truncatedAddress} — Deposit ";
