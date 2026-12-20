@@ -55,8 +55,8 @@ public class CreateAdminDto
 
 public class UpdateUserStatusDto
 {
-    [Required(ErrorMessage = "Account status is required."), MaxLength(20)]
-    [AllowedStringValues("Active", "Suspended", "Deactivated", ErrorMessage = "Account status must be 'Active', 'Suspended', or 'Deactivated'.")]
+    [Required(ErrorMessage = "User status is required."), MaxLength(20)]
+    [AllowedStringValues("Active", "Banned", ErrorMessage = "User status must be 'Active' or 'Banned'.")]
     public string Status { get; set; } = string.Empty;
 }
 
@@ -81,7 +81,6 @@ public class UserProfileDto
     public DateOnly? DateOfBirth { get; set; }
     public int? Age { get; set; }
     public string Role { get; set; } = string.Empty;
-    public string AccountStatus { get; set; } = "Active";
     public bool IsBanned { get; set; }
     public DateTime? BanEndAt { get; set; }
     public bool IsPermanentBan { get; set; }
@@ -98,7 +97,6 @@ public class UserListItemDto
     public string Email { get; set; } = string.Empty;
     public string? Phone { get; set; }
     public string Role { get; set; } = string.Empty;
-    public string AccountStatus { get; set; } = "Active";
     public bool IsBanned { get; set; }
     public DateTime? BanEndAt { get; set; }
     public bool IsPermanentBan { get; set; }

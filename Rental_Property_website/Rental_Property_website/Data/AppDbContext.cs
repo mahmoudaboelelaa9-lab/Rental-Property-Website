@@ -750,14 +750,10 @@ public partial class AppDbContext : DbContext
 
             entity.HasIndex(e => e.Email, "UQ_Users_Email").IsUnique();
             entity.HasIndex(e => e.UserName, "UQ_Users_UserName").IsUnique();
-            entity.HasIndex(e => new { e.IsBanned, e.AccountStatus }, "IX_Users_Banned")
+            entity.HasIndex(e => new { e.IsBanned, e.IsPermanentBan, e.BanEndAt }, "IX_Users_Banned")
                 .HasFilter("([Is_Banned] = 1)");
 
             entity.Property(e => e.UserId).HasColumnName("User_ID");
-            entity.Property(e => e.AccountStatus)
-                .HasMaxLength(20)
-                .HasDefaultValue("Active")
-                .HasColumnName("Account_Status");
             entity.Property(e => e.BanEndAt)
                 .HasPrecision(0)
                 .HasColumnName("Ban_End_At");

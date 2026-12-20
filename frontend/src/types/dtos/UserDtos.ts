@@ -19,7 +19,6 @@ export interface UserProfile {
   dateOfBirth?: string | null;
   age?: number | null;
   role: UserRole;
-  accountStatus: string;
   isBanned: boolean;
   banEndAt?: string | null;
   isPermanentBan: boolean;
@@ -35,7 +34,6 @@ export interface UserListItem {
   email: string;
   phone?: string | null;
   role: UserRole;
-  accountStatus: string;
   isBanned: boolean;
   banEndAt?: string | null;
   isPermanentBan: boolean;
@@ -75,5 +73,3 @@ export interface CreateAdminPayload {
   phone?: string;
   dateOfBirth?: string;
 }
-
-export type AdminManageableStatus = "Active" | "Suspended" | "Deactivated";

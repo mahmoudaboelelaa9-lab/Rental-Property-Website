@@ -30,6 +30,4 @@ export const ORDER_STATUSES = ["Pending", "In Progress", "Completed", "Cancelled
 
 export const EXPENSE_CATEGORIES = ["Maintenance", "Service Order", "Penalty", "Other"] as const;
 
-export const ACCOUNT_STATUSES = ["Active", "Suspended", "Deactivated"] as const;
-
 export const USER_ROLES = ["Tenant", "Landlord", "Admin"] as const;

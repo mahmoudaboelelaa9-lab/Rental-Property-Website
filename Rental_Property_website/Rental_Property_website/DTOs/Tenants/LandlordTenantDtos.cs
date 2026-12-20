@@ -48,7 +48,9 @@ public class LandlordTenantDetailDto
     public string? Phone { get; set; }
     public DateOnly? DateOfBirth { get; set; }
     public int? Age { get; set; }
-    public string AccountStatus { get; set; } = string.Empty;
+    public bool IsBanned { get; set; }
+    public bool IsPermanentBan { get; set; }
+    public DateTime? BanEndAt { get; set; }
     public decimal AvgRating { get; set; }
     public int ReviewCount { get; set; }
     public bool CanRate { get; set; }

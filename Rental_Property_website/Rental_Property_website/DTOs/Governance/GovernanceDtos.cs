@@ -259,7 +259,6 @@ public class BanRecordDto
     public string UserName { get; set; } = string.Empty;
     public string Email { get; set; } = string.Empty;
     public string UserRole { get; set; } = string.Empty;
-    public string AccountStatus { get; set; } = string.Empty;
     public bool IsCurrentlyBanned { get; set; }
     public string? Reason { get; set; }
     public string Source { get; set; } = string.Empty;

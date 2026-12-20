@@ -77,5 +77,7 @@ public class AuthResponseDto
     public string? Phone { get; set; }
     public DateOnly? DateOfBirth { get; set; }
     public string Role { get; set; } = string.Empty;
-    public string AccountStatus { get; set; } = "Active";
+    public bool IsBanned { get; set; }
+    public bool IsPermanentBan { get; set; }
+    public DateTime? BanEndAt { get; set; }
 }

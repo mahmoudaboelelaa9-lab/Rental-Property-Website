@@ -551,8 +551,7 @@ BEGIN
 
     BEGIN TRY
         UPDATE u
-        SET u.[Account_Status] = CASE WHEN u.[Account_Status] = N'Banned' THEN N'Active' ELSE u.[Account_Status] END,
-            u.[Is_Banned] = 0,
+        SET u.[Is_Banned] = 0,
             u.[Is_Permanent_Ban] = 0,
             u.[Ban_End_At] = NULL
         FROM [dbo].[Users] u

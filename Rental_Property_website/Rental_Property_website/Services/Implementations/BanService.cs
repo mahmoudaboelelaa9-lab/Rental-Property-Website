@@ -139,11 +139,6 @@ namespace Rental_Property_website.Services.Implementations
             // Auto-expire any stale temporary ban on this user before checking active ban conflict
             if (user.IsBanned && !user.IsPermanentBan && (!user.BanEndAt.HasValue || user.BanEndAt.Value <= now))
             {
-                if (user.AccountStatus == "Banned")
-                {
-                    user.AccountStatus = "Active";
-                }
-
                 user.IsBanned = false;
                 user.IsPermanentBan = false;
                 user.BanEndAt = null;
@@ -206,7 +201,6 @@ namespace Rental_Property_website.Services.Implementations
 
             _context.Penalties.Add(banPenalty);
 
-            user.AccountStatus = "Banned";
             user.IsBanned = true;
             user.IsPermanentBan = dto.IsPermanentBan;
             user.BanEndAt = storedBanEndAt;
@@ -362,11 +356,6 @@ namespace Rental_Property_website.Services.Implementations
                 ban.BanStatus = "Lifted";
             }
 
-            if (user.AccountStatus == "Banned")
-            {
-                user.AccountStatus = "Active";
-            }
-
             user.IsBanned = false;
             user.IsPermanentBan = false;
             user.BanEndAt = null;
@@ -409,7 +398,6 @@ namespace Rental_Property_website.Services.Implementations
                 UserFullName = $"{user.Fname} {user.Lname}",
                 UserName = user.UserName,
                 Email = user.Email,
-                AccountStatus = user.AccountStatus,
                 IsCurrentlyBanned = false,
                 BanStatus = "Lifted"
             };
@@ -442,11 +430,6 @@ namespace Rental_Property_website.Services.Implementations
 
             foreach (var user in expiredUsers)
             {
-                if (user.AccountStatus == "Banned")
-                {
-                    user.AccountStatus = "Active";
-                }
-
                 user.IsBanned = false;
                 user.IsPermanentBan = false;
                 user.BanEndAt = null;
@@ -571,14 +554,16 @@ namespace Rental_Property_website.Services.Implementations
             public string? TenantFullName { get; set; }
             public string? TenantUserName { get; set; }
             public string? TenantEmail { get; set; }
-            public string? TenantAccountStatus { get; set; }
             public bool? TenantIsBanned { get; set; }
+            public bool? TenantIsPermanentBan { get; set; }
+            public DateTime? TenantBanEndAt { get; set; }
             public int? LandlordId { get; set; }
             public string? LandlordFullName { get; set; }
             public string? LandlordUserName { get; set; }
             public string? LandlordEmail { get; set; }
-            public string? LandlordAccountStatus { get; set; }
             public bool? LandlordIsBanned { get; set; }
+            public bool? LandlordIsPermanentBan { get; set; }
+            public DateTime? LandlordBanEndAt { get; set; }
             public int? ComplaintId { get; set; }
             public string? ComplaintPropertyAddress { get; set; }
             public string? ComplaintDescription { get; set; }
@@ -598,14 +583,16 @@ namespace Rental_Property_website.Services.Implementations
                 TenantFullName = p.Tenant != null ? p.Tenant.User.Fname + " " + p.Tenant.User.Lname : null,
                 TenantUserName = p.Tenant != null ? p.Tenant.User.UserName : null,
                 TenantEmail = p.Tenant != null ? p.Tenant.User.Email : null,
-                TenantAccountStatus = p.Tenant != null ? p.Tenant.User.AccountStatus : null,
                 TenantIsBanned = p.Tenant != null ? p.Tenant.User.IsBanned : null,
+                TenantIsPermanentBan = p.Tenant != null ? p.Tenant.User.IsPermanentBan : null,
+                TenantBanEndAt = p.Tenant != null ? p.Tenant.User.BanEndAt : null,
                 LandlordId = p.LandlordId,
                 LandlordFullName = p.Landlord != null ? p.Landlord.User.Fname + " " + p.Landlord.User.Lname : null,
                 LandlordUserName = p.Landlord != null ? p.Landlord.User.UserName : null,
                 LandlordEmail = p.Landlord != null ? p.Landlord.User.Email : null,
-                LandlordAccountStatus = p.Landlord != null ? p.Landlord.User.AccountStatus : null,
                 LandlordIsBanned = p.Landlord != null ? p.Landlord.User.IsBanned : null,
+                LandlordIsPermanentBan = p.Landlord != null ? p.Landlord.User.IsPermanentBan : null,
+                LandlordBanEndAt = p.Landlord != null ? p.Landlord.User.BanEndAt : null,
                 ComplaintId = p.ComplaintId,
                 ComplaintPropertyAddress = p.Complaint != null ? p.Complaint.Lease.Application.Property.Address : null,
                 ComplaintDescription = p.Complaint != null ? p.Complaint.Description : null,
@@ -626,8 +613,9 @@ namespace Rental_Property_website.Services.Implementations
             string userName;
             string email;
             string userRole;
-            string accountStatus;
-            bool isCurrentlyBanned;
+            bool userIsBanned;
+            bool userIsPermanentBan;
+            DateTime? userBanEndAt;
 
             if (isTenant)
             {
@@ -636,8 +624,9 @@ namespace Rental_Property_website.Services.Implementations
                 userName = r.TenantUserName ?? string.Empty;
                 email = r.TenantEmail ?? string.Empty;
                 userRole = "Tenant";
-                accountStatus = r.TenantAccountStatus ?? "Active";
-                isCurrentlyBanned = r.TenantIsBanned ?? false;
+                userIsBanned = r.TenantIsBanned ?? false;
+                userIsPermanentBan = r.TenantIsPermanentBan ?? false;
+                userBanEndAt = r.TenantBanEndAt;
             }
             else
             {
@@ -646,9 +635,14 @@ namespace Rental_Property_website.Services.Implementations
                 userName = r.LandlordUserName ?? string.Empty;
                 email = r.LandlordEmail ?? string.Empty;
                 userRole = "Landlord";
-                accountStatus = r.LandlordAccountStatus ?? "Active";
-                isCurrentlyBanned = r.LandlordIsBanned ?? false;
+                userIsBanned = r.LandlordIsBanned ?? false;
+                userIsPermanentBan = r.LandlordIsPermanentBan ?? false;
+                userBanEndAt = r.LandlordBanEndAt;
             }
+
+            var utcNow = DateTime.UtcNow;
+            var isCurrentlyBanned = userIsBanned
+                && (userIsPermanentBan || (userBanEndAt.HasValue && AppClock.AsUtc(userBanEndAt.Value) > utcNow));
 
             string? complaintSummary = null;
             if (r.ComplaintId.HasValue && r.ComplaintPropertyAddress != null)
@@ -676,7 +670,6 @@ namespace Rental_Property_website.Services.Implementations
                 UserName = userName,
                 Email = email,
                 UserRole = userRole,
-                AccountStatus = accountStatus,
                 IsCurrentlyBanned = isCurrentlyBanned,
                 Reason = r.Reason,
                 Source = source,

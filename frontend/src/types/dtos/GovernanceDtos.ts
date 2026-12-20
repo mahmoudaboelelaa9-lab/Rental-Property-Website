@@ -151,7 +151,6 @@ export interface BanRecord {
   userName: string;
   email: string;
   userRole: "Tenant" | "Landlord";
-  accountStatus: string;
   isCurrentlyBanned: boolean;
   reason?: string | null;
   source: PenaltySource;

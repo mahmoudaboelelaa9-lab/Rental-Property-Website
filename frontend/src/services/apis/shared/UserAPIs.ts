@@ -1,7 +1,6 @@
 import { apiClient } from "../client";
 import type { PagedResult } from "../../../types/dtos/BillingDtos";
 import type {
-  AdminManageableStatus,
   AdminUsersFilter,
   ChangePasswordPayload,
   CreateAdminPayload,
@@ -51,13 +50,6 @@ export const usersApi = {
 
   async createAdmin(payload: CreateAdminPayload): Promise<UserListItem> {
     const { data } = await apiClient.post<UserListItem>("/admin/users/admin", payload);
-    return data;
-  },
-
-  async updateUserStatus(userId: number, status: AdminManageableStatus): Promise<UserListItem> {
-    const { data } = await apiClient.patch<UserListItem>(`/admin/users/${userId}/status`, {
-      status,
-    });
     return data;
   },
 };

@@ -45,7 +45,9 @@ export interface LandlordTenantDetail {
   phone?: string | null;
   dateOfBirth?: string | null;
   age?: number | null;
-  accountStatus: string;
+  isBanned: boolean;
+  isPermanentBan: boolean;
+  banEndAt?: string | null;
   avgRating: number;
   reviewCount: number;
   canRate: boolean;

@@ -121,8 +121,9 @@ namespace Rental_Property_website.Services.Implementations
                 .AsNoTracking()
                 .Select(u => new
                 {
-                    u.AccountStatus,
                     u.IsBanned,
+                    u.IsPermanentBan,
+                    u.BanEndAt,
                     IsAdmin = u.Admin != null,
                     IsLandlord = u.Landlord != null,
                     IsTenant = u.Tenant != null
@@ -147,9 +148,11 @@ namespace Rental_Property_website.Services.Implementations
             var admins = users.Count(u => u.IsAdmin);
             var landlords = users.Count(u => u.IsLandlord);
             var tenants = users.Count(u => u.IsTenant);
-            var bannedUsers = users.Count(u => u.IsBanned || u.AccountStatus == "Banned");
-            var inactiveUsers = users.Count(u => !u.IsBanned && (u.AccountStatus == "Suspended" || u.AccountStatus == "Deactivated"));
-            var activeUsers = users.Count(u => !u.IsBanned && u.AccountStatus == "Active");
+            var utcNow = DateTime.UtcNow;
+            var bannedUsers = users.Count(u =>
+                u.IsBanned && (u.IsPermanentBan || (u.BanEndAt.HasValue && AppClock.AsUtc(u.BanEndAt.Value) > utcNow)));
+            var inactiveUsers = 0;
+            var activeUsers = totalUsers - bannedUsers;
 
             var totalProps = propertyStatuses.Sum(p => p.Count);
             var totalLeases = leaseStatuses.Sum(l => l.Count);

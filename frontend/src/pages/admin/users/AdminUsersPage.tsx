@@ -140,9 +140,9 @@ export const AdminUsersPage: React.FC = () => {
               setPage(1);
             }}
           >
-            <option value="">All Ban States</option>
+            <option value="">All Statuses</option>
             <option value="true">Banned Only</option>
-            <option value="false">Not Banned</option>
+            <option value="false">Active (Not Banned)</option>
           </select>
           <button type="submit" className="btn btn-primary btn-sm">
             Apply
@@ -207,6 +207,7 @@ export const AdminUsersPage: React.FC = () => {
         onClose={() => setBanTargetUserId(null)}
         onBanned={() => {
           void queryClient.invalidateQueries({ queryKey: queryKeys.users.all });
+          void queryClient.invalidateQueries({ queryKey: queryKeys.governance.all });
         }}
       />
 

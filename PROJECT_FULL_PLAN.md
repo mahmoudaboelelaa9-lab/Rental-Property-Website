@@ -19,7 +19,7 @@
 
 ### 1.2 Non-Negotiable Business Rules Enforced in Backend & Frontend
 1. **Direct or Complaint-Based Penalties:** Admins can penalize either a Tenant or a Landlord with **or without** an associated complaint.
-2. **Ban as a Penalty (Strict Ban-Requires-Penalty Rule):** Admins can ban a Tenant or a Landlord (temporary with `Ban_End_At` or permanent) **only if that user already has at least one existing non-ban `Penalty` record** (`Type != "Ban"`). Admins can never be banned. `Users` stores only the 3 active ban state flags (`Is_Banned`, `Ban_End_At`, `Is_Permanent_Ban`) alongside `Account_Status` (`Active` / `Banned` / `Suspended` / `Deactivated`), while ban metadata and history (`Reason`, `Issued_At` UTC, `Ban_End_At`, `Is_Permanent_Ban`, `Ban_Status`) live strictly in `Penalty` (`Admin_ID`, `Ban_Start_At`, `Ban_Lifted_At`, and `Ban_Lifted_By` were removed; acting Admin IDs and lift timestamps are recorded via structured `ILogger<T>` logging). Active bans block login and API calls, and expired temporary bans automatically lift both on-demand (at login / middleware) and via a scheduled background service.
+2. **Ban as a Penalty (Strict Ban-Requires-Penalty Rule):** Admins can ban a Tenant or a Landlord (temporary with `Ban_End_At` or permanent) **only if that user already has at least one existing non-ban `Penalty` record** (`Type != "Ban"`). Admins can never be banned. `Users` stores only the 3 active ban state flags (`Is_Banned`, `Ban_End_At`, `Is_Permanent_Ban`) — `Account_Status` has been removed and status (`Active` vs `Banned` / `Permanently Banned`) is derived strictly from those 3 columns using UTC (`DateTime.UtcNow` / `SYSUTCDATETIME()`), while ban metadata and history (`Reason`, `Issued_At` UTC, `Ban_End_At`, `Is_Permanent_Ban`, `Ban_Status`) live strictly in `Penalty` (`Admin_ID`, `Ban_Start_At`, `Ban_Lifted_At`, and `Ban_Lifted_By` were removed; acting Admin IDs and lift timestamps are recorded via structured `ILogger<T>` logging). Active bans block login and API calls, and expired temporary bans automatically lift both on-demand (at login / middleware) and via a scheduled background service.
 3. **Tenant Invoice Increase / Decrease:** Admins can increase (surcharge/fee) or decrease (discount/correction) any non-cancelled Tenant invoice amount with a mandatory reason, preserving the original amount, net adjustment, recalculated invoice status, and `Penalty` audit trail.
 4. **Strict Separation of Invoices vs. Expenses:**
    - **Invoices are strictly for Tenants only.** No Landlord invoice UI, DTO, or endpoint exists. Landlord financial penalties never touch invoices—they are recorded as Landlord expenses.
@@ -53,7 +53,7 @@ Rental_Property_website/
 │   └── AuthPolicies.cs       # AdminOnly, LandlordOnly, TenantOnly, LandlordOrAdmin, TenantOrLandlord
 ├── Middleware/
 │   ├── ExceptionHandlingMiddleware.cs  # Maps domain & DB errors (50xxx) -> RFC 7807 ProblemDetails
-│   └── BanCheckMiddleware.cs           # Real-time EF Core Ban & Account_Status enforcement
+│   └── BanCheckMiddleware.cs           # Real-time EF Core Ban enforcement (Is_Banned, Is_Permanent_Ban, Ban_End_At)
 ├── BackgroundJobs/
 │   ├── BanExpiryBackgroundService.cs       # Periodic EF Core cleanup of elapsed temporary bans
 │   └── LeaseLifecycleBackgroundService.cs  # Daily lease expiry, monthly rent generation & overdue marking
@@ -68,11 +68,10 @@ Rental_Property_website/
   - `POST /api/auth/logout` records the token's `jti` in `TokenRevocationStore` until its natural expiration, immediately invalidating subsequent requests.
 - **EF Core Ban & Account Status Enforcement (`BanCheckMiddleware` — On-Demand Auto-Unban):**
   - Runs immediately after `UseAuthentication()` and before `UseAuthorization()`.
-  - Reads the caller's live ban flags from `AppDbContext.Users` (`AccountStatus`, `IsBanned`, `IsPermanentBan`, `BanEndAt`) via EF Core (cached per `User_ID` in `IMemoryCache` for 30 seconds and explicitly evicted whenever `BanService` or `UserManagementService` updates that user).
-  - **On-Demand Auto-Unban:** If `user.IsBanned && !user.IsPermanentBan && user.BanEndAt <= now`, atomically restores `Users` (`AccountStatus = "Active"` if `"Banned"`, `IsBanned = false`, `IsPermanentBan = false`, `BanEndAt = null`), marks the active `Penalty` ban row `BanStatus = "Expired"`, evicts cache, and allows the request to proceed seamlessly.
+  - Reads the caller's live ban flags from `AppDbContext.Users` (`IsBanned`, `IsPermanentBan`, `BanEndAt`) via EF Core (cached per `User_ID` in `IMemoryCache` for 30 seconds and explicitly evicted whenever `BanService` or `UserManagementService` updates that user).
+  - **On-Demand Auto-Unban:** If `user.IsBanned && !user.IsPermanentBan && user.BanEndAt <= now`, atomically restores `Users` (`IsBanned = false`, `IsPermanentBan = false`, `BanEndAt = null`), marks the active `Penalty` ban row `BanStatus = "Expired"`, evicts cache, and allows the request to proceed seamlessly.
   - **Permanent Ban (`user.IsBanned && user.IsPermanentBan`):** Short-circuits with HTTP `403 Forbidden`: `{ "code": "USER_BANNED_PERMANENT", "reason": "<latest active Penalty.Reason>", "isPermanent": true }`.
   - **Active Temporary Ban (`user.IsBanned && !user.IsPermanentBan && user.BanEndAt > now`):** Short-circuits with HTTP `403 Forbidden`: `{ "code": "USER_BANNED_TEMPORARY", "reason": "<latest active Penalty.Reason>", "banEndAt": "...", "isPermanent": false }`.
-  - If `user.AccountStatus` is `Suspended` or `Deactivated`, short-circuits with HTTP `403 Forbidden` with `{ "code": "ACCOUNT_INACTIVE", "status": "..." }`.
 - **EF Core Transactions, Validations & Stored Procedures:**
   - **3 Active Rating Views** (`vw_Rental_Property_Ratings`, `vw_Landlord_Ratings`, `vw_Tenant_Ratings`) remain mapped on `AppDbContext` for existing controllers and rating summaries.
   - **All multi-table mutations outside the 2 Complex SPs, validations, and read aggregations** are implemented directly in C# Services using EF Core `Database.BeginTransactionAsync()` and LINQ projections (`.Select()`, `.Include()`, `.GroupBy()`, `Sum()`, `Average()`, `Count()`).
@@ -97,6 +96,7 @@ To satisfy the `DB_Project.pdf` requirement of **at least 5 Stored Procedures (3
 | 7 | `AddFlaggedPropertiesViewAndRefreshBansSp` | `sp_Refresh_Expired_Bans` + `vw_Property_Complaint_Count` | **Operational SP & View** | Member 1 / 2 | `@Silent = 1` → Uses UTC `CAST(SYSUTCDATETIME() AS DATETIME2(0))` and nested-tran guard to auto-expire elapsed temporary bans in `Users` & `Penalty`; `vw_Property_Complaint_Count` aggregates `TotalComplaints`, `OpenComplaints`, and `LatestComplaintAt` per property |
 | 8 | `SyncProgrammabilityUtcAndViews` | All 7 SPs + All 4 Views (`vw_*_Ratings` & `vw_Property_Complaint_Count`) | **Idempotent Sync** | Team | Synchronizes UTC timestamps (`GETUTCDATE()` / `SYSUTCDATETIME()`), nested-tran safety, `COALESCE`/`@MinPrice` hardening, and idempotent `CREATE OR ALTER VIEW` definitions for all 4 views & 7 SPs |
 | 9 | `RefactorMaintenanceRequestAndPenaltySchema` (`20261220035559`) | `Maintenance_Request` & `Penalty` Schema + `sp_Maintenance_RecordCost`, `sp_Refresh_Expired_Bans`, `TR_Maintenance_Request_Validate`, `TR_Penalty_Validate` | **Schema Refactor** | Team | Drops `Maintenance_Request.Tenant_ID` & alters `Lease_ID` to `INT NOT NULL` (with pre-flight `THROW 50001` guard), drops `Penalty.{Ban_Lifted_By, Ban_Lifted_At, Admin_ID, Ban_Start_At}`, and re-applies SPs & triggers (standalone SSMS script: `Rental_Property_website/Database/Migrate_Maintenance_And_Penalty_Schema.sql`) |
+| 10 | `RemoveUserAccountStatus` (`20261220042440`) | `Users.Account_Status` Removal + `IX_Users_Banned` + `sp_Refresh_Expired_Bans` + `TR_Users_Validate` | **Schema Refactor** | Team | Dynamically drops constraints/indexes/stats & `Users.Account_Status`, updates filtered `IX_Users_Banned` to `([Is_Banned], [Is_Permanent_Ban], [Ban_End_At]) WHERE ([Is_Banned] = 1)`, updates `sp_Refresh_Expired_Bans` (UTC), and applies `TR_Users_Validate` (standalone SSMS script: `Rental_Property_website/Database/Drop_Users_Account_Status.sql`) |
 - **Error Handling & Validation:**
   - Every request DTO has a FluentValidation validator returning HTTP `400 Bad Request` with field-level errors.
   - `ExceptionHandlingMiddleware` catches `KeyNotFoundException` (`404`), `UnauthorizedAccessException` (`403`), `InvalidOperationException` / domain exceptions (`400` or `409`), and SQL Server `SqlException` business errors `50051–50066` from the retained SPs (`400`/`409` with clean ProblemDetails messages).
@@ -127,7 +127,7 @@ Every backend controller, service, middleware, and configuration must strictly u
    - **CancellationToken Propagation:** Accept `CancellationToken` in controller actions and propagate through **100%** of service methods, EF Core queries, `BanCheckMiddleware`, and `IEmailService.SendOtpEmailAsync`.
    - **Offload Slow Work & DI Hygiene:** Offload non-blocking operational notifications via bounded `Channel<T>` (`IBackgroundNotificationQueue` + `BackgroundNotificationWorker`), run scheduled lifecycles in `ViewingLifecycleBackgroundService`, `BanExpiryBackgroundService`, and `LeaseLifecycleBackgroundService` resolving scoped `AppDbContext` via `IServiceScopeFactory.CreateAsyncScope()`, and use `IHttpClientFactory` instead of `new HttpClient()`.
 6. **Verified SQL Server Index Inventory & Part 5 Hardening Summary:**
-   - **Active DB Indexes (`AppDbContext.cs`):** `UQ_Users_Email`, `UQ_Users_UserName`, filtered `IX_Users_Banned`, `UQ_Amenity_Name`, `UQ_Expenses_MaintReq`, `UQ_Expenses_Order`, `UQ_Expenses_Penalty`, `IX_Expenses_Landlord` (`Landlord_ID`, `Expense_Date`), `UQ_Inspection_Report_Invoice`, `UQ_Inspection_Report_Lease`, `UQ_Lease_Contract_Application`, `UQ_Maintenance_Request_Damage`, `IX_Maintenance_Request_Lease` (`Lease_ID NOT NULL`), `IX_Penalty_Invoice`, `IX_Penalty_Tenant`, `IX_Penalty_Landlord`, `UQ_Rent_Payment_TxRef`, `UQ_Service_Order_MaintReq` (`IX_Penalty_Admin` removed with `Penalty.Admin_ID`).
+   - **Active DB Indexes (`AppDbContext.cs`):** `UQ_Users_Email`, `UQ_Users_UserName`, filtered `IX_Users_Banned` (`Is_Banned`, `Is_Permanent_Ban`, `Ban_End_At` WHERE `Is_Banned = 1`), `UQ_Amenity_Name`, `UQ_Expenses_MaintReq`, `UQ_Expenses_Order`, `UQ_Expenses_Penalty`, `IX_Expenses_Landlord` (`Landlord_ID`, `Expense_Date`), `UQ_Inspection_Report_Invoice`, `UQ_Inspection_Report_Lease`, `UQ_Lease_Contract_Application`, `UQ_Maintenance_Request_Damage`, `IX_Maintenance_Request_Lease` (`Lease_ID NOT NULL`), `IX_Penalty_Invoice`, `IX_Penalty_Tenant`, `IX_Penalty_Landlord`, `UQ_Rent_Payment_TxRef`, `UQ_Service_Order_MaintReq` (`IX_Penalty_Admin` removed with `Penalty.Admin_ID`).
    - **Recommended Production Performance Indexes (Non-Breaking DB Tuning Notes):** Filtered/sorted composite indexes on `Rental_Property (Status, District, Price)`, `Invoices (Lease_ID, Status, Due_Date)`, `Rental_Application (Property_ID, Status)`, `Complaint (Lease_ID, Status, Created_At)`, and `Rent_Payment (Invoice_ID, Status, Payment_Date)` for high-volume search and reporting workloads.
    - **Explicit Delete & Concurrency Guards:** All FK relationships in `AppDbContext.cs` declare explicit `OnDelete` behavior (`ClientSetNull` on nullable/cross-aggregate FKs; `Cascade` solely on `Damage_Record -> Inspection_Report` and `Lease_Occupant -> Lease_Contract`), while financial/state-critical mutations acquire SQL `UPDLOCK, HOLDLOCK` row locks inside `IDbContextTransaction`.
 
@@ -217,7 +217,7 @@ Every screen, modal, table, chart, and form across `frontend/src/` enforces the 
 ---
 
 ### Module 0 — Foundation & Shared Infrastructure
-- **Backend Components:** `Program.cs` DI & Swagger setup, `AppDbContext` updated with finalized entity columns (`Users`: `AccountStatus`, `IsBanned`, `BanEndAt`, `IsPermanentBan`; `Penalty`: `Type`, `Amount`, `Reason`, `IssuedAt`, `BanEndAt`, `IsPermanentBan`, `BanStatus` — without `AdminId`, `BanStartAt`, `BanLiftedAt`, `BanLiftedBy`; `Invoices`: adjustment fields; `MaintenanceRequest`: required `LeaseId` & cost fields — without `TenantId`; `Expenses`: landlord/category/penalty fields) + 3 active rating views, EF Core empty `InitialBaseline` migration, `TokenService` (with legacy plaintext fallback removed), `TokenRevocationStore`, `AuthPolicies`, `ExceptionHandlingMiddleware`, `BanCheckMiddleware`, `PagedResult<T>` & shared DTOs.
+- **Backend Components:** `Program.cs` DI & Swagger setup, `AppDbContext` updated with finalized entity columns (`Users`: `IsBanned`, `BanEndAt`, `IsPermanentBan` — without `AccountStatus`; `Penalty`: `Type`, `Amount`, `Reason`, `IssuedAt`, `BanEndAt`, `IsPermanentBan`, `BanStatus` — without `AdminId`, `BanStartAt`, `BanLiftedAt`, `BanLiftedBy`; `Invoices`: adjustment fields; `MaintenanceRequest`: required `LeaseId` & cost fields — without `TenantId`; `Expenses`: landlord/category/penalty fields) + 3 active rating views, EF Core empty `InitialBaseline` migration, `TokenService` (with legacy plaintext fallback removed), `TokenRevocationStore`, `AuthPolicies`, `ExceptionHandlingMiddleware`, `BanCheckMiddleware`, `PagedResult<T>` & shared DTOs.
 - **Frontend Components:** `client.ts`, `queryClient.ts`, `AuthContext.tsx`, `ProtectedRoute.tsx`, `BanBannerContext.tsx`, `PublicLayout`, `TenantLayout`, `LandlordLayout`, `AdminLayout`, `AppRoutes.tsx`, `StatusBadge`, `ConfirmDialog`, `FormModal`, `ToastProvider`, `DataTable`, `EntitySelect`, `KpiCard`, `ChartCard`.
 
 ---
@@ -226,39 +226,39 @@ Every screen, modal, table, chart, and form across `frontend/src/` enforces the 
 
 **Backend Services & Required EF Core Logic:**
 - `AuthService`:
-  - `RegisterAsync`: validates unique username/email and password strength, hashes password via `TokenService.HashPassword`, creates `User` (`AccountStatus = "Active"`, `IsBanned = false`, `IsPermanentBan = false`, `BanEndAt = null`) + role row atomically via `BeginTransactionAsync`, returns JWT + profile.
+  - `RegisterAsync`: validates unique username/email and password strength, hashes password via `TokenService.HashPassword`, creates `User` (`IsBanned = false`, `IsPermanentBan = false`, `BanEndAt = null`) + role row atomically via `BeginTransactionAsync`, returns JWT + profile.
   - **`LoginAsync` — Exact 3-Step Login Ban Verification Flow:**
     1. **Step 1 — Verify Credentials FIRST:** Look up `Users` via EF Core LINQ (`.Include(u => u.Admin).Include(u => u.Landlord).Include(u => u.Tenant)`) matching username or email, and verify the password strictly against the stored PBKDF2 hash via `PasswordHasher<User>.VerifyHashedPassword` (no plaintext fallback). If the user does not exist or the password is wrong, immediately return **`401 Unauthorized`** — never reveal ban status before credentials succeed.
     2. **Step 2 — Check Ban Status AFTER Password Succeeds:** Inspect `user.IsBanned`, `user.IsPermanentBan`, and `user.BanEndAt`:
        - **Case A — Permanent Ban (`IsBanned == true && IsPermanentBan == true`):** Block login immediately with **`403 Forbidden`** (`{ code: "USER_BANNED_PERMANENT", reason: "<latest active Penalty ban Reason>", isPermanent: true }`).
        - **Case B — Active Temporary Ban (`IsBanned == true && IsPermanentBan == false && BanEndAt > now`):** Block login immediately with **`403 Forbidden`** (`{ code: "USER_BANNED_TEMPORARY", banEndAt: "<ISO timestamp>", reason: "<latest active Penalty ban Reason>", isPermanent: false }`).
        - **Case C — Expired Temporary Ban (`IsBanned == true && IsPermanentBan == false && BanEndAt <= now`):** Automatically remove the ban inside an EF Core `BeginTransactionAsync()` right before issuing the JWT:
-         - Update `Users`: set `AccountStatus = "Active"` (if `"Banned"`), `IsBanned = false`, `IsPermanentBan = false`, `BanEndAt = null`.
+         - Update `Users`: reset `IsBanned = false`, `IsPermanentBan = false`, `BanEndAt = null`.
          - Update the user's active ban row in `Penalty` (`Type == "Ban" && BanStatus == "Active"`): set `BanStatus = "Expired"`.
          - Commit changes, evict auth cache, and **proceed normally to issue the JWT** so the user logs in seamlessly.
-    3. **Step 3 — Check `AccountStatus`:** If `AccountStatus` is `"Suspended"` or `"Deactivated"`, block login with **`403 Forbidden`** (`{ code: "ACCOUNT_INACTIVE", status: user.AccountStatus }`). Otherwise generate and return the JWT.
+    *(2-step login flow: `Users.Account_Status`, `Suspended`, `Deactivated`, and `ACCOUNT_INACTIVE` have been retired; login eligibility is governed solely by `Is_Banned`, `Is_Permanent_Ban`, and `Ban_End_At` UTC.)*
   - `LogoutAsync`: revokes active JWT `jti` in `TokenRevocationStore`.
   - `ChangePasswordAsync`: verifies current password hash, enforces password policy, updates stored hash.
 - `ProfileService`:
   - **Required EF Core LINQ Projection:** Queries `Users` directly with `.Select(...)` computing `FullName = u.Fname + " " + u.Lname` and exact `Age` in C# from `DateOfBirth` (no database view required).
   - Updates allowed personal fields (`FName`, `LName`, `UserName`, `Phone`, `Date_Of_Birth`) with uniqueness & DOB range validation.
 - `UserManagementService` (Admin):
-  - **Required EF Core LINQ Directory Query:** Filters and paginates `Users` by role (`Admin` / `Landlord` / `Tenant`), `AccountStatus`, effective active ban state (`IsBanned`, `IsPermanentBan`, `BanEndAt`), and keyword search (name/email/username), also projecting each user's count of prior non-ban penalties for Admin governance actions.
+  - **Required EF Core LINQ Directory Query:** Filters and paginates `Users` by role (`Admin` / `Landlord` / `Tenant`), derived status (`Active` vs `Banned` translated to `IsBanned`, `IsPermanentBan`, `BanEndAt` UTC), and keyword search (name/email/username), also projecting each user's count of prior non-ban penalties for Admin governance actions.
   - Creates new `Admin` or `Landlord` accounts inside `BeginTransactionAsync` with PBKDF2-hashed passwords.
-  - Updates non-admin `AccountStatus` (`Active` / `Suspended` / `Deactivated`), blocks self-deactivation, and evicts the user from `BanCheckMiddleware` cache.
+  - `PATCH /api/admin/users/{id}/status` accepts `"Active"` (transactional lift-ban resetting `IsBanned`/`IsPermanentBan`/`BanEndAt` & `Penalty.BanStatus = "Lifted"`, or no-op if already active) and directs `"Banned"` callers to `POST /api/admin/bans` to preserve Ban-Requires-Penalty.
 
 **Backend Controllers & API Endpoints (`AuthController`, `UsersController`):**
 | Method | Route | Roles | Summary |
 |---|---|---|---|
 | `POST` | `/api/auth/register` | P | User registration (with OTP flow); returns JWT + user summary |
-| `POST` | `/api/auth/login` | P | 3-step Login: strict PBKDF2 password check → Ban check (Permanent / Active Temporary / Auto-Unban Expired) → `AccountStatus` check → JWT |
+| `POST` | `/api/auth/login` | P | 2-step Login: strict PBKDF2 password check → Ban check (Permanent / Active Temporary / Auto-Unban Expired) → JWT |
 | `POST` | `/api/auth/logout` | T,L,A | Revokes active JWT token |
 | `PUT` | `/api/users/me/password` | T,L,A | Validates old password and stores new PBKDF2 hash |
 | `GET` | `/api/users/me` | T,L,A | Returns current user details (FullName, Age, role, live status) via EF Core projection |
 | `PUT` | `/api/users/me` | T,L,A | Updates personal info (name, username, phone, date of birth) |
 | `GET` | `/api/users` | A | Filter & browse users (`?role=&status=&isBanned=&search=&page=`) with non-ban penalty counts |
 | `POST` | `/api/users/admin` | A | Creates a new `Admin` (or `Landlord` via `/api/admin/users`) account with hashed password |
-| `PATCH` | `/api/admin/users/{id}/status` | A | Updates `AccountStatus` (`Active` / `Suspended` / `Deactivated`) |
+| `PATCH` | `/api/admin/users/{id}/status` | A | Accepts `"Active"` (lifts active ban transactionally) or directs `"Banned"` to `POST /api/admin/bans` (`Account_Status` removed) |
 
 **Frontend Pages & User Flows:**
 - `LoginPage` (P): login form; redirects to role home on success; displays clear inline/dedicated banner when `403` returns `USER_BANNED_PERMANENT` (*"Your account is permanently banned"* + reason) or `USER_BANNED_TEMPORARY` (*"Your account is banned until `<Ban_End_At>`"* + reason), and routes to `BannedAccountPage`.
@@ -485,14 +485,14 @@ Every screen, modal, table, chart, and form across `frontend/src/` enforces the 
     - First expires any stale temporary ban for that user, then checks `Penalties` via EF Core LINQ to reject any overlapping `Active` ban window (`409 Conflict`).
     - Atomically performs BOTH writes:
       1. Inserts the ban audit record into `Penalty` (`Type = "Ban"`, `Amount = 0m`, `TenantId` or `LandlordId`, `Reason`, `IssuedAt` UTC, `BanEndAt`, `IsPermanentBan`, `BanStatus = "Active"`, optional `ComplaintId`). Acting `AdminId` is logged via structured `ILogger<T>`.
-      2. Updates `Users` (strictly the 3 ban columns + `AccountStatus`): `AccountStatus = "Banned"`, `IsBanned = true`, `IsPermanentBan = request.IsPermanentBan`, `BanEndAt = request.IsPermanentBan ? null : request.BanEndAt`.
+      2. Updates `Users` (strictly the 3 ban columns): `IsBanned = true`, `IsPermanentBan = request.IsPermanentBan`, `BanEndAt = request.IsPermanentBan ? null : request.BanEndAt`.
     - Immediately evicts the user from `BanCheckMiddleware` cache so subsequent requests are blocked immediately.
   - **Required EF Core Transactional Ban Lift (`LiftBanAsync`):**
-    - Executes inside `Database.BeginTransactionAsync()`: validates `Admin` and confirms target user is currently banned (`user.IsBanned == true`); marks active `Penalty` ban row(s) `BanStatus = "Lifted"` (acting `AdminId` and UTC lift timestamp logged via structured `ILogger<T>`); restores `Users`: `AccountStatus = "Active"` (when `"Banned"`), `IsBanned = false`, `IsPermanentBan = false`, `BanEndAt = null`; evicts auth cache.
+    - Executes inside `Database.BeginTransactionAsync()`: validates `Admin` and confirms target user is currently banned (`user.IsBanned == true`); marks active `Penalty` ban row(s) `BanStatus = "Lifted"` (acting `AdminId` and UTC lift timestamp logged via structured `ILogger<T>`); resets `Users`: `IsBanned = false`, `IsPermanentBan = false`, `BanEndAt = null`; evicts auth cache.
   - Lists active & historical bans via EF Core LINQ joining `Penalties` (`Type == "Ban"`) with `Users`.
 - **Automatic Ban Expiration — Dual Guarantee:**
-  1. **On-Demand Auto-Unban:** Enforced in both `AuthService.LoginAsync` (Case C) and `BanCheckMiddleware` whenever a user with `IsBanned == true && !IsPermanentBan && BanEndAt <= now` logs in or hits an endpoint (atomically restores `Users` and sets `Penalty.BanStatus = "Expired"`).
-  2. **Scheduled Background Auto-Unban (`BanExpiryBackgroundService`):** Runs every 5 minutes inside a scoped EF Core transaction: queries all users where `IsBanned == true && !IsPermanentBan && BanEndAt <= now`, restores `AccountStatus = "Active"` (if `"Banned"`), sets `IsBanned = false`, `IsPermanentBan = false`, `BanEndAt = null` on `Users`, marks their active `Penalty` ban rows `BanStatus = "Expired"`, and evicts their cache entries.
+  1. **On-Demand Auto-Unban:** Enforced in both `AuthService.LoginAsync` (Case C) and `BanCheckMiddleware` whenever a user with `IsBanned == true && !IsPermanentBan && BanEndAt <= now` logs in or hits an endpoint (atomically resets `Users` ban flags and sets `Penalty.BanStatus = "Expired"`).
+  2. **Scheduled Background Auto-Unban (`BanExpiryBackgroundService`):** Runs every 5 minutes inside a scoped EF Core transaction: queries all users where `IsBanned == true && !IsPermanentBan && BanEndAt <= now`, resets `IsBanned = false`, `IsPermanentBan = false`, `BanEndAt = null` on `Users`, marks their active `Penalty` ban rows `BanStatus = "Expired"`, and evicts their cache entries.
 
 **Backend Controllers & API Endpoints (`ComplaintsController`, `PenaltiesController`, `BansController`):**
 | Method | Route | Roles | Summary |
@@ -675,10 +675,10 @@ Every member owns a strictly equal vertical slice combining **Backend Controller
 
 #### Member 1 — Core Foundation, Security, User Control & Admin Governance
 - **Backend Ownership:**
-  - Core Shell: `Program.cs`, `AppDbContext.cs` (3 ban columns + `AccountStatus` on `Users`, plus `Penalty`/`Invoices`/`Maintenance`/`Expenses` columns), `Migrations/InitialBaseline` (empty EF Core baseline migration), `Security/*` (including removing plaintext fallback in `TokenService.cs`), `Middleware/{ExceptionHandlingMiddleware,BanCheckMiddleware}.cs`, `DTOs/Common/*`
+  - Core Shell: `Program.cs`, `AppDbContext.cs` (3 ban columns on `Users`, plus `Penalty`/`Invoices`/`Maintenance`/`Expenses` columns), `Migrations/InitialBaseline` (empty EF Core baseline migration), `Security/*` (including removing plaintext fallback in `TokenService.cs`), `Middleware/{ExceptionHandlingMiddleware,BanCheckMiddleware}.cs`, `DTOs/Common/*`
   - Controllers: `AuthController`, `UsersController`, `ComplaintsController`, `PenaltiesController`, `BansController`
   - Services: `AuthService`, `ProfileService`, `UserManagementService`, `ComplaintService`, `PenaltyService`, `BanService`, `BanExpiryBackgroundService`
-  - **Key EF Core Tasks:** Implement exact 3-step `LoginAsync` (credentials first → Permanent/Temporary ban block → on-demand auto-unban of expired temporary bans → `AccountStatus` check); implement `BanCheckMiddleware` (3-column `Users` check + on-demand auto-unban); `ProfileService` FullName/Age LINQ; `PenaltyService.ImposePenaltyAsync` transaction (Direct or Complaint, Tenant invoice vs. Landlord Expense + Tenant invoice ownership check); `BanService.BanUserAsync` (strict **Ban-Requires-Penalty** prerequisite check, block banning Admins, block overlapping active bans, atomic `Penalty` ban insert + 3-column `Users` update) & `LiftBanAsync`; `BanExpiryBackgroundService` scheduled 5-minute auto-unban job.
+  - **Key EF Core Tasks:** Implement 2-step `LoginAsync` (credentials first → Permanent/Temporary ban block → on-demand auto-unban of expired temporary bans → JWT); implement `BanCheckMiddleware` (3-column `Users` check + on-demand auto-unban); `ProfileService` FullName/Age LINQ; `PenaltyService.ImposePenaltyAsync` transaction (Direct or Complaint, Tenant invoice vs. Landlord Expense + Tenant invoice ownership check); `BanService.BanUserAsync` (strict **Ban-Requires-Penalty** prerequisite check, block banning Admins, block overlapping active bans, atomic `Penalty` ban insert + 3-column `Users` update) & `LiftBanAsync`; `BanExpiryBackgroundService` scheduled 5-minute auto-unban job.
 - **Frontend Ownership:**
   - Shell: `src/services/apis/client.ts`, `src/contexts/*`, `src/layouts/*`, `src/components/{StatusBadge,ConfirmDialog,ToastContainer}.tsx`, `src/components/modal/BaseModal.tsx`
   - Pages: `src/pages/auth/*` (including Permanent vs. Temporary `Ban_End_At` login banners), `src/pages/shared/{profile,complaints}/*`, `src/pages/admin/{users,complaints,penalties,bans}/*` (including `IssueBanModal` displaying prior penalty count & disabling users with 0 penalties)
@@ -795,7 +795,7 @@ This checklist maps **100%** of the official `DB_Project.pdf` evaluation criteri
 - [ ] All 4 team members can log in as Tenant, Landlord, and Admin using real PBKDF2 hashed passwords; pasting a raw DB hash string is rejected.
 - [ ] Admin can create a new Admin and a new Landlord directly from the UI.
 - [ ] Admin can issue a **Direct Penalty** (without a complaint) on both a Tenant (creates/adjusts Invoice) and a Landlord (records Landlord Expense) via EF Core transactions.
-- [ ] Admin can **Ban** a Tenant or Landlord (temporary with `Ban_End_At` or permanent) **only if they have ≥ 1 prior non-ban `Penalty`**, atomically writing `Penalty(Type='Ban')` and updating `Users(Account_Status='Banned', Is_Banned=1, Is_Permanent_Ban, Ban_End_At)`.
+- [ ] Admin can **Ban** a Tenant or Landlord (temporary with `Ban_End_At` or permanent) **only if they have ≥ 1 prior non-ban `Penalty`**, atomically writing `Penalty(Type='Ban', Ban_Status='Active')` and updating `Users(Is_Banned=1, Is_Permanent_Ban, Ban_End_At)`.
 - [ ] Login verifies credentials **first** (`401` on bad password), blocks permanent bans (`USER_BANNED_PERMANENT`) and active temporary bans (`USER_BANNED_TEMPORARY` showing `Ban_End_At`), and **auto-unbans expired temporary bans** both on-demand (login & `BanCheckMiddleware`) and via `BanExpiryBackgroundService`.
 - [ ] Admin can **Increase** and **Decrease** a Tenant invoice cleanly via EF Core transactions with full `Penalty` audit history.
 - [ ] Zero Landlord invoices and zero Tenant expenses exist anywhere in API or UI.

@@ -3,7 +3,6 @@ using Microsoft.Extensions.Caching.Memory;
 namespace Rental_Property_website.Security;
 
 public sealed record CachedUserAuthState(
-    string AccountStatus,
     bool IsBanned,
     bool IsPermanentBan,
     DateTime? BanEndAt,

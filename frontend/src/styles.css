@@ -1381,7 +1381,6 @@ textarea:focus {
 .status-partially-paid,
 .status-open,
 .status-in-progress,
-.status-suspended,
 .status-complaint,
 .status-maintenance,
 .status-warning {
@@ -1402,8 +1401,7 @@ textarea:focus {
 .status-under-maintenance,
 .status-expired,
 .status-refunded,
-.status-dismissed,
-.status-deactivated {
+.status-dismissed {
   background: var(--badge-orange-bg);
   color: var(--badge-orange-text);
 }
@@ -1417,6 +1415,7 @@ textarea:focus {
 .status-overdue,
 .status-failed,
 .status-banned,
+.status-permanently-banned,
 .status-ban,
 .status-addition,
 .status-penalty {

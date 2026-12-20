@@ -203,7 +203,9 @@ namespace Rental_Property_website.Services.Implementations
                     t.User.Email,
                     t.User.Phone,
                     t.User.DateOfBirth,
-                    t.User.AccountStatus
+                    t.User.IsBanned,
+                    t.User.IsPermanentBan,
+                    t.User.BanEndAt
                 })
                 .FirstOrDefaultAsync(ct);
 
@@ -326,6 +328,10 @@ namespace Rental_Property_website.Services.Implementations
 
             var myReview = reviews.FirstOrDefault(r => r.LandlordId == landlordId);
 
+            var utcNow = DateTime.UtcNow;
+            var isCurrentlyBanned = tenant.IsBanned
+                && (tenant.IsPermanentBan || (tenant.BanEndAt.HasValue && AppClock.AsUtc(tenant.BanEndAt.Value) > utcNow));
+
             return new LandlordTenantDetailDto
             {
                 TenantId = tenant.UserId,
@@ -335,7 +341,9 @@ namespace Rental_Property_website.Services.Implementations
                 Phone = tenant.Phone,
                 DateOfBirth = tenant.DateOfBirth,
                 Age = LeaseService.ComputeAge(tenant.DateOfBirth),
-                AccountStatus = tenant.AccountStatus,
+                IsBanned = isCurrentlyBanned,
+                IsPermanentBan = isCurrentlyBanned && tenant.IsPermanentBan,
+                BanEndAt = isCurrentlyBanned && !tenant.IsPermanentBan ? AppClock.AsUtc(tenant.BanEndAt) : null,
                 AvgRating = ratingRow?.AvgRating ?? 0m,
                 ReviewCount = ratingRow?.ReviewCount ?? reviews.Count,
                 CanRate = true,

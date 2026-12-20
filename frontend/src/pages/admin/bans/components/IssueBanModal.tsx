@@ -15,6 +15,7 @@ import { queryClient } from "../../../../hooks/queryClient";
 import { queryKeys } from "../../../../hooks/queryKeys";
 import { issueBanSchema } from "../../../../schemas/governanceSchemas";
 import { getErrorMessage } from "../../../../utils/ErrorHandling";
+import { isUserCurrentlyBanned } from "../../../../utils/userStatus";
 import { governanceApi } from "../../../../services/apis/shared/GovernanceAPIs";
 import type { ComplaintItem } from "../../../../types/dtos/GovernanceDtos";
 import type { UserListItem } from "../../../../types/dtos/UserDtos";
@@ -150,7 +151,7 @@ const IssueBanContent: React.FC<{
         role,
         tag,
         priorPenaltyCount: match?.priorPenaltyCount ?? 0,
-        isBanned: match?.isBanned ?? false,
+        isBanned: match ? isUserCurrentlyBanned(match) : false,
       };
     };
 
@@ -187,7 +188,7 @@ const IssueBanContent: React.FC<{
           fullName: found.fullName,
           role: found.role,
           priorPenaltyCount: found.priorPenaltyCount,
-          isBanned: found.isBanned,
+          isBanned: isUserCurrentlyBanned(found),
         }
       : null;
   }, [isLockedToComplaint, lockedParties, users, selectedUserId]);

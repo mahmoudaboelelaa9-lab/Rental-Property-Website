@@ -260,7 +260,6 @@ namespace Rental_Property_website.Services.Implementations
                 Password = pending.PasswordHash,
                 Phone = pending.Phone,
                 DateOfBirth = pending.DateOfBirth,
-                AccountStatus = "Active",
                 IsBanned = false,
                 IsPermanentBan = false,
                 BanEndAt = null
@@ -296,7 +295,9 @@ namespace Rental_Property_website.Services.Implementations
                 Phone = user.Phone,
                 DateOfBirth = user.DateOfBirth,
                 Role = pending.Role,
-                AccountStatus = user.AccountStatus
+                IsBanned = false,
+                IsPermanentBan = false,
+                BanEndAt = null
             };
         }
 
@@ -392,11 +393,6 @@ namespace Rental_Property_website.Services.Implementations
                 // Expired temporary ban: automatically unban inside a transaction before issuing JWT
                 await using var tx = await _context.Database.BeginTransactionAsync(ct);
 
-                if (user.AccountStatus == "Banned")
-                {
-                    user.AccountStatus = "Active";
-                }
-
                 user.IsBanned = false;
                 user.IsPermanentBan = false;
                 user.BanEndAt = null;
@@ -418,17 +414,6 @@ namespace Rental_Property_website.Services.Implementations
                 _logger.LogInformation("Automatically unbanned User {UserId} upon login after ban expiry.", user.UserId);
             }
 
-            // Step 3: Check non-ban Account_Status
-            if (!string.Equals(user.AccountStatus, "Active", StringComparison.OrdinalIgnoreCase))
-            {
-                var msg = $"Your account is currently {user.AccountStatus}.";
-                _logger.LogWarning("Blocked login for inactive User {UserId} ({Status}).", user.UserId, user.AccountStatus);
-                throw new ForbiddenException(
-                    msg,
-                    "ACCOUNT_INACTIVE",
-                    new { code = "ACCOUNT_INACTIVE", message = msg, status = user.AccountStatus });
-            }
-
             var role = ResolveUserRole(user);
 
             _logger.LogInformation("User {UserId} ({Role}) logged in successfully.", user.UserId, role);
@@ -445,7 +430,9 @@ namespace Rental_Property_website.Services.Implementations
                 Phone = user.Phone,
                 DateOfBirth = user.DateOfBirth,
                 Role = role,
-                AccountStatus = user.AccountStatus
+                IsBanned = false,
+                IsPermanentBan = false,
+                BanEndAt = null
             };
         }
 

@@ -11,7 +11,9 @@ export interface AuthResponse {
   phone?: string | null;
   dateOfBirth?: string | null;
   role: UserRole;
-  accountStatus: string;
+  isBanned: boolean;
+  isPermanentBan: boolean;
+  banEndAt?: string | null;
 }
 
 export interface RegisterPendingResponse {

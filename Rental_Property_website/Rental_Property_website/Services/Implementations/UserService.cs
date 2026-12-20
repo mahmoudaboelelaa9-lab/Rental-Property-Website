@@ -1,3 +1,5 @@
+using System.Data;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Rental_Property_website.Data;
 using Rental_Property_website.DTOs.Common;
@@ -11,25 +13,13 @@ namespace Rental_Property_website.Services.Implementations
 {
     public class UserService : IUserService
     {
-        private static readonly Dictionary<string, string> AllowedAdminStatuses = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["Active"] = "Active",
-            ["Suspended"] = "Suspended",
-            ["Deactivated"] = "Deactivated"
-        };
-
-        private static readonly Dictionary<string, string> FilterAccountStatuses = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["Active"] = "Active",
-            ["Banned"] = "Banned",
-            ["Suspended"] = "Suspended",
-            ["Deactivated"] = "Deactivated"
-        };
-
         private readonly AppDbContext _context;
         private readonly ITokenService _tokenService;
         private readonly IUserAuthCache _userAuthCache;
         private readonly ILogger<UserService> _logger;
+
+        private static bool IsCurrentlyBanned(bool isBanned, bool isPermanentBan, DateTime? banEndAt, DateTime utcNow)
+            => isBanned && (isPermanentBan || (banEndAt.HasValue && AppClock.AsUtc(banEndAt.Value) > utcNow));
 
         public UserService(
             AppDbContext context,
@@ -105,7 +95,6 @@ namespace Rental_Property_website.Services.Implementations
                     u.Email,
                     u.Phone,
                     u.DateOfBirth,
-                    u.AccountStatus,
                     u.IsBanned,
                     u.BanEndAt,
                     u.IsPermanentBan,
@@ -184,19 +173,7 @@ namespace Rental_Property_website.Services.Implementations
                     .ToListAsync(ct);
             }
 
-            string visibleStatus;
-            if (canViewPrivate)
-            {
-                visibleStatus = user.AccountStatus;
-            }
-            else if (string.Equals(user.AccountStatus, "Active", StringComparison.OrdinalIgnoreCase))
-            {
-                visibleStatus = "Active";
-            }
-            else
-            {
-                visibleStatus = "Unavailable";
-            }
+            var isCurrentlyBanned = IsCurrentlyBanned(user.IsBanned, user.IsPermanentBan, user.BanEndAt, DateTime.UtcNow);
 
             var visibleEmail = string.Empty;
             DateOnly? visibleDob = null;
@@ -207,7 +184,10 @@ namespace Rental_Property_website.Services.Implementations
                 visibleEmail = user.Email;
                 visibleDob = user.DateOfBirth;
                 visibleAge = CalculateAge(user.DateOfBirth);
-                visibleBanEndAt = AppClock.AsUtc(user.BanEndAt);
+                if (isCurrentlyBanned && !user.IsPermanentBan)
+                {
+                    visibleBanEndAt = AppClock.AsUtc(user.BanEndAt);
+                }
             }
 
             string? visiblePhone = null;
@@ -228,10 +208,9 @@ namespace Rental_Property_website.Services.Implementations
                 DateOfBirth = visibleDob,
                 Age = visibleAge,
                 Role = role,
-                AccountStatus = visibleStatus,
-                IsBanned = canViewPrivate && user.IsBanned,
+                IsBanned = canViewPrivate && isCurrentlyBanned,
                 BanEndAt = visibleBanEndAt,
-                IsPermanentBan = canViewPrivate && user.IsPermanentBan,
+                IsPermanentBan = canViewPrivate && isCurrentlyBanned && user.IsPermanentBan,
                 ReviewCount = reviewCount,
                 AvgRating = avgRating,
                 RecentReviews = recentReviews
@@ -334,19 +313,37 @@ namespace Rental_Property_website.Services.Implementations
                 }
             }
 
+            var utcNow = DateTime.UtcNow;
+
             if (!string.IsNullOrWhiteSpace(status))
             {
-                if (!FilterAccountStatuses.TryGetValue(status.Trim(), out var normalizedStatus))
+                var normalizedStatus = status.Trim();
+                if (normalizedStatus.Equals("Active", StringComparison.OrdinalIgnoreCase)
+                    || normalizedStatus.Equals("Not Banned", StringComparison.OrdinalIgnoreCase)
+                    || normalizedStatus.Equals("NotBanned", StringComparison.OrdinalIgnoreCase))
                 {
-                    throw new BadRequestException("Invalid account status filter.");
+                    query = query.Where(u => !(u.IsBanned && (u.IsPermanentBan || (u.BanEndAt != null && u.BanEndAt > utcNow))));
                 }
-
-                query = query.Where(u => u.AccountStatus == normalizedStatus);
+                else if (normalizedStatus.Equals("Banned", StringComparison.OrdinalIgnoreCase))
+                {
+                    query = query.Where(u => u.IsBanned && (u.IsPermanentBan || (u.BanEndAt != null && u.BanEndAt > utcNow)));
+                }
+                else
+                {
+                    throw new BadRequestException("Invalid user status filter. Allowed values are 'Active' or 'Banned'.");
+                }
             }
 
             if (isBanned.HasValue)
             {
-                query = query.Where(u => u.IsBanned == isBanned.Value);
+                if (isBanned.Value)
+                {
+                    query = query.Where(u => u.IsBanned && (u.IsPermanentBan || (u.BanEndAt != null && u.BanEndAt > utcNow)));
+                }
+                else
+                {
+                    query = query.Where(u => !(u.IsBanned && (u.IsPermanentBan || (u.BanEndAt != null && u.BanEndAt > utcNow))));
+                }
             }
 
             var searchTokens = SearchQueryHelper.Tokenize(search);
@@ -375,7 +372,6 @@ namespace Rental_Property_website.Services.Implementations
                     u.UserName,
                     u.Email,
                     u.Phone,
-                    u.AccountStatus,
                     u.IsBanned,
                     u.BanEndAt,
                     u.IsPermanentBan,
@@ -455,6 +451,8 @@ namespace Rental_Property_website.Services.Implementations
                     tenantPenaltyCounts.TryGetValue(u.UserId, out penaltyCount);
                 }
 
+                var isCurrentlyBanned = IsCurrentlyBanned(u.IsBanned, u.IsPermanentBan, u.BanEndAt, utcNow);
+
                 items.Add(new UserListItemDto
                 {
                     UserId = u.UserId,
@@ -463,10 +461,9 @@ namespace Rental_Property_website.Services.Implementations
                     Email = u.Email,
                     Phone = u.Phone,
                     Role = userRole,
-                    AccountStatus = u.AccountStatus,
-                    IsBanned = u.IsBanned,
-                    BanEndAt = AppClock.AsUtc(u.BanEndAt),
-                    IsPermanentBan = u.IsPermanentBan,
+                    IsBanned = isCurrentlyBanned,
+                    BanEndAt = isCurrentlyBanned && !u.IsPermanentBan ? AppClock.AsUtc(u.BanEndAt) : null,
+                    IsPermanentBan = isCurrentlyBanned && u.IsPermanentBan,
                     PriorPenaltyCount = penaltyCount,
                     AvgRating = avg,
                     ReviewCount = cnt
@@ -524,7 +521,6 @@ namespace Rental_Property_website.Services.Implementations
                 Email = normalizedEmail,
                 Phone = phone,
                 DateOfBirth = dto.DateOfBirth,
-                AccountStatus = "Active",
                 IsBanned = false,
                 IsPermanentBan = false,
                 BanEndAt = null
@@ -549,7 +545,6 @@ namespace Rental_Property_website.Services.Implementations
                 Email = user.Email,
                 Phone = user.Phone,
                 Role = "Admin",
-                AccountStatus = user.AccountStatus,
                 IsBanned = false,
                 IsPermanentBan = false,
                 PriorPenaltyCount = 0
@@ -570,13 +565,20 @@ namespace Rental_Property_website.Services.Implementations
             var rawStatus = dto.Status?.Trim() ?? string.Empty;
             if (rawStatus.Equals("Banned", StringComparison.OrdinalIgnoreCase))
             {
-                throw new BadRequestException("To ban a user, use the Ban User workflow (requires at least one prior non-ban penalty).");
+                throw new BadRequestException("To ban a user, use POST /api/admin/bans (requires at least one prior non-ban penalty).");
             }
 
-            if (!AllowedAdminStatuses.TryGetValue(rawStatus, out var normalizedStatus))
+            if (!rawStatus.Equals("Active", StringComparison.OrdinalIgnoreCase))
             {
-                throw new BadRequestException("Account status must be 'Active', 'Suspended', or 'Deactivated'.");
+                throw new BadRequestException("User status must be 'Active' (to lift an active ban) or 'Banned' (via POST /api/admin/bans).");
             }
+
+            await using var tx = await _context.Database.BeginTransactionAsync(ct);
+
+            await _context.Database.ExecuteSqlRawAsync(
+                "SELECT [User_ID] FROM [dbo].[Users] WITH (UPDLOCK, HOLDLOCK) WHERE [User_ID] = @UserId",
+                new object[] { new SqlParameter("@UserId", SqlDbType.Int) { Value = targetUserId } },
+                ct);
 
             var user = await _context.Users
                 .Include(u => u.Admin)
@@ -594,20 +596,38 @@ namespace Rental_Property_website.Services.Implementations
                 throw new ForbiddenException("Cannot change the account status of an administrator account.");
             }
 
-            if (user.IsBanned)
+            var activeBans = await _context.Penalties
+                .Where(p => p.Type == "Ban"
+                    && p.BanStatus == "Active"
+                    && (p.TenantId == user.UserId || p.LandlordId == user.UserId))
+                .ToListAsync(ct);
+
+            var utcNow = AppClock.UtcNowSeconds;
+            if (user.IsBanned || activeBans.Count > 0)
             {
-                throw new BadRequestException("This user is currently banned. Lift their active ban before updating account status.");
+                user.IsBanned = false;
+                user.IsPermanentBan = false;
+                user.BanEndAt = null;
+
+                foreach (var ban in activeBans)
+                {
+                    ban.BanStatus = "Lifted";
+                }
+
+                await _context.SaveChangesAsync(ct);
+                await tx.CommitAsync(ct);
+                _userAuthCache.Evict(user.UserId);
+
+                _logger.LogInformation(
+                    "Admin {AdminId} set User {TargetUserId} to Active (lifted active ban) at {LiftedAtUtc:O}.",
+                    actingAdminId,
+                    targetUserId,
+                    utcNow);
             }
-
-            user.AccountStatus = normalizedStatus;
-            await _context.SaveChangesAsync(ct);
-            _userAuthCache.Evict(user.UserId);
-
-            _logger.LogInformation(
-                "Admin {AdminId} updated User {TargetUserId} AccountStatus to {Status}.",
-                actingAdminId,
-                targetUserId,
-                normalizedStatus);
+            else
+            {
+                await tx.CommitAsync(ct);
+            }
 
             var priorPenaltyCount = await _context.Penalties
                 .AsNoTracking()
@@ -623,10 +643,9 @@ namespace Rental_Property_website.Services.Implementations
                 Email = user.Email,
                 Phone = user.Phone,
                 Role = role,
-                AccountStatus = user.AccountStatus,
-                IsBanned = user.IsBanned,
-                BanEndAt = AppClock.AsUtc(user.BanEndAt),
-                IsPermanentBan = user.IsPermanentBan,
+                IsBanned = false,
+                BanEndAt = null,
+                IsPermanentBan = false,
                 PriorPenaltyCount = priorPenaltyCount
             };
         }

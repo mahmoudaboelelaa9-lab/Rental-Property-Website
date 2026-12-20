@@ -36,7 +36,7 @@ export const BannedAccountPage: React.FC = () => {
               ? "Permanent Ban"
               : banNotice?.code === "USER_BANNED_TEMPORARY"
                 ? "Temporary Ban"
-                : banNotice?.status || "Account Restricted"}
+                : "Account Restricted"}
           </span>
         </div>
 

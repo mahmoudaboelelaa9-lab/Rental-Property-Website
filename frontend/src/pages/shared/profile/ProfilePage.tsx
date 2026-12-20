@@ -14,6 +14,11 @@ import { queryKeys } from "../../../hooks/queryKeys";
 import { updateProfileSchema, type UpdateProfileFormValues } from "../../../schemas/userSchemas";
 import { getErrorMessage } from "../../../utils/ErrorHandling";
 import { formatDate } from "../../../utils/Formatter";
+import {
+  getUserBanTooltip,
+  getUserStatusLabel,
+  isUserCurrentlyBanned,
+} from "../../../utils/userStatus";
 import { getLocalTodayStr } from "../../../utils/validation";
 import { usersApi } from "../../../services/apis/shared/UserAPIs";
 import type { UserProfile } from "../../../types/dtos/UserDtos";
@@ -216,6 +221,10 @@ export const ProfilePage: React.FC = () => {
 
   if (!profile) return null;
 
+  const currentlyBanned = isUserCurrentlyBanned(profile);
+  const statusLabel = getUserStatusLabel(profile);
+  const banTooltip = getUserBanTooltip(profile);
+
   return (
     <div className={styles.pageContainer}>
       <PageSeo title={isViewingOwn ? "My Profile" : `${profile.fullName} — Profile`} />
@@ -223,7 +232,10 @@ export const ProfilePage: React.FC = () => {
         <div>
           <h1>{isViewingOwn ? "My Profile" : profile.fullName}</h1>
           <p className="muted">
-            @{profile.userName} · {profile.role} · Status: {profile.accountStatus}
+            @{profile.userName} · {profile.role} · Status:{" "}
+            <span className={`status-badge status-${statusLabel.toLowerCase().replace(/\s+/g, "-")}`} title={banTooltip}>
+              {statusLabel}
+            </span>
           </p>
         </div>
         {profile.reviewCount > 0 && (
@@ -234,7 +246,7 @@ export const ProfilePage: React.FC = () => {
         )}
       </div>
 
-      {profile.isBanned && (
+      {currentlyBanned && (
         <div className="alert alert-error" role="alert">
           <strong>Account Currently Banned</strong>
           {profile.isPermanentBan

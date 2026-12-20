@@ -2,6 +2,7 @@ import React from "react";
 import { Link } from "react-router-dom";
 import { ROUTES } from "../../../../constants/routes";
 import { formatDate } from "../../../../utils/Formatter";
+import { getUserBanTooltip, isUserCurrentlyBanned } from "../../../../utils/userStatus";
 import type { UserListItem } from "../../../../types/dtos/UserDtos";
 
 interface AdminUsersTableProps {
@@ -37,6 +38,8 @@ export const AdminUsersTable: React.FC<AdminUsersTableProps> = ({
         <tbody>
           {users.map((u) => {
             const isSelf = currentUserId === u.userId;
+            const currentlyBanned = isUserCurrentlyBanned(u);
+            const banTooltip = getUserBanTooltip(u);
             return (
               <tr key={u.userId}>
                 <td>
@@ -51,16 +54,19 @@ export const AdminUsersTable: React.FC<AdminUsersTableProps> = ({
                   <span className={`role-badge role-${u.role.toLowerCase()}`}>{u.role}</span>
                 </td>
                 <td>
-                  {u.isBanned ? (
-                    <span className="status-badge status-banned">
+                  {currentlyBanned ? (
+                    <span
+                      className={`status-badge ${u.isPermanentBan ? "status-permanently-banned" : "status-banned"}`}
+                      title={banTooltip}
+                    >
                       {u.isPermanentBan
-                        ? "Permanent Ban"
+                        ? "Permanently Banned"
                         : u.banEndAt
                           ? `Banned until ${formatDate(u.banEndAt)}`
                           : "Banned"}
                     </span>
                   ) : (
-                    <span className="status-badge status-active">Not Banned</span>
+                    <span className="status-badge status-active">Active</span>
                   )}
                 </td>
                 <td>
@@ -85,7 +91,7 @@ export const AdminUsersTable: React.FC<AdminUsersTableProps> = ({
                     </Link>
                     {!isSelf && u.role !== "Admin" && (
                       <>
-                        {u.isBanned ? (
+                        {currentlyBanned ? (
                           <button
                             type="button"
                             className="btn btn-outline btn-sm"

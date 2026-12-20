@@ -1035,14 +1035,6 @@ namespace Rental_Property_website.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("UserId"));
 
-                    b.Property<string>("AccountStatus")
-                        .IsRequired()
-                        .ValueGeneratedOnAdd()
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
-                        .HasDefaultValue("Active")
-                        .HasColumnName("Account_Status");
-
                     b.Property<DateTime?>("BanEndAt")
                         .HasPrecision(0)
                         .HasColumnType("datetime2(0)")
@@ -1097,7 +1089,7 @@ namespace Rental_Property_website.Migrations
 
                     b.HasKey("UserId");
 
-                    b.HasIndex(new[] { "IsBanned", "AccountStatus" }, "IX_Users_Banned")
+                    b.HasIndex(new[] { "IsBanned", "IsPermanentBan", "BanEndAt" }, "IX_Users_Banned")
                         .HasFilter("([Is_Banned] = 1)");
 
                     b.HasIndex(new[] { "Email" }, "UQ_Users_Email")

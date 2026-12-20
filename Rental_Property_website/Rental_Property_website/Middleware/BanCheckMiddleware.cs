@@ -56,7 +56,7 @@ public sealed class BanCheckMiddleware
                 return;
             }
 
-            // Always allow logout to revoke the active token even if the account was just banned/deactivated.
+            // Always allow logout to revoke the active token even if the account was just banned.
             if (context.Request.Path.StartsWithSegments("/api/auth/logout", StringComparison.OrdinalIgnoreCase))
             {
                 await _next(context);
@@ -83,8 +83,6 @@ public sealed class BanCheckMiddleware
                         if (user != null && user.IsBanned && !user.IsPermanentBan && (!user.BanEndAt.HasValue || user.BanEndAt.Value <= now))
                         {
                             await using var tx = await db.Database.BeginTransactionAsync(ct);
-                            if (user.AccountStatus == "Banned")
-                                user.AccountStatus = "Active";
                             user.IsBanned = false;
                             user.IsPermanentBan = false;
                             user.BanEndAt = null;
@@ -100,7 +98,7 @@ public sealed class BanCheckMiddleware
                             await tx.CommitAsync(ct);
 
                             userAuthCache.Evict(userId);
-                            state = new CachedUserAuthState(user.AccountStatus, false, false, null, null);
+                            state = new CachedUserAuthState(false, false, null, null);
                             userAuthCache.Set(userId, state);
 
                             _logger.LogInformation(
@@ -138,32 +136,6 @@ public sealed class BanCheckMiddleware
                                 ["reason"] = state.BanReason,
                                 ["isPermanent"] = state.IsPermanentBan,
                                 ["banEndAt"] = state.IsPermanentBan ? null : banEndUtc
-                            },
-                            ct);
-                        return;
-                    }
-
-                    if (!string.Equals(state.AccountStatus, "Active", StringComparison.OrdinalIgnoreCase))
-                    {
-                        var detail = $"Your account is currently {state.AccountStatus}.";
-
-                        _logger.LogWarning(
-                            "Blocked inactive User {UserId} ({AccountStatus}) on {Method} {Path} (TraceId: {TraceId}).",
-                            userId,
-                            state.AccountStatus,
-                            context.Request.Method,
-                            context.Request.Path,
-                            context.TraceIdentifier);
-
-                        await WriteProblemAsync(
-                            context,
-                            StatusCodes.Status403Forbidden,
-                            "Forbidden",
-                            detail,
-                            "ACCOUNT_INACTIVE",
-                            new Dictionary<string, object?>
-                            {
-                                ["status"] = state.AccountStatus
                             },
                             ct);
                         return;
@@ -215,7 +187,6 @@ public sealed class BanCheckMiddleware
             .Where(u => u.UserId == userId)
             .Select(u => new
             {
-                u.AccountStatus,
                 u.IsBanned,
                 u.IsPermanentBan,
                 u.BanEndAt
@@ -237,7 +208,6 @@ public sealed class BanCheckMiddleware
         }
 
         return new CachedUserAuthState(
-            user.AccountStatus,
             user.IsBanned,
             user.IsPermanentBan,
             user.BanEndAt,

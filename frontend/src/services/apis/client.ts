@@ -3,12 +3,11 @@ import { ENV } from "../../constants/env";
 import { errorMonitoring } from "../../utils/errorMonitoring";
 
 export interface BanErrorPayload {
-  code: "USER_BANNED_PERMANENT" | "USER_BANNED_TEMPORARY" | "ACCOUNT_INACTIVE";
+  code: "USER_BANNED_PERMANENT" | "USER_BANNED_TEMPORARY";
   message: string;
   reason?: string | null;
   isPermanent?: boolean;
   banEndAt?: string | null;
-  status?: string;
 }
 
 export const BAN_STORAGE_KEY = "sakan_ban_notice";
@@ -41,9 +40,7 @@ apiClient.interceptors.response.use(
 
       if (
         status === 403 &&
-        (data?.code === "USER_BANNED_PERMANENT" ||
-          data?.code === "USER_BANNED_TEMPORARY" ||
-          data?.code === "ACCOUNT_INACTIVE")
+        (data?.code === "USER_BANNED_PERMANENT" || data?.code === "USER_BANNED_TEMPORARY")
       ) {
         const payload: BanErrorPayload = {
           code: data.code,
@@ -51,7 +48,6 @@ apiClient.interceptors.response.use(
           reason: data.reason ?? null,
           isPermanent: data.isPermanent,
           banEndAt: data.banEndAt ?? null,
-          status: data.status,
         };
         sessionStorage.setItem(BAN_STORAGE_KEY, JSON.stringify(payload));
         window.dispatchEvent(
@@ -100,9 +96,7 @@ export function extractBanError(err: unknown): BanErrorPayload | null {
   const data = err.response?.data as Partial<BanErrorPayload> | undefined;
   if (
     err.response?.status === 403 &&
-    (data?.code === "USER_BANNED_PERMANENT" ||
-      data?.code === "USER_BANNED_TEMPORARY" ||
-      data?.code === "ACCOUNT_INACTIVE")
+    (data?.code === "USER_BANNED_PERMANENT" || data?.code === "USER_BANNED_TEMPORARY")
   ) {
     return {
       code: data.code,
@@ -110,7 +104,6 @@ export function extractBanError(err: unknown): BanErrorPayload | null {
       reason: data.reason ?? null,
       isPermanent: data.isPermanent,
       banEndAt: data.banEndAt ?? null,
-      status: data.status,
     };
   }
   return null;

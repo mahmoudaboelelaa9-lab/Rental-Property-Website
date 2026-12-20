@@ -14,6 +14,7 @@ import { useAuthQuery } from "../../../hooks/useAuthQuery";
 import { queryKeys } from "../../../hooks/queryKeys";
 import { LandlordTenantAPIs } from "../../../services/apis/landlord/LandlordTenantAPIs";
 import { formatCurrency, formatDate, formatDateTime } from "../../../utils/Formatter";
+import { getUserBanTooltip, getUserStatusLabel } from "../../../utils/userStatus";
 import { RateTenantModal } from "../reviews/RateTenantModal";
 import styles from "./LandlordTenantHistoryPage.module.css";
 
@@ -65,6 +66,8 @@ export const LandlordTenantHistoryPage: React.FC = () => {
 
   const totalPaidAll = data.leases.reduce((sum, l) => sum + l.totalPaid, 0);
   const totalOverdueAll = data.leases.reduce((sum, l) => sum + l.overdueBalance, 0);
+  const statusLabel = getUserStatusLabel(data);
+  const banTooltip = getUserBanTooltip(data);
 
   return (
     <Layout
@@ -72,7 +75,7 @@ export const LandlordTenantHistoryPage: React.FC = () => {
         <SubBanner
           title={data.fullName}
           subtitle={`@${data.userName} · ${data.email}`}
-          badge={<StatusBadge status={data.accountStatus} />}
+          badge={<StatusBadge status={statusLabel} title={banTooltip} />}
           backTo="/landlord/tenants"
           backLabel="Back to Tenants Directory"
           primaryAction={
@@ -249,7 +252,10 @@ export const LandlordTenantHistoryPage: React.FC = () => {
               label: "Age",
               value: data.age != null ? `${data.age} years` : "—",
             },
-            { label: "Account Status", value: <StatusBadge status={data.accountStatus} /> },
+            {
+              label: "Status",
+              value: <StatusBadge status={statusLabel} title={banTooltip} />,
+            },
             {
               label: "My Rating",
               value: data.myReview ? `★ ${data.myReview.rate} / 5` : "Not rated yet",
