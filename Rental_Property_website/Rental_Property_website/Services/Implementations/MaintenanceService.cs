@@ -46,7 +46,7 @@ namespace Rental_Property_website.Services.Implementations
                 .AsNoTracking()
                 .Where(l =>
                     l.Application.TenantId == tenantId
-                    && (l.Status == "Active" || l.Status == "Pending Termination"))
+                    && l.Status == "Active")
                 .OrderByDescending(l => l.StartDate)
                 .ThenByDescending(l => l.LeaseId)
                 .Take(100)
@@ -101,7 +101,7 @@ namespace Rental_Property_website.Services.Implementations
                 throw new ForbiddenException("Access denied. You can only submit maintenance requests on your own lease.");
             }
 
-            if (lease.Status != "Active" && lease.Status != "Pending Termination")
+            if (lease.Status != "Active")
             {
                 throw new BadRequestException($"Maintenance requests can only be submitted on active leases (Current status: {lease.Status}).");
             }

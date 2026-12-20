@@ -14,7 +14,7 @@ namespace Rental_Property_website.Services.Implementations
     {
         private static readonly HashSet<string> ValidLeaseStatuses = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "Active", "Pending Termination", "Expired", "Terminated", "Renewed"
+            "Active", "Expired", "Terminated", "Renewed"
         };
 
         private static readonly HashSet<string> ValidRelationships = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -33,7 +33,7 @@ namespace Rental_Property_website.Services.Implementations
 
         private static bool IsOngoingStatus(string status)
         {
-            return status == "Active" || status == "Pending Termination";
+            return status == "Active";
         }
 
         internal static int? ComputeAge(DateOnly? dob)
@@ -66,7 +66,7 @@ namespace Rental_Property_website.Services.Implementations
 
             if (normalized == null)
             {
-                throw new BadRequestException("Invalid lease status. Allowed: Active, Pending Termination, Expired, Terminated, Renewed.");
+                throw new BadRequestException("Invalid lease status. Allowed: Active, Expired, Terminated, Renewed.");
             }
 
             return normalized;
@@ -284,7 +284,7 @@ namespace Rental_Property_website.Services.Implementations
 
             if (!IsOngoingStatus(lease.Status))
             {
-                throw new BadRequestException($"Only active or pending-termination leases can be updated (Current status: {lease.Status}).");
+                throw new BadRequestException($"Only active leases can be updated (Current status: {lease.Status}).");
             }
 
             var newStartDate = dto.StartDate ?? lease.StartDate;
@@ -453,9 +453,10 @@ namespace Rental_Property_website.Services.Implementations
                 }
             }
 
-            if (dto.DateOfBirth.HasValue && dto.DateOfBirth.Value > AppClock.LocalToday)
+            if (dto.DateOfBirth.HasValue
+                && (dto.DateOfBirth.Value < new DateOnly(1900, 1, 1) || dto.DateOfBirth.Value > AppClock.LocalToday))
             {
-                throw new BadRequestException("Date of birth cannot be in the future.");
+                throw new BadRequestException("Date of birth must be between 1900-01-01 and today.");
             }
 
             return normalizedRelationship;
@@ -657,22 +658,13 @@ namespace Rental_Property_website.Services.Implementations
                 throw new ForbiddenException("Access denied. You can only request termination for leases on your own properties.");
             }
 
-            if (lease.Status == "Pending Termination")
-            {
-                throw new BadRequestException("A termination request is already pending Admin approval for this lease.");
-            }
-
             if (lease.Status != "Active")
             {
                 throw new BadRequestException($"Only active leases can request termination (Current status: {lease.Status}).");
             }
 
-            lease.Status = "Pending Termination";
-            await _context.SaveChangesAsync(ct);
-            await tx.CommitAsync(ct);
-
-            _logger.LogInformation("{Role} {UserId} requested termination for Lease {LeaseId}.", currentRole, currentUserId, leaseId);
-            return await LoadLeaseDetailOrThrowAsync(leaseId, ct);
+            throw new BadRequestException(
+                "Lease status 'Pending Termination' is not supported by the database schema (allowed statuses: Active, Expired, Terminated, Renewed). Contact an administrator to terminate an active lease.");
         }
 
         public async Task<LeaseDetailDto> CancelTerminationRequestAsync(
@@ -851,7 +843,7 @@ namespace Rental_Property_website.Services.Implementations
 
             if (!IsOngoingStatus(lease.Status))
             {
-                throw new BadRequestException($"Only active or pending-termination leases can be terminated (Current status: {lease.Status}).");
+                throw new BadRequestException($"Only active leases can be terminated (Current status: {lease.Status}).");
             }
 
             await TerminateAndReleasePropertyAsync(lease, ct);
@@ -870,7 +862,7 @@ namespace Rental_Property_website.Services.Implementations
             var hasOtherOngoingLease = await _context.LeaseContracts.AnyAsync(l =>
                 l.LeaseId != lease.LeaseId
                 && l.Application.PropertyId == property.PropertyId
-                && (l.Status == "Active" || l.Status == "Pending Termination"), ct);
+                && l.Status == "Active", ct);
 
             if (property.Status == "Rented" && !hasOtherOngoingLease)
             {

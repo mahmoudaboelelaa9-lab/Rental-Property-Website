@@ -82,7 +82,7 @@ namespace Rental_Property_website.Services.Implementations
             {
                 var ordered = group.OrderByDescending(x => x.LeaseId).ToList();
                 var latest = ordered[0];
-                var activeCount = ordered.Count(x => x.Status == "Active" || x.Status == "Pending Termination");
+                var activeCount = ordered.Count(x => x.Status == "Active");
 
                 tenantGroups.Add(new LandlordTenantDirectoryItemDto
                 {

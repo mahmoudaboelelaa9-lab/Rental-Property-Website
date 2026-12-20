@@ -158,6 +158,8 @@ namespace Rental_Property_website.Services.BackgroundJobs
                     IssueDate = today,
                     DueDate = effectiveDueDate,
                     AmountToPay = lease.Rent,
+                    OriginalAmount = lease.Rent,
+                    AdjustmentTotal = 0m,
                     Type = "Monthly Rent",
                     Status = "Unpaid"
                 });

@@ -12,12 +12,43 @@ namespace Rental_Property_website.Services.Implementations
 {
     public class InspectionService : IInspectionService
     {
+        internal const string DepositRefundDescriptionPrefix = "Security Deposit Refund (Move-Out Inspection): ";
+
         private static readonly string[] EligibleLeaseStatuses = new string[]
         {
             "Expired",
-            "Terminated",
-            "Pending Termination"
+            "Terminated"
         };
+
+        internal static string BuildDepositRefundPrefix(string propertyAddress)
+        {
+            var truncatedAddress = propertyAddress.Length > 200
+                ? propertyAddress.Substring(0, 200)
+                : propertyAddress;
+
+            return $"{DepositRefundDescriptionPrefix}{truncatedAddress} — Deposit ";
+        }
+
+        internal static Task<bool> HasDepositRefundExpenseAsync(
+            AppDbContext context,
+            int landlordId,
+            string propertyAddress,
+            DateOnly inspectionDate,
+            CancellationToken ct)
+        {
+            var prefix = BuildDepositRefundPrefix(propertyAddress);
+            return context.Expenses
+                .AsNoTracking()
+                .AnyAsync(e =>
+                    e.LandlordId == landlordId
+                    && e.Category == "Other"
+                    && e.OrderId == null
+                    && e.MaintenanceReqId == null
+                    && e.PenaltyId == null
+                    && e.ExpenseDate >= inspectionDate
+                    && e.Description != null
+                    && e.Description.StartsWith(prefix), ct);
+        }
 
         private readonly AppDbContext _context;
         private readonly ILogger<InspectionService> _logger;
@@ -90,18 +121,6 @@ namespace Rental_Property_website.Services.Implementations
                 .AsNoTracking()
                 .Where(r => r.Lease.Application.Property.LandlordId == landlordId);
 
-            if (finalized.HasValue)
-            {
-                if (finalized.Value)
-                {
-                    query = query.Where(r => r.IsFinalized);
-                }
-                else
-                {
-                    query = query.Where(r => !r.IsFinalized);
-                }
-            }
-
             foreach (var rawToken in SearchQueryHelper.Tokenize(search))
             {
                 var token = rawToken;
@@ -112,6 +131,61 @@ namespace Rental_Property_website.Services.Implementations
                     || (r.Description != null && r.Description.ToLower().Contains(token)));
             }
 
+            var refundExpenses = await _context.Expenses
+                .AsNoTracking()
+                .Where(e =>
+                    e.LandlordId == landlordId
+                    && e.Category == "Other"
+                    && e.OrderId == null
+                    && e.MaintenanceReqId == null
+                    && e.PenaltyId == null
+                    && e.Description != null
+                    && e.Description.StartsWith(DepositRefundDescriptionPrefix))
+                .Select(e => new
+                {
+                    e.ExpenseDate,
+                    e.Description
+                })
+                .ToListAsync(ct);
+
+            var refundFinalizedIds = new HashSet<int>();
+            if (refundExpenses.Count > 0)
+            {
+                var uninvoicedCandidates = await query
+                    .Where(r => r.InvoiceId == null)
+                    .Select(r => new
+                    {
+                        r.ReportId,
+                        r.InspectionDate,
+                        PropertyAddress = r.Lease.Application.Property.Address
+                    })
+                    .ToListAsync(ct);
+
+                foreach (var candidate in uninvoicedCandidates)
+                {
+                    var prefix = BuildDepositRefundPrefix(candidate.PropertyAddress);
+                    if (refundExpenses.Any(e =>
+                        e.ExpenseDate >= candidate.InspectionDate
+                        && e.Description != null
+                        && e.Description.StartsWith(prefix, StringComparison.Ordinal)))
+                    {
+                        refundFinalizedIds.Add(candidate.ReportId);
+                    }
+                }
+            }
+
+            if (finalized.HasValue)
+            {
+                if (finalized.Value)
+                {
+                    query = query.Where(r => r.InvoiceId != null || refundFinalizedIds.Contains(r.ReportId));
+                }
+                else
+                {
+                    query = query.Where(r => r.InvoiceId == null && !refundFinalizedIds.Contains(r.ReportId));
+                }
+            }
+
             var totalCount = await query.CountAsync(ct);
             var items = await ProjectReports(query)
                 .OrderByDescending(r => r.InspectionDate)
@@ -119,6 +193,17 @@ namespace Rental_Property_website.Services.Implementations
                 .Skip(paging.Skip)
                 .Take(paging.PageSize)
                 .ToListAsync(ct);
+
+            if (refundFinalizedIds.Count > 0)
+            {
+                foreach (var item in items)
+                {
+                    if (!item.IsFinalized && refundFinalizedIds.Contains(item.ReportId))
+                    {
+                        item.IsFinalized = true;
+                    }
+                }
+            }
 
             return PagedResult<InspectionReportListItemDto>.Create(items, totalCount, paging.PageNumber, paging.PageSize);
         }
@@ -150,6 +235,45 @@ namespace Rental_Property_website.Services.Implementations
                 .Skip(paging.Skip)
                 .Take(paging.PageSize)
                 .ToListAsync(ct);
+
+            var uninvoicedItems = items.Where(i => !i.IsFinalized).ToList();
+            if (uninvoicedItems.Count > 0)
+            {
+                var landlordIds = uninvoicedItems.Select(i => i.LandlordId).Distinct().ToList();
+                var refundExpenses = await _context.Expenses
+                    .AsNoTracking()
+                    .Where(e =>
+                        landlordIds.Contains(e.LandlordId)
+                        && e.Category == "Other"
+                        && e.OrderId == null
+                        && e.MaintenanceReqId == null
+                        && e.PenaltyId == null
+                        && e.Description != null
+                        && e.Description.StartsWith(DepositRefundDescriptionPrefix))
+                    .Select(e => new
+                    {
+                        e.LandlordId,
+                        e.ExpenseDate,
+                        e.Description
+                    })
+                    .ToListAsync(ct);
+
+                if (refundExpenses.Count > 0)
+                {
+                    foreach (var item in uninvoicedItems)
+                    {
+                        var prefix = BuildDepositRefundPrefix(item.PropertyAddress);
+                        if (refundExpenses.Any(e =>
+                            e.LandlordId == item.LandlordId
+                            && e.ExpenseDate >= item.InspectionDate
+                            && e.Description != null
+                            && e.Description.StartsWith(prefix, StringComparison.Ordinal)))
+                        {
+                            item.IsFinalized = true;
+                        }
+                    }
+                }
+            }
 
             return PagedResult<InspectionReportListItemDto>.Create(items, totalCount, paging.PageNumber, paging.PageSize);
         }
@@ -219,7 +343,7 @@ namespace Rental_Property_website.Services.Implementations
             if (!EligibleLeaseStatuses.Contains(lease.Status, StringComparer.OrdinalIgnoreCase))
             {
                 throw new BadRequestException(
-                    "Move-out inspection reports can only be created for Expired, Terminated, or Pending Termination leases.");
+                    "Move-out inspection reports can only be created for Expired or Terminated leases.");
             }
 
             if (lease.HasReport)
@@ -250,8 +374,7 @@ namespace Rental_Property_website.Services.Implementations
                 LeaseId = lease.LeaseId,
                 InvoiceId = null,
                 InspectionDate = inspectionDate,
-                Description = description,
-                IsFinalized = false
+                Description = description
             };
 
             _context.InspectionReports.Add(report);
@@ -418,7 +541,13 @@ namespace Rental_Property_website.Services.Implementations
                 throw new ForbiddenException("Access denied. You can only manage inspections for your own properties.");
             }
 
-            if (report.IsFinalized || report.InvoiceId.HasValue)
+            if (report.InvoiceId.HasValue
+                || await HasDepositRefundExpenseAsync(
+                    _context,
+                    report.Lease.Application.Property.LandlordId,
+                    report.Lease.Application.Property.Address,
+                    report.InspectionDate,
+                    ct))
             {
                 throw new ConflictException("This inspection report has already been finalized and is locked.");
             }
@@ -494,7 +623,13 @@ namespace Rental_Property_website.Services.Implementations
                 throw new ForbiddenException("Access denied. You can only edit inspections for your own properties.");
             }
 
-            if (report.IsFinalized || report.InvoiceId.HasValue)
+            if (report.InvoiceId.HasValue
+                || await HasDepositRefundExpenseAsync(
+                    _context,
+                    report.Lease.Application.Property.LandlordId,
+                    report.Lease.Application.Property.Address,
+                    report.InspectionDate,
+                    ct))
             {
                 throw new ConflictException("This inspection report has already been finalized and is locked.");
             }
@@ -540,7 +675,7 @@ namespace Rental_Property_website.Services.Implementations
                     : 0m,
                 SettlementInvoiceId = r.InvoiceId,
                 SettlementInvoiceStatus = r.Invoice != null ? r.Invoice.Status : null,
-                IsFinalized = r.IsFinalized
+                IsFinalized = r.InvoiceId != null
             });
         }
 
@@ -578,7 +713,7 @@ namespace Rental_Property_website.Services.Implementations
                         : 0m,
                     SettlementInvoiceId = r.InvoiceId,
                     SettlementInvoiceStatus = r.Invoice != null ? r.Invoice.Status : null,
-                    IsFinalized = r.IsFinalized,
+                    IsFinalized = r.InvoiceId != null,
                     Damages = r.DamageRecords
                         .OrderBy(d => d.ItemNo)
                         .Select(d => new DamageRecordDto
@@ -597,6 +732,16 @@ namespace Rental_Property_website.Services.Implementations
             if (detail == null)
             {
                 throw new NotFoundException("Inspection report not found.");
+            }
+
+            if (!detail.IsFinalized)
+            {
+                detail.IsFinalized = await HasDepositRefundExpenseAsync(
+                    _context,
+                    detail.LandlordId,
+                    detail.PropertyAddress,
+                    detail.InspectionDate,
+                    ct);
             }
 
             return detail;

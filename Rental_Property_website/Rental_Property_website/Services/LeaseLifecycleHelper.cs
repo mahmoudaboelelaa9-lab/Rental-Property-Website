@@ -12,7 +12,7 @@ namespace Rental_Property_website.Services
             var expiredLeases = await context.LeaseContracts
                 .Include(l => l.Application)
                     .ThenInclude(a => a.Property)
-                .Where(l => (l.Status == "Active" || l.Status == "Pending Termination") && l.EndDate < today)
+                .Where(l => l.Status == "Active" && l.EndDate < today)
                 .ToListAsync(ct);
 
             if (expiredLeases.Count == 0)
@@ -29,7 +29,7 @@ namespace Rental_Property_website.Services
                 .AsNoTracking()
                 .Where(l =>
                     affectedPropertyIds.Contains(l.Application.PropertyId)
-                    && (l.Status == "Active" || l.Status == "Pending Termination")
+                    && l.Status == "Active"
                     && l.EndDate >= today)
                 .Select(l => l.Application.PropertyId)
                 .Distinct()

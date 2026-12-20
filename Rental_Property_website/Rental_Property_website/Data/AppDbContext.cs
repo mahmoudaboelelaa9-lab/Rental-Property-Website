@@ -95,7 +95,12 @@ public partial class AppDbContext : DbContext
 
         modelBuilder.Entity<Complaint>(entity =>
         {
-            entity.ToTable("Complaint");
+            entity.ToTable("Complaint", tb =>
+            {
+                tb.HasCheckConstraint("CK_Complaint_FiledBy", "([Filed_By]=N'Landlord' OR [Filed_By]=N'Tenant')");
+                tb.HasCheckConstraint("CK_Complaint_Resolution", "([Resolved_At] IS NULL OR [Admin_ID] IS NOT NULL AND [Resolved_At]>=[Created_At])");
+                tb.HasCheckConstraint("CK_Complaint_Status", "([Status]=N'Dismissed' OR [Status]=N'Resolved' OR [Status]=N'In Progress' OR [Status]=N'Open')");
+            });
 
             entity.Property(e => e.ComplaintId).HasColumnName("Complaint_ID");
             entity.Property(e => e.AdminId).HasColumnName("Admin_ID");
@@ -131,7 +136,11 @@ public partial class AppDbContext : DbContext
         modelBuilder.Entity<DamageRecord>(entity =>
         {
             entity.HasKey(e => new { e.ReportId, e.ItemNo });
-            entity.ToTable("Damage_Record");
+            entity.ToTable("Damage_Record", tb =>
+            {
+                tb.HasCheckConstraint("CK_Damage_Record_Cost", "([Cost] IS NULL OR [Cost]>=(0))");
+                tb.HasCheckConstraint("CK_Damage_Record_ItemNo", "([Item_No]>(0))");
+            });
 
             entity.Property(e => e.ReportId).HasColumnName("Report_ID");
             entity.Property(e => e.ItemNo).HasColumnName("Item_No");
@@ -146,7 +155,13 @@ public partial class AppDbContext : DbContext
 
         modelBuilder.Entity<Expense>(entity =>
         {
-            entity.ToTable("Expenses", tb => tb.HasTrigger("TR_Expenses_ValidateOwnership"));
+            entity.ToTable("Expenses", tb =>
+            {
+                tb.HasTrigger("TR_Expenses_ValidateOwnership");
+                tb.HasCheckConstraint("CK_Expenses_Amount", "([Amount]>(0))");
+                tb.HasCheckConstraint("CK_Expenses_Category", "([Category]=N'Other' OR [Category]=N'Penalty' OR [Category]=N'Service Order' OR [Category]=N'Maintenance')");
+                tb.HasCheckConstraint("CK_Expenses_Source", "([Order_ID] IS NOT NULL OR [Maintenance_Req_ID] IS NOT NULL OR [Penalty_ID] IS NOT NULL OR [Category]=N'Other')");
+            });
 
             entity.HasIndex(e => e.MaintenanceReqId, "UQ_Expenses_MaintReq")
                 .IsUnique()
@@ -214,9 +229,6 @@ public partial class AppDbContext : DbContext
                 .HasDefaultValueSql("(CONVERT([date],getdate()))")
                 .HasColumnName("Inspection_Date");
             entity.Property(e => e.InvoiceId).HasColumnName("Invoice_ID");
-            entity.Property(e => e.IsFinalized)
-                .HasDefaultValue(false)
-                .HasColumnName("Is_Finalized");
             entity.Property(e => e.LeaseId)
                 .HasColumnName("Lease_ID")
                 .IsRequired();
@@ -234,9 +246,25 @@ public partial class AppDbContext : DbContext
 
         modelBuilder.Entity<Invoice>(entity =>
         {
-            entity.ToTable("Invoices", tb => tb.HasTrigger("TR_Invoices_Validate"));
+            entity.ToTable("Invoices", tb =>
+            {
+                tb.HasTrigger("TR_Invoices_Validate");
+                tb.HasCheckConstraint("CK_Invoices_Amount", "([Amount_To_Pay]>=(0))");
+                tb.HasCheckConstraint("CK_Invoices_Amount_Math", "([Original_Amount] IS NULL OR [Amount_To_Pay]=([Original_Amount]+[Adjustment_Total]))");
+                tb.HasCheckConstraint("CK_Invoices_Dates", "([Due_Date]>=[Issue_Date])");
+                tb.HasCheckConstraint("CK_Invoices_OriginalAmount", "([Original_Amount] IS NULL OR [Original_Amount]>=(0))");
+                tb.HasCheckConstraint("CK_Invoices_Status", "([Status]=N'Cancelled' OR [Status]=N'Overdue' OR [Status]=N'Partially Paid' OR [Status]=N'Paid' OR [Status]=N'Unpaid')");
+                tb.HasCheckConstraint("CK_Invoices_Type", "([Type]=N'Utility' OR [Type]=N'Inspection Settlement' OR [Type]=N'Penalty Adjustment' OR [Type]=N'Security Deposit' OR [Type]=N'Monthly Rent')");
+            });
 
             entity.Property(e => e.InvoiceId).HasColumnName("Invoice_ID");
+            entity.Property(e => e.AdjustmentNotes)
+                .HasMaxLength(300)
+                .HasColumnName("Adjustment_Notes");
+            entity.Property(e => e.AdjustmentTotal)
+                .HasDefaultValue(0m)
+                .HasColumnType("decimal(12, 2)")
+                .HasColumnName("Adjustment_Total");
             entity.Property(e => e.AmountToPay)
                 .HasColumnType("decimal(12, 2)")
                 .HasColumnName("Amount_To_Pay");
@@ -244,13 +272,25 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.IssueDate)
                 .HasDefaultValueSql("(CONVERT([date],getdate()))")
                 .HasColumnName("Issue_Date");
+            entity.Property(e => e.LastAdjustedAt)
+                .HasPrecision(0)
+                .HasColumnName("Last_Adjusted_At");
+            entity.Property(e => e.LastAdjustedBy).HasColumnName("Last_Adjusted_By");
             entity.Property(e => e.LeaseId)
                 .HasColumnName("Lease_ID")
                 .IsRequired();
+            entity.Property(e => e.OriginalAmount)
+                .HasColumnType("decimal(12, 2)")
+                .HasColumnName("Original_Amount");
             entity.Property(e => e.Status)
                 .HasMaxLength(30)
                 .HasDefaultValue("Unpaid");
             entity.Property(e => e.Type).HasMaxLength(30);
+
+            entity.HasOne(d => d.LastAdjustedByNavigation).WithMany(p => p.AdjustedInvoices)
+                .HasForeignKey(d => d.LastAdjustedBy)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("FK_Invoices_LastAdjustedBy");
 
             entity.HasOne(d => d.Lease).WithMany(p => p.Invoices)
                 .HasForeignKey(d => d.LeaseId)
@@ -276,7 +316,10 @@ public partial class AppDbContext : DbContext
         modelBuilder.Entity<LandlordReview>(entity =>
         {
             entity.HasKey(e => new { e.TenantId, e.LandlordId });
-            entity.ToTable("Landlord_Review");
+            entity.ToTable("Landlord_Review", tb =>
+            {
+                tb.HasCheckConstraint("CK_Landlord_Review_Rate", "([Rate]>=(1) AND [Rate]<=(5))");
+            });
 
             entity.Property(e => e.TenantId).HasColumnName("Tenant_ID");
             entity.Property(e => e.LandlordId).HasColumnName("Landlord_ID");
@@ -300,10 +343,12 @@ public partial class AppDbContext : DbContext
         modelBuilder.Entity<LeaseContract>(entity =>
         {
             entity.HasKey(e => e.LeaseId);
-            entity.ToTable("Lease_Contract", t =>
-                t.HasCheckConstraint(
-                    "CK_Lease_Contract_Status",
-                    "[Status] IN (N'Active', N'Pending Termination', N'Expired', N'Terminated', N'Renewed')"));
+            entity.ToTable("Lease_Contract", tb =>
+            {
+                tb.HasCheckConstraint("CK_Lease_Contract_Dates", "([End_Date]>[Start_Date])");
+                tb.HasCheckConstraint("CK_Lease_Contract_Deposit", "([Security_Deposit] IS NULL OR [Security_Deposit]>=(0))");
+                tb.HasCheckConstraint("CK_Lease_Contract_Status", "([Status]=N'Renewed' OR [Status]=N'Terminated' OR [Status]=N'Expired' OR [Status]=N'Active')");
+            });
 
             entity.HasIndex(e => e.ApplicationId, "UQ_Lease_Contract_Application").IsUnique();
 
@@ -333,7 +378,12 @@ public partial class AppDbContext : DbContext
         modelBuilder.Entity<LeaseOccupant>(entity =>
         {
             entity.HasKey(e => new { e.LeaseId, e.OccupantNo });
-            entity.ToTable("Lease_Occupant", tb => tb.HasTrigger("TR_Lease_Occupant_Validate"));
+            entity.ToTable("Lease_Occupant", tb =>
+            {
+                tb.HasTrigger("TR_Lease_Occupant_Validate");
+                tb.HasCheckConstraint("CK_Lease_Occupant_DOB", "([Date_Of_Birth] IS NULL OR [Date_Of_Birth]>='1900-01-01' AND [Date_Of_Birth]<=CONVERT([date],getdate()))");
+                tb.HasCheckConstraint("CK_Lease_Occupant_No", "([Occupant_No]>(0))");
+            });
 
             entity.Property(e => e.LeaseId)
                 .HasColumnName("Lease_ID")
@@ -357,7 +407,14 @@ public partial class AppDbContext : DbContext
         modelBuilder.Entity<MaintenanceRequest>(entity =>
         {
             entity.HasKey(e => e.ReqId);
-            entity.ToTable("Maintenance_Request", tb => tb.HasTrigger("TR_Maintenance_Request_Validate"));
+            entity.ToTable("Maintenance_Request", tb =>
+            {
+                tb.HasTrigger("TR_Maintenance_Request_Validate");
+                tb.HasCheckConstraint("CK_Maintenance_Request_Costs", "(([Estimated_Cost] IS NULL OR [Estimated_Cost]>=(0)) AND ([Actual_Cost] IS NULL OR [Actual_Cost]>=(0)))");
+                tb.HasCheckConstraint("CK_Maintenance_Request_DamagePair", "([Report_ID] IS NULL AND [Item_No] IS NULL OR [Report_ID] IS NOT NULL AND [Item_No] IS NOT NULL)");
+                tb.HasCheckConstraint("CK_Maintenance_Request_ResolvedDate", "([Resolved_Date] IS NULL OR [Resolved_Date]>=[Request_Date])");
+                tb.HasCheckConstraint("CK_Maintenance_Request_Status", "([Status]=N'Closed' OR [Status]=N'Resolved' OR [Status]=N'In Progress' OR [Status]=N'Open')");
+            });
 
             entity.HasIndex(e => new { e.ReportId, e.ItemNo }, "UQ_Maintenance_Request_Damage")
                 .IsUnique()
@@ -404,7 +461,12 @@ public partial class AppDbContext : DbContext
         modelBuilder.Entity<OrderItem>(entity =>
         {
             entity.HasKey(e => new { e.OrderId, e.PackageId });
-            entity.ToTable("Order_Item", tb => tb.HasTrigger("TR_Order_Item_Validate"));
+            entity.ToTable("Order_Item", tb =>
+            {
+                tb.HasTrigger("TR_Order_Item_Validate");
+                tb.HasCheckConstraint("CK_Order_Item_Price", "([Price]>=(0))");
+                tb.HasCheckConstraint("CK_Order_Item_Quantity", "([Quantity]>(0))");
+            });
 
             entity.Property(e => e.OrderId).HasColumnName("Order_ID");
             entity.Property(e => e.PackageId).HasColumnName("Package_ID");
@@ -424,7 +486,14 @@ public partial class AppDbContext : DbContext
 
         modelBuilder.Entity<Penalty>(entity =>
         {
-            entity.ToTable("Penalty", tb => tb.HasTrigger("TR_Penalty_Validate"));
+            entity.ToTable("Penalty", tb =>
+            {
+                tb.HasTrigger("TR_Penalty_Validate");
+                tb.HasCheckConstraint("CK_Penalty_Amount_ByType", "([Type]=N'Ban' AND [Amount]=(0) OR ([Type]=N'Deduction' OR [Type]=N'Addition') AND [Amount]>(0))");
+                tb.HasCheckConstraint("CK_Penalty_Invoice_TenantOnly", "([Invoice_ID] IS NULL OR [Tenant_ID] IS NOT NULL)");
+                tb.HasCheckConstraint("CK_Penalty_Recipient_XOR", "([Tenant_ID] IS NOT NULL AND [Landlord_ID] IS NULL OR [Tenant_ID] IS NULL AND [Landlord_ID] IS NOT NULL)");
+                tb.HasCheckConstraint("CK_Penalty_Type", "([Type]=N'Ban' OR [Type]=N'Addition' OR [Type]=N'Deduction')");
+            });
 
             entity.HasIndex(e => e.InvoiceId, "IX_Penalty_Invoice")
                 .HasFilter("([Invoice_ID] IS NOT NULL)");
@@ -484,7 +553,10 @@ public partial class AppDbContext : DbContext
         modelBuilder.Entity<PropertyReview>(entity =>
         {
             entity.HasKey(e => new { e.TenantId, e.PropertyId });
-            entity.ToTable("Property_Review");
+            entity.ToTable("Property_Review", tb =>
+            {
+                tb.HasCheckConstraint("CK_Property_Review_Rate", "([Rate]>=(1) AND [Rate]<=(5))");
+            });
 
             entity.Property(e => e.TenantId).HasColumnName("Tenant_ID");
             entity.Property(e => e.PropertyId).HasColumnName("Property_ID");
@@ -508,7 +580,10 @@ public partial class AppDbContext : DbContext
         modelBuilder.Entity<PropertyViewing>(entity =>
         {
             entity.HasKey(e => new { e.TenantId, e.PropertyId, e.ViewingDate });
-            entity.ToTable("Property_Viewing");
+            entity.ToTable("Property_Viewing", tb =>
+            {
+                tb.HasCheckConstraint("CK_Property_Viewing_Status", "([Status]=N'No-Show' OR [Status]=N'Cancelled' OR [Status]=N'Completed' OR [Status]=N'Scheduled')");
+            });
 
             entity.Property(e => e.TenantId).HasColumnName("Tenant_ID");
             entity.Property(e => e.PropertyId).HasColumnName("Property_ID");
@@ -537,7 +612,13 @@ public partial class AppDbContext : DbContext
         modelBuilder.Entity<RentPayment>(entity =>
         {
             entity.HasKey(e => e.PaymentId);
-            entity.ToTable("Rent_Payment", tb => tb.HasTrigger("TR_Rent_Payment_Validate"));
+            entity.ToTable("Rent_Payment", tb =>
+            {
+                tb.HasTrigger("TR_Rent_Payment_Validate");
+                tb.HasCheckConstraint("CK_Rent_Payment_Amount", "([Amount_Paid]>(0))");
+                tb.HasCheckConstraint("CK_Rent_Payment_Method", "([Method]=N'Digital Wallet' OR [Method]=N'Cash' OR [Method]=N'Debit Card' OR [Method]=N'Credit Card' OR [Method]=N'Bank Transfer')");
+                tb.HasCheckConstraint("CK_Rent_Payment_Status", "([Status]=N'Refunded' OR [Status]=N'Failed' OR [Status]=N'Pending' OR [Status]=N'Completed')");
+            });
 
             entity.HasIndex(e => e.TransactionRef, "UQ_Rent_Payment_TxRef")
                 .IsUnique()
@@ -568,7 +649,12 @@ public partial class AppDbContext : DbContext
         modelBuilder.Entity<RentalApplication>(entity =>
         {
             entity.HasKey(e => e.ApplicationId);
-            entity.ToTable("Rental_Application");
+            entity.ToTable("Rental_Application", tb =>
+            {
+                tb.HasCheckConstraint("CK_Rental_Application_Dates", "([Move_In_Date] IS NULL OR [Move_In_Date]>=[Application_Date])");
+                tb.HasCheckConstraint("CK_Rental_Application_Rent", "([Monthly_Rent] IS NULL OR [Monthly_Rent]>(0))");
+                tb.HasCheckConstraint("CK_Rental_Application_Status", "([Status]=N'Withdrawn' OR [Status]=N'Rejected' OR [Status]=N'Approved' OR [Status]=N'Pending')");
+            });
 
             entity.Property(e => e.ApplicationId).HasColumnName("Application_ID");
             entity.Property(e => e.ApplicationDate)
@@ -599,7 +685,12 @@ public partial class AppDbContext : DbContext
         modelBuilder.Entity<RentalProperty>(entity =>
         {
             entity.HasKey(e => e.PropertyId);
-            entity.ToTable("Rental_Property");
+            entity.ToTable("Rental_Property", tb =>
+            {
+                tb.HasCheckConstraint("CK_Rental_Property_Counts", "([Rooms_Count]>(0) AND [Bathrooms_Count]>(0) AND ([Max_Occupants] IS NULL OR [Max_Occupants]>(0)))");
+                tb.HasCheckConstraint("CK_Rental_Property_Metrics", "([Size]>(0) AND [Price]>(0))");
+                tb.HasCheckConstraint("CK_Rental_Property_Status", "([Status]=N'Inactive' OR [Status]=N'Under Maintenance' OR [Status]=N'Rented' OR [Status]=N'Available' OR [Status]=N'Pending Approval')");
+            });
 
             entity.Property(e => e.PropertyId).HasColumnName("Property_ID");
             entity.Property(e => e.Address).HasMaxLength(255);
@@ -649,7 +740,11 @@ public partial class AppDbContext : DbContext
         modelBuilder.Entity<ServiceOrder>(entity =>
         {
             entity.HasKey(e => e.OrderId);
-            entity.ToTable("Service_Order", tb => tb.HasTrigger("TR_Service_Order_Validate"));
+            entity.ToTable("Service_Order", tb =>
+            {
+                tb.HasTrigger("TR_Service_Order_Validate");
+                tb.HasCheckConstraint("CK_Service_Order_Status", "([Status]=N'Cancelled' OR [Status]=N'Completed' OR [Status]=N'In Progress' OR [Status]=N'Confirmed' OR [Status]=N'Pending')");
+            });
 
             entity.HasIndex(e => e.MaintenanceReqId, "UQ_Service_Order_MaintReq")
                 .IsUnique()
@@ -679,7 +774,10 @@ public partial class AppDbContext : DbContext
         modelBuilder.Entity<ServicePackage>(entity =>
         {
             entity.HasKey(e => e.PackageId);
-            entity.ToTable("Service_Package");
+            entity.ToTable("Service_Package", tb =>
+            {
+                tb.HasCheckConstraint("CK_Service_Package_Price", "([Price]>=(0))");
+            });
 
             entity.Property(e => e.PackageId).HasColumnName("Package_ID");
             entity.Property(e => e.AddedDate)
@@ -723,7 +821,10 @@ public partial class AppDbContext : DbContext
         modelBuilder.Entity<TenantReview>(entity =>
         {
             entity.HasKey(e => new { e.LandlordId, e.TenantId });
-            entity.ToTable("Tenant_Review");
+            entity.ToTable("Tenant_Review", tb =>
+            {
+                tb.HasCheckConstraint("CK_Tenant_Review_Rate", "([Rate]>=(1) AND [Rate]<=(5))");
+            });
 
             entity.Property(e => e.LandlordId).HasColumnName("Landlord_ID");
             entity.Property(e => e.TenantId).HasColumnName("Tenant_ID");
@@ -746,7 +847,12 @@ public partial class AppDbContext : DbContext
 
         modelBuilder.Entity<User>(entity =>
         {
-            entity.ToTable("Users", tb => tb.HasTrigger("TR_Users_Validate"));
+            entity.ToTable("Users", tb =>
+            {
+                tb.HasTrigger("TR_Users_Validate");
+                tb.HasCheckConstraint("CK_Users_Ban_Consistency", "([Is_Banned]=(0) AND [Is_Permanent_Ban]=(0) AND [Ban_End_At] IS NULL OR [Is_Banned]=(1) AND ([Is_Permanent_Ban]=(1) AND [Ban_End_At] IS NULL OR [Is_Permanent_Ban]=(0) AND [Ban_End_At] IS NOT NULL))");
+                tb.HasCheckConstraint("CK_Users_DOB", "([Date_Of_Birth] IS NULL OR [Date_Of_Birth]>='1900-01-01' AND [Date_Of_Birth]<=CONVERT([date],getdate()))");
+            });
 
             entity.HasIndex(e => e.Email, "UQ_Users_Email").IsUnique();
             entity.HasIndex(e => e.UserName, "UQ_Users_UserName").IsUnique();

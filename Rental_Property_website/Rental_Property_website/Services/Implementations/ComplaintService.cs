@@ -169,7 +169,7 @@ namespace Rental_Property_website.Services.Implementations
                 return await _context.LeaseContracts
                     .AsNoTracking()
                     .Where(l => l.Application.TenantId == callerUserId)
-                    .OrderByDescending(l => l.Status == "Active" || l.Status == "Pending Termination")
+                    .OrderByDescending(l => l.Status == "Active")
                     .ThenByDescending(l => l.StartDate)
                     .Take(100)
                     .Select(l => new ComplaintLeaseOptionDto
@@ -192,7 +192,7 @@ namespace Rental_Property_website.Services.Implementations
                 return await _context.LeaseContracts
                     .AsNoTracking()
                     .Where(l => l.Application.Property.LandlordId == callerUserId)
-                    .OrderByDescending(l => l.Status == "Active" || l.Status == "Pending Termination")
+                    .OrderByDescending(l => l.Status == "Active")
                     .ThenByDescending(l => l.StartDate)
                     .Take(100)
                     .Select(l => new ComplaintLeaseOptionDto

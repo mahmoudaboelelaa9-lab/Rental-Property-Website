@@ -15,6 +15,7 @@ public class UpdateProfileDto
     [MaxLength(20)]
     public string? Phone { get; set; }
 
+    [LocalDateOnlyBounds(MinDate = "1900-01-01", MaxIsToday = true, ErrorMessage = "Date of birth must be between 1900-01-01 and today.")]
     public DateOnly? DateOfBirth { get; set; }
 }
 

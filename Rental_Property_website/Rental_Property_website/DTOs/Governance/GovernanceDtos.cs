@@ -72,6 +72,7 @@ public class ComplaintItemDto
 [CoalescedPositiveInt(nameof(RecipientUserId), nameof(TenantId), nameof(LandlordId), ErrorMessage = "A valid Tenant or Landlord recipient must be specified.")]
 public class CreatePenaltyDto : IValidatableObject
 {
+    [Range(1, int.MaxValue, ErrorMessage = "Please select a valid complaint.")]
     public int? ComplaintId { get; set; }
 
     /// <summary>
@@ -88,10 +89,9 @@ public class CreatePenaltyDto : IValidatableObject
     public string Type { get; set; } = "Addition";
 
     /// <summary>
-    /// Single unified amount field:
-    /// 0 for non-financial Penalty Only records; 0.01..1,000,000 for financial penalties and invoice/expense actions.
+    /// Penalty amount (0.01..1,000,000 EGP). Must be strictly positive to satisfy CK_Penalty_Amount_ByType.
     /// </summary>
-    [Range(typeof(decimal), "0", "1000000", ParseLimitsInInvariantCulture = true, ErrorMessage = "Penalty amount must be between 0 and 1,000,000 EGP.")]
+    [Range(typeof(decimal), "0.01", "1000000", ParseLimitsInInvariantCulture = true, ErrorMessage = "Penalty amount must be between 0.01 and 1,000,000 EGP.")]
     public decimal Amount { get; set; }
 
     [Required(ErrorMessage = "Penalty reason is required."), TrimmedMinLength(3, ErrorMessage = "Penalty reason must be at least 3 characters."), MaxLength(300)]
@@ -99,7 +99,7 @@ public class CreatePenaltyDto : IValidatableObject
 
     /// <summary>
     /// Optional complaint-linked financial action:
-    /// "None" (default — Penalty Only, Amount = 0 on complaint-linked penalties),
+    /// "None" (default — financial penalty record with no invoice/expense action),
     /// "DecreaseTenantInvoice" (allowed ONLY when penalizing a Landlord),
     /// "LandlordExpense" (allowed ONLY when penalizing a Landlord — logs under Landlord Expenses 'Other'),
     /// "AddTenantInvoice" (allowed ONLY when penalizing a Tenant).
@@ -111,11 +111,13 @@ public class CreatePenaltyDto : IValidatableObject
     /// <summary>
     /// Case 1A (DecreaseTenantInvoice): target unpaid/partially-paid invoice belonging to the complainant Tenant.
     /// </summary>
+    [Range(1, int.MaxValue, ErrorMessage = "Please select a valid invoice.")]
     public int? TargetInvoiceId { get; set; }
 
     /// <summary>
     /// Case 2 (AddTenantInvoice): optional explicit due date (defaults to today + DueDays when omitted).
     /// </summary>
+    [LocalDateOnlyBounds(MinIsToday = true, ErrorMessage = "New invoice due date cannot be earlier than today.")]
     public DateOnly? NewInvoiceDueDate { get; set; }
 
     [Range(0, 365, ErrorMessage = "Due days must be between 0 and 365.")]
@@ -141,17 +143,12 @@ public class CreatePenaltyDto : IValidatableObject
                 [nameof(InvoiceAction)]);
         }
 
-        if (ComplaintId.HasValue && isNone && Amount != 0m)
+        if (Amount < 0.01m || Amount > 1_000_000m)
         {
             yield return new ValidationResult(
-                "A non-financial 'Penalty Only' complaint record must have Amount = 0.",
-                [nameof(Amount)]);
-        }
-
-        if (!isNone && (Amount < 0.01m || Amount > 1_000_000m))
-        {
-            yield return new ValidationResult(
-                "Financial action amount must be between 0.01 and 1,000,000 EGP.",
+                isNone
+                    ? "Penalty amount must be between 0.01 and 1,000,000 EGP."
+                    : "Financial action amount must be between 0.01 and 1,000,000 EGP.",
                 [nameof(Amount)]);
         }
 
@@ -251,6 +248,7 @@ public class IssueBanDto
     [Required(ErrorMessage = "Ban reason is required."), TrimmedMinLength(3, ErrorMessage = "Ban reason must be at least 3 characters."), MaxLength(300)]
     public string Reason { get; set; } = string.Empty;
 
+    [Range(1, int.MaxValue, ErrorMessage = "Please select a valid complaint.")]
     public int? ComplaintId { get; set; }
 }
 

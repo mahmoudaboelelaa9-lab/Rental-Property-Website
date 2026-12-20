@@ -30,7 +30,7 @@ public class AddOccupantDto
     [AllowedStringValues("Spouse", "Child", "Son", "Daughter", "Sibling", "Parent", ErrorMessage = "Invalid relationship. Allowed values: Spouse, Child, Son, Daughter, Sibling, Parent.")]
     public string? Relationship { get; set; }
 
-    [LocalDateOnlyBounds(MaxIsToday = true, ErrorMessage = "Date of birth cannot be in the future.")]
+    [LocalDateOnlyBounds(MinDate = "1900-01-01", MaxIsToday = true, ErrorMessage = "Date of birth must be between 1900-01-01 and today.")]
     public DateOnly? DateOfBirth { get; set; }
 }
 

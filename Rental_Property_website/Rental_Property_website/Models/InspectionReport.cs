@@ -15,8 +15,6 @@ public partial class InspectionReport
 
     public string? Description { get; set; }
 
-    public bool IsFinalized { get; set; }
-
     public virtual ICollection<DamageRecord> DamageRecords { get; set; } = new List<DamageRecord>();
 
     public virtual Invoice? Invoice { get; set; }

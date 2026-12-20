@@ -73,12 +73,14 @@ public class CreatePropertyDto
 public class UpdatePropertyDto : CreatePropertyDto
 {
     [MaxLength(30)]
+    [AllowedStringValues("Pending Approval", "Available", "Rented", "Under Maintenance", "Inactive", ErrorMessage = "Invalid property status. Allowed: Pending Approval, Available, Rented, Under Maintenance, Inactive.")]
     public string? Status { get; set; }
 }
 
 public class UpdatePropertyStatusDto
 {
     [Required(ErrorMessage = "Property status is required."), MaxLength(30)]
+    [AllowedStringValues("Pending Approval", "Available", "Rented", "Under Maintenance", "Inactive", ErrorMessage = "Invalid property status. Allowed: Pending Approval, Available, Rented, Under Maintenance, Inactive.")]
     public string Status { get; set; } = string.Empty;
 }
 

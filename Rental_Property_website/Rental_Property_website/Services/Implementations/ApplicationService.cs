@@ -115,8 +115,7 @@ namespace Rental_Property_website.Services.Implementations
                 && (a.Status == "Pending"
                     || (a.Status == "Approved"
                         && (a.LeaseContract == null
-                            || a.LeaseContract.Status == "Active"
-                            || a.LeaseContract.Status == "Pending Termination"))), ct);
+                            || a.LeaseContract.Status == "Active"))), ct);
 
             if (alreadyApplied)
             {

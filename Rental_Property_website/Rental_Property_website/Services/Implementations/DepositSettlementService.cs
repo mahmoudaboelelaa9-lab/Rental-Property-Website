@@ -34,7 +34,8 @@ namespace Rental_Property_website.Services.Implementations
                 {
                     r.ReportId,
                     r.InvoiceId,
-                    r.IsFinalized,
+                    r.InspectionDate,
+                    PropertyAddress = r.Lease.Application.Property.Address,
                     LeaseStatus = r.Lease.Status,
                     OwnerLandlordId = r.Lease.Application.Property.LandlordId
                 })
@@ -50,7 +51,13 @@ namespace Rental_Property_website.Services.Implementations
                 throw new ForbiddenException("Access denied. You can only finalize inspections for your own properties.");
             }
 
-            if (reportMeta.IsFinalized || reportMeta.InvoiceId.HasValue)
+            if (reportMeta.InvoiceId.HasValue
+                || await InspectionService.HasDepositRefundExpenseAsync(
+                    _context,
+                    reportMeta.OwnerLandlordId,
+                    reportMeta.PropertyAddress,
+                    reportMeta.InspectionDate,
+                    ct))
             {
                 throw new ConflictException("This inspection report has already been finalized and is locked.");
             }

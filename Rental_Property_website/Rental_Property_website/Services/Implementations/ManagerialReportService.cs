@@ -157,7 +157,7 @@ namespace Rental_Property_website.Services.Implementations
             var totalProps = propertyStatuses.Sum(p => p.Count);
             var totalLeases = leaseStatuses.Sum(l => l.Count);
             var activeLeases = leaseStatuses.FirstOrDefault(l => l.Status == "Active")?.Count ?? 0;
-            var pendingTermLeases = leaseStatuses.FirstOrDefault(l => l.Status == "Pending Termination")?.Count ?? 0;
+            var pendingTermLeases = 0;
 
             var roleInputs = new List<LabelCountInput>
             {
@@ -1232,7 +1232,7 @@ namespace Rental_Property_website.Services.Implementations
                 .ToList();
 
             var deposits = leases.Select(l => l.SecurityDeposit).ToList();
-            var activeLeases = leases.Count(l => l.Status == "Active" || l.Status == "Pending Termination");
+            var activeLeases = leases.Count(l => l.Status == "Active");
 
             var viewingsScheduledPercent = 0m;
             if (totalViewings > 0)

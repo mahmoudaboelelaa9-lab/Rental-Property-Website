@@ -25,6 +25,7 @@ public class StartMaintenanceDto
 public class UpdateMaintenanceDto
 {
     [MaxLength(30)]
+    [AllowedStringValues("Open", "In Progress", "Resolved", "Closed", ErrorMessage = "Invalid maintenance status. Allowed: Open, In Progress, Resolved, Closed.")]
     public string? Status { get; set; }
 
     [Range(typeof(decimal), "0.01", "1000000", ParseLimitsInInvariantCulture = true, ErrorMessage = "Estimated cost must be between 0.01 and 1,000,000 EGP.")]

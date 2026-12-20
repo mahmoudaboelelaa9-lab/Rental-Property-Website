@@ -729,7 +729,7 @@ namespace Rental_Property_website.Services.Implementations
                 .AsNoTracking()
                 .Where(l =>
                     l.Application.PropertyId == propertyId
-                    && (l.Status == "Active" || l.Status == "Pending Termination"))
+                    && l.Status == "Active")
                 .Select(l => new
                 {
                     l.LeaseId,
@@ -861,7 +861,7 @@ namespace Rental_Property_website.Services.Implementations
                 .AsNoTracking()
                 .AnyAsync(l =>
                     l.Application.PropertyId == propertyId
-                    && (l.Status == "Active" || l.Status == "Pending Termination"), ct);
+                    && l.Status == "Active", ct);
 
             ApplyLandlordStatusTransition(property, dto.Status.Trim(), hasActiveLease);
 
@@ -1008,7 +1008,7 @@ namespace Rental_Property_website.Services.Implementations
                 .AsNoTracking()
                 .AnyAsync(l =>
                     l.Application.PropertyId == propertyId
-                    && (l.Status == "Active" || l.Status == "Pending Termination"), ct);
+                    && l.Status == "Active", ct);
 
             if (normalizedStatus == "Available" && hasActiveLease)
             {
@@ -1123,7 +1123,7 @@ namespace Rental_Property_website.Services.Implementations
                 .AsNoTracking()
                 .AnyAsync(l =>
                     l.Application.PropertyId == propertyId
-                    && (l.Status == "Active" || l.Status == "Pending Termination"), ct);
+                    && l.Status == "Active", ct);
 
             if (hasActiveLease)
             {

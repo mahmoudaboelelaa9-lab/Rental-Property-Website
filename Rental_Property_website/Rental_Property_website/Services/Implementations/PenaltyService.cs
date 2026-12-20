@@ -76,9 +76,9 @@ namespace Rental_Property_website.Services.Implementations
 
             var penaltyType = ResolvePenaltyType(dto.Type);
 
-            if (dto.Amount < 0m || dto.Amount > 1_000_000m)
+            if (dto.Amount < 0.01m || dto.Amount > 1_000_000m)
             {
-                throw new BadRequestException("Penalty amount must be between 0 and 1,000,000 EGP.");
+                throw new BadRequestException("Penalty amount must be between 0.01 and 1,000,000 EGP.");
             }
 
             var cleanedReason = dto.Reason?.Trim() ?? string.Empty;
@@ -228,30 +228,15 @@ namespace Rental_Property_website.Services.Implementations
                 complaintLeaseId = complaintInfo.LeaseId;
                 complaintTenantId = complaintInfo.TenantId;
 
-                // Enforce Option A (Penalty Only => Amount = 0) vs Option B (Financial Action => Amount > 0)
-                if (invoiceAction == "None")
-                {
-                    if (dto.Amount != 0m)
-                    {
-                        throw new BadRequestException("A non-financial 'Penalty Only' complaint record must have Amount = 0.");
-                    }
-
-                    penaltyType = "Addition";
-                }
-                else if (invoiceAction == "DecreaseTenantInvoice")
+                if (invoiceAction == "DecreaseTenantInvoice")
                 {
                     penaltyType = "Deduction";
                 }
-                else
+                else if (invoiceAction != "None")
                 {
                     // LandlordExpense or AddTenantInvoice
                     penaltyType = "Addition";
                 }
-            }
-            else if (dto.Amount == 0m)
-            {
-                // Direct non-financial warning/notice
-                penaltyType = "Addition";
             }
 
             var now = AppClock.UtcNowSeconds;
@@ -314,6 +299,8 @@ namespace Rental_Property_website.Services.Implementations
                         IssueDate = today,
                         DueDate = dueDate,
                         AmountToPay = dto.Amount,
+                        OriginalAmount = dto.Amount,
+                        AdjustmentTotal = 0m,
                         Type = "Penalty Adjustment",
                         Status = "Unpaid"
                     };
@@ -410,7 +397,20 @@ namespace Rental_Property_website.Services.Implementations
                             $"Decrease amount ({decreaseAmount:N2} EGP) cannot exceed the remaining unpaid balance ({remainingBalance:N2} EGP).");
                     }
 
-                    invoice.AmountToPay -= decreaseAmount;
+                    if (!invoice.OriginalAmount.HasValue)
+                    {
+                        invoice.OriginalAmount = invoice.AmountToPay;
+                        invoice.AdjustmentTotal = 0m;
+                    }
+
+                    invoice.AdjustmentTotal -= decreaseAmount;
+                    invoice.AmountToPay = invoice.OriginalAmount.Value + invoice.AdjustmentTotal;
+                    invoice.LastAdjustedBy = adminId;
+                    invoice.LastAdjustedAt = now;
+                    var adjustmentNote = $"Complaint penalty deduction: -{decreaseAmount:N2} EGP — {cleanedReason}";
+                    invoice.AdjustmentNotes = adjustmentNote.Length > 300
+                        ? adjustmentNote.Substring(0, 300)
+                        : adjustmentNote;
                     var newRemaining = invoice.AmountToPay - completedPaid;
                     invoice.Status = ComputeRemainingInvoiceStatus(newRemaining, completedPaid, invoice.DueDate, today);
 
@@ -699,7 +699,7 @@ namespace Rental_Property_website.Services.Implementations
             var leases = await _context.LeaseContracts
                 .AsNoTracking()
                 .Where(l => l.Application.TenantId == tenantId)
-                .OrderByDescending(l => l.Status == "Active" || l.Status == "Pending Termination")
+                .OrderByDescending(l => l.Status == "Active")
                 .ThenByDescending(l => l.StartDate)
                 .Take(100)
                 .Select(l => new TenantPenaltyLeaseOptionDto
