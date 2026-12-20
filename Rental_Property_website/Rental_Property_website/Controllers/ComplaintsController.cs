@@ -62,6 +62,7 @@ namespace Rental_Property_website.Controllers
             [FromQuery] string? filedBy = null,
             [FromQuery] string? district = null,
             [FromQuery] string? search = null,
+            [FromQuery] int? involvedUserId = null,
             [FromQuery] int page = 1,
             [FromQuery] int pageSize = 20,
             CancellationToken ct = default)
@@ -71,6 +72,7 @@ namespace Rental_Property_website.Controllers
                 filedBy,
                 district,
                 search,
+                involvedUserId,
                 page,
                 pageSize,
                 ct);

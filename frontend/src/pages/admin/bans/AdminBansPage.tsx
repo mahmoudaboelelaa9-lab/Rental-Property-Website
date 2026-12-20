@@ -268,10 +268,10 @@ export const AdminBansPage: React.FC = () => {
         open={issueOpen}
         onClose={() => setIssueOpen(false)}
         onBanned={() => {
-          toast.success("User ban issued successfully.");
           setScope("active");
           setPage(1);
           void queryClient.invalidateQueries({ queryKey: queryKeys.governance.all });
+          void queryClient.invalidateQueries({ queryKey: queryKeys.users.all });
         }}
       />
 

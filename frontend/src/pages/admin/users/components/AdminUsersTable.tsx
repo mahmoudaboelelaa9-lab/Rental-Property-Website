@@ -10,8 +10,8 @@ interface AdminUsersTableProps {
   currentUserId?: number;
   updatingId: number | null;
   onRequestLiftBan: (user: UserListItem) => void;
-  onOpenBan: (userId: number) => void;
-  onOpenPenalty: (userId: number) => void;
+  onOpenBan: (user: UserListItem) => void;
+  onOpenPenalty: (user: UserListItem) => void;
 }
 
 export const AdminUsersTable: React.FC<AdminUsersTableProps> = ({
@@ -105,7 +105,7 @@ export const AdminUsersTable: React.FC<AdminUsersTableProps> = ({
                             type="button"
                             className="btn btn-danger btn-sm"
                             disabled={updatingId === u.userId}
-                            onClick={() => onOpenBan(u.userId)}
+                            onClick={() => onOpenBan(u)}
                           >
                             Ban
                           </button>
@@ -114,7 +114,7 @@ export const AdminUsersTable: React.FC<AdminUsersTableProps> = ({
                           type="button"
                           className="btn btn-outline btn-sm"
                           disabled={updatingId === u.userId}
-                          onClick={() => onOpenPenalty(u.userId)}
+                          onClick={() => onOpenPenalty(u)}
                         >
                           Penalty
                         </button>

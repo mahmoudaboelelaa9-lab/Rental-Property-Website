@@ -73,6 +73,8 @@ export const queryKeys = {
     complaintLeases: () => [...queryKeys.governance.all, "complaint-leases"] as const,
     adminComplaints: (params: Record<string, unknown>) =>
       [...queryKeys.governance.all, "admin-complaints", params] as const,
+    adminComplaintsByUser: (userId: number | string) =>
+      [...queryKeys.governance.all, "admin-complaints", "involved", String(userId)] as const,
     adminPenalties: (params: Record<string, unknown>) =>
       [...queryKeys.governance.all, "admin-penalties", params] as const,
     adminBans: (params: Record<string, unknown>) =>

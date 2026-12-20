@@ -65,6 +65,7 @@ export const governanceApi = {
         filedBy: filters.filedBy || undefined,
         district: filters.district || undefined,
         search: filters.search || undefined,
+        involvedUserId: filters.involvedUserId ?? undefined,
         page: filters.page ?? 1,
         pageSize: filters.pageSize ?? DEFAULT_ADMIN_PAGE_SIZE,
       },

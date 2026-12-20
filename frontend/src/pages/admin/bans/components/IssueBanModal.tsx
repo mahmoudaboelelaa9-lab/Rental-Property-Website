@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery } from "@tanstack/react-query";
 import { useForm, useWatch } from "react-hook-form";
@@ -6,30 +6,33 @@ import { ErrorState } from "../../../../components/common/ErrorState";
 import { BaseModal } from "../../../../components/modal/BaseModal";
 import { FormSkeleton, InlineSpinner } from "../../../../components/skeleton";
 import {
-  fetchAllUnresolvedComplaints,
   fetchComplaintParticipants,
+  formatComplaintOptionLabel,
   useAdminUsersPicker,
+  useUserInvolvedComplaints,
 } from "../../../../hooks/useAdminUsersPicker";
 import { useToast } from "../../../../hooks/useToast";
 import { queryClient } from "../../../../hooks/queryClient";
 import { queryKeys } from "../../../../hooks/queryKeys";
-import { issueBanSchema } from "../../../../schemas/governanceSchemas";
+import { issueBanFormSchema } from "../../../../schemas/governanceSchemas";
 import { getErrorMessage } from "../../../../utils/ErrorHandling";
 import { isUserCurrentlyBanned } from "../../../../utils/userStatus";
 import { governanceApi } from "../../../../services/apis/shared/GovernanceAPIs";
 import type { ComplaintItem } from "../../../../types/dtos/GovernanceDtos";
 import type { UserListItem } from "../../../../types/dtos/UserDtos";
 import { BanTargetSelector, type LockedBanParty } from "./BanTargetSelector";
+import styles from "./IssueBanModal.module.css";
 
 interface Props {
   open: boolean;
-  preselectedUserId?: number | null;
+  lockedUser?: UserListItem | null;
   preselectedComplaint?: ComplaintItem | null;
   onClose: () => void;
   onBanned: () => void;
 }
 
 interface IssueBanFormValues {
+  userId: string;
   isPermanentBan: boolean;
   banEndAt?: string;
   complaintId?: string;
@@ -54,31 +57,32 @@ function matchesMultiToken(query: string, fields: Array<string | null | undefine
 }
 
 const IssueBanContent: React.FC<{
-  preselectedUserId?: number | null;
+  lockedUser?: UserListItem | null;
   preselectedComplaint?: ComplaintItem | null;
   onClose: () => void;
   onBanned: () => void;
-}> = ({ preselectedUserId, preselectedComplaint, onClose, onBanned }) => {
+}> = ({ lockedUser, preselectedComplaint, onClose, onBanned }) => {
   const toast = useToast();
   const isLockedToComplaint = Boolean(preselectedComplaint);
+  const isLockedToUser = Boolean(lockedUser && !preselectedComplaint);
 
   const initialUserId = preselectedComplaint
     ? String(
-        preselectedUserId ??
-          (preselectedComplaint.filedBy === "Tenant"
-            ? preselectedComplaint.landlordId
-            : preselectedComplaint.tenantId)
+        preselectedComplaint.filedBy === "Tenant"
+          ? preselectedComplaint.landlordId
+          : preselectedComplaint.tenantId
       )
-    : preselectedUserId
-      ? String(preselectedUserId)
+    : lockedUser
+      ? String(lockedUser.userId)
       : "";
 
+  const initialComplaintId = preselectedComplaint ? String(preselectedComplaint.complaintId) : "";
+
   const [userFilter, setUserFilter] = useState("");
-  const [selectedUserId, setSelectedUserId] = useState<string>(initialUserId);
   const [pinnedUser, setPinnedUser] = useState<UserListItem | null>(null);
   const [serverError, setServerError] = useState("");
 
-  const usersPicker = useAdminUsersPicker(userFilter, !isLockedToComplaint);
+  const usersPicker = useAdminUsersPicker(userFilter, !isLockedToComplaint && !isLockedToUser);
 
   const lockedParticipantsQuery = useQuery({
     queryKey: ["governance", "ban-modal-locked", preselectedComplaint?.complaintId ?? "none"],
@@ -93,40 +97,56 @@ const IssueBanContent: React.FC<{
     enabled: isLockedToComplaint,
   });
 
-  const complaintsQuery = useQuery({
-    queryKey: ["governance", "ban-modal-complaints"],
-    queryFn: ({ signal }) => fetchAllUnresolvedComplaints(signal),
-    enabled: !isLockedToComplaint,
-  });
-
   const {
     register,
     control,
     handleSubmit,
     setValue,
+    reset,
     formState: { errors, isSubmitting },
   } = useForm<IssueBanFormValues>({
-    resolver: zodResolver(issueBanSchema),
+    resolver: zodResolver(issueBanFormSchema),
     defaultValues: {
+      userId: initialUserId,
       isPermanentBan: false,
       banEndAt: "",
-      complaintId: preselectedComplaint ? String(preselectedComplaint.complaintId) : "",
+      complaintId: initialComplaintId,
       reason: "",
     },
   });
 
+  useEffect(() => {
+    reset({
+      userId: initialUserId,
+      isPermanentBan: false,
+      banEndAt: "",
+      complaintId: initialComplaintId,
+      reason: "",
+    });
+  }, [initialUserId, initialComplaintId, reset]);
+
+  const selectedUserId = useWatch({ control, name: "userId" }) ?? "";
+  const isPermanentBan = useWatch({ control, name: "isPermanentBan" });
+
+  const numericSelectedUserId =
+    /^\d+$/.test(selectedUserId) && Number(selectedUserId) > 0 ? Number(selectedUserId) : null;
+
+  const complaintsQuery = useUserInvolvedComplaints(numericSelectedUserId, !isLockedToComplaint);
+  const { allComplaints, selectableComplaints, resolvedOnlyCount } = complaintsQuery;
+
   const users = useMemo(() => {
     if (isLockedToComplaint) {
       return lockedParticipantsQuery.data ?? [];
+    }
+    if (isLockedToUser && lockedUser) {
+      return [lockedUser];
     }
     const items = usersPicker.users;
     if (pinnedUser && !items.some((u) => u.userId === pinnedUser.userId)) {
       return [pinnedUser, ...items];
     }
     return items;
-  }, [isLockedToComplaint, lockedParticipantsQuery.data, usersPicker.users, pinnedUser]);
-
-  const complaints = useMemo(() => complaintsQuery.data ?? [], [complaintsQuery.data]);
+  }, [isLockedToComplaint, lockedParticipantsQuery.data, isLockedToUser, lockedUser, usersPicker.users, pinnedUser]);
 
   const lockedParties = useMemo<LockedBanParty[]>(() => {
     if (!preselectedComplaint) return [];
@@ -181,6 +201,15 @@ const IssueBanContent: React.FC<{
     if (isLockedToComplaint) {
       return lockedParties.find((p) => String(p.userId) === selectedUserId) ?? null;
     }
+    if (isLockedToUser && lockedUser) {
+      return {
+        userId: lockedUser.userId,
+        fullName: lockedUser.fullName,
+        role: lockedUser.role,
+        priorPenaltyCount: lockedUser.priorPenaltyCount,
+        isBanned: isUserCurrentlyBanned(lockedUser),
+      };
+    }
     const found = users.find((u) => String(u.userId) === selectedUserId);
     return found
       ? {
@@ -191,15 +220,15 @@ const IssueBanContent: React.FC<{
           isBanned: isUserCurrentlyBanned(found),
         }
       : null;
-  }, [isLockedToComplaint, lockedParties, users, selectedUserId]);
+  }, [isLockedToComplaint, lockedParties, isLockedToUser, lockedUser, users, selectedUserId]);
 
-  const isPermanentBan = useWatch({ control, name: "isPermanentBan" });
   const lacksPriorPenalty = Boolean(selectedUser && selectedUser.priorPenaltyCount < 1);
   const alreadyBanned = Boolean(selectedUser && selectedUser.isBanned);
 
   const onSubmit = async (values: IssueBanFormValues) => {
     setServerError("");
-    if (!selectedUser) {
+    const parsedUserId = Number(values.userId);
+    if (!Number.isInteger(parsedUserId) || parsedUserId <= 0 || !selectedUser) {
       setServerError("Please select a Tenant or Landlord account to ban.");
       return;
     }
@@ -214,18 +243,26 @@ const IssueBanContent: React.FC<{
       return;
     }
 
+    let resolvedComplaintId: number | null = null;
+    if (isLockedToComplaint && preselectedComplaint) {
+      resolvedComplaintId = preselectedComplaint.complaintId;
+    } else if (values.complaintId) {
+      const parsedComplaintId = Number(values.complaintId);
+      const validForUser = selectableComplaints.some((c) => c.complaintId === parsedComplaintId);
+      if (!validForUser) {
+        setServerError("The selected complaint is not associated with the target user.");
+        return;
+      }
+      resolvedComplaintId = parsedComplaintId;
+    }
+
     try {
       await governanceApi.issueBan({
-        userId: selectedUser.userId,
+        userId: parsedUserId,
         isPermanentBan: values.isPermanentBan,
         banEndAt: values.isPermanentBan ? null : `${values.banEndAt}:00`,
         reason: values.reason.trim(),
-        complaintId:
-          isLockedToComplaint && preselectedComplaint
-            ? preselectedComplaint.complaintId
-            : values.complaintId
-              ? Number(values.complaintId)
-              : null,
+        complaintId: resolvedComplaintId,
       });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.governance.all }),
@@ -240,7 +277,9 @@ const IssueBanContent: React.FC<{
   };
 
   const handleSelectUserId = (nextId: string) => {
-    setSelectedUserId(nextId);
+    setValue("userId", nextId, { shouldValidate: true });
+    setValue("complaintId", "");
+    setServerError("");
     const match = users.find((u) => String(u.userId) === nextId) ?? null;
     if (match) {
       setPinnedUser(match);
@@ -249,13 +288,13 @@ const IssueBanContent: React.FC<{
 
   const initialPending = isLockedToComplaint
     ? lockedParticipantsQuery.isPending
-    : usersPicker.isPending && users.length === 0;
+    : !isLockedToUser && usersPicker.isPending && users.length === 0;
 
   const initialError = isLockedToComplaint
     ? lockedParticipantsQuery.isError
       ? lockedParticipantsQuery.error
       : null
-    : usersPicker.isError && users.length === 0
+    : !isLockedToUser && usersPicker.isError && users.length === 0
       ? usersPicker.error
       : null;
 
@@ -278,6 +317,10 @@ const IssueBanContent: React.FC<{
     );
   }
 
+  const complaintsLoading =
+    Boolean(numericSelectedUserId) &&
+    (complaintsQuery.isPending || (complaintsQuery.isFetching && allComplaints.length === 0));
+
   return (
     <>
       {serverError && (
@@ -289,16 +332,18 @@ const IssueBanContent: React.FC<{
       <form onSubmit={handleSubmit(onSubmit)} className="form" noValidate>
         <BanTargetSelector
           preselectedComplaint={preselectedComplaint}
+          lockedUser={isLockedToUser ? lockedUser : null}
           lockedParties={lockedParties}
           userFilter={userFilter}
           onUserFilterChange={setUserFilter}
           filteredUsers={filteredUsers}
           selectedUserId={selectedUserId}
           onSelectUserId={handleSelectUserId}
-          hasMoreUsers={!isLockedToComplaint && usersPicker.hasMore}
+          hasMoreUsers={!isLockedToComplaint && !isLockedToUser && usersPicker.hasMore}
           isLoadingMoreUsers={usersPicker.isLoadingMore}
-          isSearchingUsers={!isLockedToComplaint && usersPicker.isFetching}
+          isSearchingUsers={!isLockedToComplaint && !isLockedToUser && usersPicker.isFetching}
           onLoadMoreUsers={usersPicker.loadMore}
+          userError={errors.userId?.message}
         />
 
         {lacksPriorPenalty && (
@@ -362,18 +407,102 @@ const IssueBanContent: React.FC<{
         )}
 
         {!isLockedToComplaint && (
-          <label htmlFor="ban-linked-complaint">
-            Linked Complaint (Optional — Resolved complaints excluded)
-            <select id="ban-linked-complaint" {...register("complaintId")}>
-              <option value="">Direct Ban (No Complaint)</option>
-              {complaints.map((c) => (
-                <option key={c.complaintId} value={c.complaintId}>
-                  {c.propertyAddress} ({c.status}) — {c.filedByName} vs. {c.againstName}:{" "}
-                  {c.description.length > 55 ? `${c.description.slice(0, 55)}...` : c.description}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className={styles.complaintFieldWrap}>
+            <label htmlFor="ban-linked-complaint">
+              Linked Complaint (Optional — Filtered to target user)
+              {!numericSelectedUserId ? (
+                <select
+                  id="ban-linked-complaint"
+                  className={styles.selectDisabled}
+                  disabled
+                  value=""
+                  aria-disabled="true"
+                >
+                  <option value="">Select a user first</option>
+                </select>
+              ) : complaintsLoading ? (
+                <select
+                  id="ban-linked-complaint"
+                  className={styles.selectDisabled}
+                  disabled
+                  value=""
+                  aria-busy="true"
+                >
+                  <option value="">Loading complaints...</option>
+                </select>
+              ) : complaintsQuery.isError ? (
+                <select
+                  id="ban-linked-complaint"
+                  className={styles.selectDisabled}
+                  disabled
+                  value=""
+                >
+                  <option value="">None (No linked complaint)</option>
+                </select>
+              ) : selectableComplaints.length === 0 ? (
+                <select
+                  id="ban-linked-complaint"
+                  className={styles.selectDisabled}
+                  disabled
+                  value=""
+                >
+                  <option value="">None (No linked complaint)</option>
+                </select>
+              ) : (
+                <select id="ban-linked-complaint" {...register("complaintId")}>
+                  <option value="">None (No linked complaint — Direct Ban)</option>
+                  {selectableComplaints.map((c) => (
+                    <option key={c.complaintId} value={c.complaintId}>
+                      {formatComplaintOptionLabel(c, numericSelectedUserId)}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </label>
+
+            {!numericSelectedUserId && (
+              <span className="field-hint">
+                Choose a target user above to load complaints filed by or against them.
+              </span>
+            )}
+
+            {complaintsLoading && (
+              <span className={styles.complaintLoadingRow}>
+                <InlineSpinner /> Loading complaints for this user...
+              </span>
+            )}
+
+            {numericSelectedUserId && !complaintsLoading && complaintsQuery.isError && (
+              <div className={styles.complaintErrorBox} role="alert">
+                <span>
+                  {getErrorMessage(
+                    complaintsQuery.error,
+                    "Failed to load complaints for this user."
+                  )}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  onClick={() => void complaintsQuery.refetch()}
+                >
+                  Retry
+                </button>
+              </div>
+            )}
+
+            {numericSelectedUserId &&
+              !complaintsLoading &&
+              !complaintsQuery.isError &&
+              selectableComplaints.length === 0 && (
+                <div className={styles.complaintEmptyNote}>
+                  {allComplaints.length === 0
+                    ? "No complaints filed by or against this user. You can submit with no linked complaint."
+                    : resolvedOnlyCount > 0
+                      ? "No unresolved complaints filed by or against this user (resolved complaints are read-only and excluded). You can submit with no linked complaint."
+                      : "No complaints available for this user."}
+                </div>
+              )}
+          </div>
         )}
 
         <label htmlFor="ban-reason">
@@ -422,21 +551,30 @@ const IssueBanContent: React.FC<{
 
 export const IssueBanModal: React.FC<Props> = ({
   open,
-  preselectedUserId,
+  lockedUser,
   preselectedComplaint,
   onClose,
   onBanned,
 }) => {
   const isLockedToComplaint = Boolean(preselectedComplaint);
+  const isLockedToUser = Boolean(lockedUser && !preselectedComplaint);
 
   return (
     <BaseModal
       open={open}
-      title={isLockedToComplaint ? "Ban Complaint Participant" : "Issue User Ban"}
+      title={
+        isLockedToComplaint
+          ? "Ban Complaint Participant"
+          : isLockedToUser
+            ? `Ban User — ${lockedUser?.fullName ?? ""}`
+            : "Issue User Ban"
+      }
       subtitle={
         isLockedToComplaint
           ? "Locked strictly to this complaint's Complainant and Respondent. Requires at least 1 prior non-ban penalty."
-          : "Ban a Tenant or Landlord account temporarily or permanently. Every ban requires at least 1 prior non-ban penalty and is recorded in the Penalty ledger."
+          : isLockedToUser
+            ? "Target user is locked to the selected account. Optional complaint links are filtered strictly to this user."
+            : "Ban a Tenant or Landlord account temporarily or permanently. Every ban requires at least 1 prior non-ban penalty and is recorded in the Penalty ledger."
       }
       titleId="issue-ban-title"
       size="lg"
@@ -445,8 +583,8 @@ export const IssueBanModal: React.FC<Props> = ({
     >
       {open && (
         <IssueBanContent
-          key={`${preselectedComplaint?.complaintId ?? "none"}-${preselectedUserId ?? "none"}`}
-          preselectedUserId={preselectedUserId}
+          key={`${preselectedComplaint?.complaintId ?? "none"}-${lockedUser?.userId ?? "none"}`}
+          lockedUser={lockedUser}
           preselectedComplaint={preselectedComplaint}
           onClose={onClose}
           onBanned={onBanned}

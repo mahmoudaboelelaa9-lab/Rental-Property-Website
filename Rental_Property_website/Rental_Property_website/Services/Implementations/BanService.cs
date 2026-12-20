@@ -50,6 +50,11 @@ namespace Rental_Property_website.Services.Implementations
 
             if (dto.ComplaintId.HasValue)
             {
+                if (dto.ComplaintId.Value <= 0)
+                {
+                    throw new BadRequestException("The selected complaint was not found.");
+                }
+
                 var complaintInfo = await _context.Complaints
                     .AsNoTracking()
                     .Where(c => c.ComplaintId == dto.ComplaintId.Value)
@@ -63,7 +68,7 @@ namespace Rental_Property_website.Services.Implementations
 
                 if (complaintInfo == null)
                 {
-                    throw new NotFoundException("Referenced complaint was not found.");
+                    throw new BadRequestException("The selected complaint was not found.");
                 }
 
                 if (complaintInfo.Status == "Resolved")
@@ -73,7 +78,7 @@ namespace Rental_Property_website.Services.Implementations
 
                 if (dto.UserId != complaintInfo.TenantId && dto.UserId != complaintInfo.LandlordId)
                 {
-                    throw new BadRequestException("Complaint-linked bans can only target the Tenant or Landlord of that complaint's lease.");
+                    throw new BadRequestException("The selected complaint is not associated with the target user.");
                 }
             }
 

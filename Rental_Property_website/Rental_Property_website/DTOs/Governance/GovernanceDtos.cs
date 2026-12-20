@@ -52,9 +52,12 @@ public class ComplaintItemDto
     public int? AdminId { get; set; }
     public string? AdminName { get; set; }
     public string FiledBy { get; set; } = string.Empty;
+    public int FiledByUserId { get; set; }
     public string FiledByName { get; set; } = string.Empty;
+    public int AgainstUserId { get; set; }
     public string AgainstName { get; set; } = string.Empty;
     public string AgainstRole { get; set; } = string.Empty;
+    public string? InvolvementType { get; set; }
     public string? Direction { get; set; }
     public string Description { get; set; } = string.Empty;
     public string Status { get; set; } = string.Empty;
@@ -97,9 +100,9 @@ public class CreatePenaltyDto : IValidatableObject
     /// <summary>
     /// Optional complaint-linked financial action:
     /// "None" (default — Penalty Only, Amount = 0 on complaint-linked penalties),
-    /// "DecreaseTenantInvoice" (allowed ONLY when complaint was filed by Tenant against Landlord),
-    /// "LandlordExpense" (allowed ONLY when complaint was filed by Tenant against Landlord — logs under Landlord Expenses 'Other'),
-    /// "AddTenantInvoice" (allowed ONLY when complaint was filed by Landlord against Tenant).
+    /// "DecreaseTenantInvoice" (allowed ONLY when penalizing a Landlord),
+    /// "LandlordExpense" (allowed ONLY when penalizing a Landlord — logs under Landlord Expenses 'Other'),
+    /// "AddTenantInvoice" (allowed ONLY when penalizing a Tenant).
     /// </summary>
     [MaxLength(30)]
     [AllowedStringValues("None", "DecreaseTenantInvoice", "LandlordExpense", "AddTenantInvoice", ErrorMessage = "Financial action must be 'None', 'DecreaseTenantInvoice', 'LandlordExpense', or 'AddTenantInvoice'.")]

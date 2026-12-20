@@ -24,6 +24,7 @@ namespace Rental_Property_website.Services.Interfaces
             string? filedBy = null,
             string? district = null,
             string? search = null,
+            int? involvedUserId = null,
             int page = 1,
             int pageSize = 20,
             CancellationToken ct = default);

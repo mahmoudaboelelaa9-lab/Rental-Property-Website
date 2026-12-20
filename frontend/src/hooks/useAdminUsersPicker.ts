@@ -1,19 +1,21 @@
 import { useEffect, useMemo, useState } from "react";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { usersApi } from "../services/apis/shared/UserAPIs";
 import { governanceApi } from "../services/apis/shared/GovernanceAPIs";
-import type { ComplaintItem } from "../types/dtos/GovernanceDtos";
+import { queryKeys } from "./queryKeys";
+import type { ComplaintInvolvementType, ComplaintItem } from "../types/dtos/GovernanceDtos";
 import type { UserListItem } from "../types/dtos/UserDtos";
 
 const PICKER_PAGE_SIZE = 50;
 const COMPLAINTS_PAGE_SIZE = 100;
 const MAX_COMPLAINT_PAGES = 10;
 
-export async function fetchAllUnresolvedComplaints(
+export async function fetchComplaintsInvolvingUser(
+  involvedUserId: number,
   signal?: AbortSignal
 ): Promise<ComplaintItem[]> {
   const first = await governanceApi.getAdminComplaints(
-    { page: 1, pageSize: COMPLAINTS_PAGE_SIZE },
+    { involvedUserId, page: 1, pageSize: COMPLAINTS_PAGE_SIZE },
     signal
   );
   const all: ComplaintItem[] = [...first.items];
@@ -21,13 +23,78 @@ export async function fetchAllUnresolvedComplaints(
 
   for (let page = 2; page <= maxPages; page += 1) {
     const next = await governanceApi.getAdminComplaints(
-      { page, pageSize: COMPLAINTS_PAGE_SIZE },
+      { involvedUserId, page, pageSize: COMPLAINTS_PAGE_SIZE },
       signal
     );
     all.push(...next.items);
   }
 
-  return all.filter((c) => c.status !== "Resolved");
+  return all;
+}
+
+export function getComplaintInvolvementType(
+  complaint: ComplaintItem,
+  targetUserId: number
+): ComplaintInvolvementType | null {
+  if (complaint.involvementType === "Against" || complaint.involvementType === "FiledBy") {
+    return complaint.involvementType;
+  }
+
+  const filedByUserId =
+    complaint.filedByUserId ??
+    (complaint.filedBy === "Tenant" ? complaint.tenantId : complaint.landlordId);
+  const againstUserId =
+    complaint.againstUserId ??
+    (complaint.filedBy === "Tenant" ? complaint.landlordId : complaint.tenantId);
+
+  if (againstUserId === targetUserId) return "Against";
+  if (filedByUserId === targetUserId) return "FiledBy";
+  return null;
+}
+
+export function formatComplaintOptionLabel(
+  complaint: ComplaintItem,
+  targetUserId: number
+): string {
+  const trimmedDescription = complaint.description.trim();
+  const baseText = trimmedDescription.length > 0 ? trimmedDescription : complaint.propertyAddress;
+  const summary = baseText.length > 55 ? `${baseText.slice(0, 55)}...` : baseText;
+  const involvement = getComplaintInvolvementType(complaint, targetUserId);
+  const roleTag =
+    involvement === "Against"
+      ? "Against user"
+      : involvement === "FiledBy"
+        ? "Filed by user"
+        : "";
+  return `#${complaint.complaintId} — ${summary} (${complaint.status})${roleTag ? ` — ${roleTag}` : ""}`;
+}
+
+export function useUserInvolvedComplaints(targetUserId: number | null, enabled: boolean) {
+  const validUserId = targetUserId && targetUserId > 0 ? targetUserId : null;
+
+  const query = useQuery({
+    queryKey: queryKeys.governance.adminComplaintsByUser(validUserId ?? "none"),
+    queryFn: ({ signal }) => fetchComplaintsInvolvingUser(validUserId!, signal),
+    enabled: enabled && Boolean(validUserId),
+  });
+
+  const allComplaints = useMemo(() => query.data ?? [], [query.data]);
+  const selectableComplaints = useMemo(
+    () => allComplaints.filter((c) => c.status !== "Resolved"),
+    [allComplaints]
+  );
+  const resolvedOnlyCount = allComplaints.length - selectableComplaints.length;
+
+  return {
+    allComplaints,
+    selectableComplaints,
+    resolvedOnlyCount,
+    isPending: query.isPending,
+    isFetching: query.isFetching,
+    isError: query.isError,
+    error: query.error,
+    refetch: query.refetch,
+  };
 }
 
 export async function fetchComplaintParticipants(

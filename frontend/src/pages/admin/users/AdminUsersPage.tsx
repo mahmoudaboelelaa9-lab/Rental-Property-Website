@@ -37,8 +37,8 @@ export const AdminUsersPage: React.FC = () => {
 
   const [updatingId, setUpdatingId] = useState<number | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
-  const [banTargetUserId, setBanTargetUserId] = useState<number | null>(null);
-  const [penaltyTargetUserId, setPenaltyTargetUserId] = useState<number | null>(null);
+  const [banTargetUser, setBanTargetUser] = useState<UserListItem | null>(null);
+  const [penaltyTargetUser, setPenaltyTargetUser] = useState<UserListItem | null>(null);
   const [liftBanTarget, setLiftBanTarget] = useState<UserListItem | null>(null);
 
   const filterParams = useMemo(
@@ -173,8 +173,8 @@ export const AdminUsersPage: React.FC = () => {
               currentUserId={currentUser?.userId}
               updatingId={updatingId}
               onRequestLiftBan={(u) => setLiftBanTarget(u)}
-              onOpenBan={(uid) => setBanTargetUserId(uid)}
-              onOpenPenalty={(uid) => setPenaltyTargetUserId(uid)}
+              onOpenBan={(u) => setBanTargetUser(u)}
+              onOpenPenalty={(u) => setPenaltyTargetUser(u)}
             />
             {data && (
               <Pagination
@@ -202,9 +202,9 @@ export const AdminUsersPage: React.FC = () => {
       />
 
       <IssueBanModal
-        open={banTargetUserId !== null}
-        preselectedUserId={banTargetUserId}
-        onClose={() => setBanTargetUserId(null)}
+        open={banTargetUser !== null}
+        lockedUser={banTargetUser}
+        onClose={() => setBanTargetUser(null)}
         onBanned={() => {
           void queryClient.invalidateQueries({ queryKey: queryKeys.users.all });
           void queryClient.invalidateQueries({ queryKey: queryKeys.governance.all });
@@ -212,11 +212,12 @@ export const AdminUsersPage: React.FC = () => {
       />
 
       <IssuePenaltyModal
-        open={penaltyTargetUserId !== null}
-        preselectedRecipientUserId={penaltyTargetUserId}
-        onClose={() => setPenaltyTargetUserId(null)}
+        open={penaltyTargetUser !== null}
+        lockedUser={penaltyTargetUser}
+        onClose={() => setPenaltyTargetUser(null)}
         onCreated={() => {
           void queryClient.invalidateQueries({ queryKey: queryKeys.users.all });
+          void queryClient.invalidateQueries({ queryKey: queryKeys.governance.all });
         }}
       />
 

@@ -218,6 +218,7 @@ namespace Rental_Property_website.Services.Implementations
             string? filedBy = null,
             string? district = null,
             string? search = null,
+            int? involvedUserId = null,
             int page = 1,
             int pageSize = 20,
             CancellationToken ct = default)
@@ -225,9 +226,22 @@ namespace Rental_Property_website.Services.Implementations
             var safePage = Math.Max(1, page);
             var safePageSize = Math.Clamp(pageSize, 1, PaginationParams.MaxPageSize);
 
+            if (involvedUserId.HasValue && involvedUserId.Value <= 0)
+            {
+                throw new BadRequestException("Invalid involvedUserId filter.");
+            }
+
             var query = _context.Complaints
                 .AsNoTracking()
                 .AsQueryable();
+
+            if (involvedUserId.HasValue)
+            {
+                var targetId = involvedUserId.Value;
+                query = query.Where(c =>
+                    c.Lease.Application.TenantId == targetId
+                    || c.Lease.Application.Property.LandlordId == targetId);
+            }
 
             if (!string.IsNullOrWhiteSpace(status))
             {
@@ -294,6 +308,22 @@ namespace Rental_Property_website.Services.Implementations
                 .Skip((safePage - 1) * safePageSize)
                 .Take(safePageSize)
                 .ToListAsync(ct);
+
+            if (involvedUserId.HasValue)
+            {
+                var targetId = involvedUserId.Value;
+                foreach (var item in items)
+                {
+                    if (item.AgainstUserId == targetId)
+                    {
+                        item.InvolvementType = "Against";
+                    }
+                    else if (item.FiledByUserId == targetId)
+                    {
+                        item.InvolvementType = "FiledBy";
+                    }
+                }
+            }
 
             return PagedResult<ComplaintItemDto>.Create(items, totalCount, safePage, safePageSize);
         }
@@ -393,9 +423,15 @@ namespace Rental_Property_website.Services.Implementations
                 AdminId = c.AdminId,
                 AdminName = c.Admin != null ? c.Admin.User.Fname + " " + c.Admin.User.Lname : null,
                 FiledBy = c.FiledBy,
+                FiledByUserId = c.FiledBy == "Tenant"
+                    ? c.Lease.Application.TenantId
+                    : c.Lease.Application.Property.LandlordId,
                 FiledByName = c.FiledBy == "Tenant"
                     ? c.Lease.Application.Tenant.User.Fname + " " + c.Lease.Application.Tenant.User.Lname
                     : c.Lease.Application.Property.Landlord.User.Fname + " " + c.Lease.Application.Property.Landlord.User.Lname,
+                AgainstUserId = c.FiledBy == "Tenant"
+                    ? c.Lease.Application.Property.LandlordId
+                    : c.Lease.Application.TenantId,
                 AgainstName = c.FiledBy == "Tenant"
                     ? c.Lease.Application.Property.Landlord.User.Fname + " " + c.Lease.Application.Property.Landlord.User.Lname
                     : c.Lease.Application.Tenant.User.Fname + " " + c.Lease.Application.Tenant.User.Lname,

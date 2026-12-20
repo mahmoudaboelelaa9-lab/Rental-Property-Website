@@ -2,6 +2,7 @@ import React from "react";
 import { StatusBadge } from "../../../../components/StatusBadge";
 import type { UserListItem } from "../../../../types/dtos/UserDtos";
 import type { ComplaintItem } from "../../../../types/dtos/GovernanceDtos";
+import styles from "./IssueBanModal.module.css";
 
 export interface LockedBanParty {
   userId: number;
@@ -14,6 +15,7 @@ export interface LockedBanParty {
 
 interface BanTargetSelectorProps {
   preselectedComplaint?: ComplaintItem | null;
+  lockedUser?: UserListItem | null;
   lockedParties: readonly LockedBanParty[];
   userFilter: string;
   onUserFilterChange: (value: string) => void;
@@ -24,10 +26,12 @@ interface BanTargetSelectorProps {
   isLoadingMoreUsers?: boolean;
   isSearchingUsers?: boolean;
   onLoadMoreUsers?: () => void;
+  userError?: string;
 }
 
 export const BanTargetSelector: React.FC<BanTargetSelectorProps> = ({
   preselectedComplaint,
+  lockedUser,
   lockedParties,
   userFilter,
   onUserFilterChange,
@@ -38,30 +42,13 @@ export const BanTargetSelector: React.FC<BanTargetSelectorProps> = ({
   isLoadingMoreUsers = false,
   isSearchingUsers = false,
   onLoadMoreUsers,
+  userError,
 }) => {
   if (preselectedComplaint) {
     return (
       <>
-        <div
-          style={{
-            padding: "0.85rem 1rem",
-            borderRadius: "8px",
-            border: "1px solid var(--border-default)",
-            background: "var(--bg-subtle)",
-            display: "flex",
-            flexDirection: "column",
-            gap: "0.35rem",
-          }}
-        >
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              gap: "0.5rem",
-              flexWrap: "wrap",
-            }}
-          >
+        <div className={styles.complaintPreviewCard}>
+          <div className={styles.complaintPreviewHeader}>
             <strong>
               {preselectedComplaint.propertyAddress} ({preselectedComplaint.district})
             </strong>
@@ -110,6 +97,38 @@ export const BanTargetSelector: React.FC<BanTargetSelectorProps> = ({
     );
   }
 
+  if (lockedUser) {
+    return (
+      <div>
+        <span style={{ display: "block", marginBottom: "0.35rem", fontWeight: 600 }}>
+          Target User * (Locked)
+        </span>
+        <div
+          className={styles.lockedUserCard}
+          data-testid="ban-locked-user-card"
+          aria-readonly="true"
+        >
+          <div className={styles.lockedUserIdentity}>
+            <div className={styles.lockedUserName}>{lockedUser.fullName}</div>
+            <div className={styles.lockedUserMeta}>
+              @{lockedUser.userName} · {lockedUser.email}
+            </div>
+            <div className={styles.lockedUserMeta}>
+              {lockedUser.priorPenaltyCount} prior{" "}
+              {lockedUser.priorPenaltyCount === 1 ? "penalty" : "penalties"}
+            </div>
+          </div>
+          <div className={styles.lockedUserBadges}>
+            <span className={`role-badge role-${lockedUser.role.toLowerCase()}`}>
+              {lockedUser.role}
+            </span>
+            <span className={styles.lockedBadge}>Locked Target</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <>
       <label htmlFor="ban-user-filter">
@@ -128,6 +147,7 @@ export const BanTargetSelector: React.FC<BanTargetSelectorProps> = ({
         <select
           id="ban-user-select"
           required
+          aria-invalid={Boolean(userError)}
           value={selectedUserId}
           onChange={(e) => onSelectUserId(e.target.value)}
         >
@@ -148,6 +168,11 @@ export const BanTargetSelector: React.FC<BanTargetSelectorProps> = ({
             );
           })}
         </select>
+        {userError && (
+          <span className="field-error" role="alert">
+            {userError}
+          </span>
+        )}
         {(isSearchingUsers || hasMoreUsers) && (
           <div
             className="field-hint"

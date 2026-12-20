@@ -256,8 +256,8 @@ export const AdminComplaintsQueuePage: React.FC = () => {
         preselectedComplaint={banComplaint}
         onClose={() => setBanComplaint(null)}
         onBanned={() => {
-          toast.success("Complaint-linked user ban issued successfully.");
           void queryClient.invalidateQueries({ queryKey: queryKeys.governance.all });
+          void queryClient.invalidateQueries({ queryKey: queryKeys.users.all });
         }}
       />
 

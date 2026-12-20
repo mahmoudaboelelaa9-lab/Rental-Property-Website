@@ -1,4 +1,5 @@
 export type ComplaintStatus = "Open" | "In Progress" | "Resolved" | "Dismissed";
+export type ComplaintInvolvementType = "Against" | "FiledBy";
 export type PenaltyType = "Addition" | "Deduction" | "Ban";
 export type PenaltySource = "Direct" | "Complaint";
 export type PenaltyInvoiceAction =
@@ -36,9 +37,12 @@ export interface ComplaintItem {
   adminId?: number | null;
   adminName?: string | null;
   filedBy: "Tenant" | "Landlord";
+  filedByUserId?: number;
   filedByName: string;
+  againstUserId?: number;
   againstName: string;
   againstRole: "Tenant" | "Landlord";
+  involvementType?: ComplaintInvolvementType | null;
   direction?: "FiledByMe" | "FiledAgainstMe" | null;
   description: string;
   status: ComplaintStatus;
@@ -57,6 +61,7 @@ export interface AdminComplaintsFilter {
   filedBy?: string;
   district?: string;
   search?: string;
+  involvedUserId?: number;
   page?: number;
   pageSize?: number;
 }

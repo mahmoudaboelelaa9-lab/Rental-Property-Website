@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { createPayInvoiceSchema } from "../billingSchemas";
 import {
+  issueBanFormSchema,
   issueBanSchema,
+  issuePenaltyFormSchema,
   issuePenaltyReasonSchema,
   issuePenaltySchema,
   validatePenaltySubmission,
@@ -279,6 +281,91 @@ describe("domainSchemas", () => {
         todayIso: "2026-12-19",
       })
     ).toBeNull();
+  });
+
+  it("issueBanFormSchema, issuePenaltyFormSchema, and targetRole validation enforce target-user integrity", () => {
+    expect(
+      issueBanFormSchema.safeParse({
+        userId: "12",
+        isPermanentBan: true,
+        reason: "Repeated violations",
+      }).success
+    ).toBe(true);
+    for (const invalidId of ["", "0", "-1", "abc", "1.5"]) {
+      expect(
+        issueBanFormSchema.safeParse({
+          userId: invalidId,
+          isPermanentBan: true,
+          reason: "Repeated violations",
+        }).success
+      ).toBe(false);
+    }
+
+    expect(
+      issuePenaltyFormSchema.safeParse({
+        recipientUserId: "15",
+        complaintId: "",
+        reason: "Policy violation",
+      }).success
+    ).toBe(true);
+    for (const invalidId of ["", "0", "-3", "xyz"]) {
+      expect(
+        issuePenaltyFormSchema.safeParse({
+          recipientUserId: invalidId,
+          reason: "Policy violation",
+        }).success
+      ).toBe(false);
+    }
+
+    // Explicit targetRole overrides complaintFiledBy (supports FiledBy complaints)
+    expect(
+      validatePenaltySubmission({
+        isComplaintLinked: true,
+        complaintFiledBy: "Tenant",
+        targetRole: "Tenant",
+        hasFinancialAction: true,
+        invoiceAction: "AddTenantInvoice",
+        amount: 300,
+        newInvoiceDueDate: "2026-12-26",
+        todayIso: "2026-12-19",
+      })
+    ).toBeNull();
+
+    expect(
+      validatePenaltySubmission({
+        isComplaintLinked: true,
+        complaintFiledBy: "Tenant",
+        targetRole: "Tenant",
+        hasFinancialAction: true,
+        invoiceAction: "LandlordExpense",
+        amount: 300,
+        todayIso: "2026-12-19",
+      })
+    ).toMatch(/Add New Invoice to Tenant/i);
+
+    expect(
+      validatePenaltySubmission({
+        isComplaintLinked: true,
+        complaintFiledBy: "Landlord",
+        targetRole: "Landlord",
+        hasFinancialAction: true,
+        invoiceAction: "LandlordExpense",
+        amount: 500,
+        todayIso: "2026-12-19",
+      })
+    ).toBeNull();
+
+    expect(
+      validatePenaltySubmission({
+        isComplaintLinked: true,
+        complaintFiledBy: "Landlord",
+        targetRole: "Landlord",
+        hasFinancialAction: true,
+        invoiceAction: "AddTenantInvoice",
+        amount: 500,
+        todayIso: "2026-12-19",
+      })
+    ).toMatch(/penalizing a Tenant/i);
   });
 
   it("createPayInvoiceSchema caps payment at remaining balance and validates method", () => {

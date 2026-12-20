@@ -1,21 +1,21 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery } from "@tanstack/react-query";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { ErrorState } from "../../../../components/common/ErrorState";
 import { BaseModal } from "../../../../components/modal/BaseModal";
 import { FormSkeleton, InlineSpinner, Skeleton } from "../../../../components/skeleton";
 import { StatusBadge } from "../../../../components/StatusBadge";
 import { MAX_NUMERIC_VALUE } from "../../../../constants/validation";
 import {
-  fetchAllUnresolvedComplaints,
   useAdminUsersPicker,
+  useUserInvolvedComplaints,
 } from "../../../../hooks/useAdminUsersPicker";
 import { useToast } from "../../../../hooks/useToast";
 import { queryClient } from "../../../../hooks/queryClient";
 import { queryKeys } from "../../../../hooks/queryKeys";
 import {
-  issuePenaltyReasonSchema,
+  issuePenaltyFormSchema,
   validatePenaltySubmission,
 } from "../../../../schemas/governanceSchemas";
 import { getErrorMessage } from "../../../../utils/ErrorHandling";
@@ -31,12 +31,14 @@ import { PenaltyTargetSection, type LockedAccusedParty } from "./PenaltyTargetSe
 interface Props {
   open: boolean;
   preselectedComplaint?: ComplaintItem | null;
-  preselectedRecipientUserId?: number | null;
+  lockedUser?: UserListItem | null;
   onClose: () => void;
   onCreated: () => void;
 }
 
-interface PenaltyReasonFormValues {
+interface PenaltyFormValues {
+  recipientUserId: string;
+  complaintId?: string;
   reason: string;
 }
 
@@ -75,40 +77,36 @@ function resolveAccusedParty(complaint: ComplaintItem): LockedAccusedParty {
 
 const IssuePenaltyContent: React.FC<{
   preselectedComplaint?: ComplaintItem | null;
-  preselectedRecipientUserId?: number | null;
+  lockedUser?: UserListItem | null;
   onClose: () => void;
   onCreated: () => void;
-}> = ({ preselectedComplaint, preselectedRecipientUserId, onClose, onCreated }) => {
+}> = ({ preselectedComplaint, lockedUser, onClose, onCreated }) => {
   const toast = useToast();
   const isLockedToComplaint = Boolean(preselectedComplaint);
+  const isLockedToUser = Boolean(lockedUser && !preselectedComplaint);
   const todayIso = useMemo(() => toLocalIsoDate(0), []);
   const defaultDueDateIso = useMemo(() => toLocalIsoDate(7), []);
 
   const initialRecipient = preselectedComplaint
     ? String(resolveAccusedParty(preselectedComplaint).userId)
-    : preselectedRecipientUserId
-      ? String(preselectedRecipientUserId)
+    : lockedUser
+      ? String(lockedUser.userId)
       : "";
 
-  const [mode, setMode] = useState<"Direct" | "Complaint">(
-    preselectedComplaint ? "Complaint" : "Direct"
-  );
-  const [selectedComplaintId, setSelectedComplaintId] = useState(
-    preselectedComplaint ? String(preselectedComplaint.complaintId) : ""
-  );
+  const initialComplaintId = preselectedComplaint ? String(preselectedComplaint.complaintId) : "";
+
   const [recipientFilter, setRecipientFilter] = useState("");
-  const [recipientUserId, setRecipientUserId] = useState(initialRecipient);
   const [pinnedRecipient, setPinnedRecipient] = useState<UserListItem | null>(null);
 
-  // Step 2: First choice (Option A: Penalty Only vs Option B: With Financial Action)
+  // Penalty scope (Option A: Penalty Only vs Option B: With Financial Action)
   const [hasFinancialAction, setHasFinancialAction] = useState(false);
 
-  // Complaint-linked Case 1 (accused = Landlord): mutually exclusive financial action
+  // Complaint-linked Case 1 (target = Landlord): mutually exclusive financial action
   const [landlordFinancialChoice, setLandlordFinancialChoice] = useState<
     "DecreaseTenantInvoice" | "LandlordExpense"
   >("DecreaseTenantInvoice");
 
-  // Direct penalty (only when hasFinancialAction === true)
+  // Direct penalty (only when hasFinancialAction === true and no complaint selected)
   const [directPenaltyType, setDirectPenaltyType] = useState<"Addition" | "Deduction">("Addition");
 
   // Shared single Amount + target invoice + due date
@@ -117,43 +115,63 @@ const IssuePenaltyContent: React.FC<{
   const [newInvoiceDueDate, setNewInvoiceDueDate] = useState(defaultDueDateIso);
   const [serverError, setServerError] = useState("");
 
-  const usersPicker = useAdminUsersPicker(recipientFilter, !isLockedToComplaint && mode === "Direct");
-
-  const complaintsQuery = useQuery({
-    queryKey: ["governance", "penalty-modal-complaints"],
-    queryFn: ({ signal }) => fetchAllUnresolvedComplaints(signal),
-    enabled: !isLockedToComplaint,
-  });
+  const usersPicker = useAdminUsersPicker(recipientFilter, !isLockedToComplaint && !isLockedToUser);
 
   const {
     register,
+    control,
     handleSubmit,
+    setValue,
+    reset,
     formState: { errors, isSubmitting },
-  } = useForm<PenaltyReasonFormValues>({
-    resolver: zodResolver(issuePenaltyReasonSchema),
-    defaultValues: { reason: "" },
+  } = useForm<PenaltyFormValues>({
+    resolver: zodResolver(issuePenaltyFormSchema),
+    defaultValues: {
+      recipientUserId: initialRecipient,
+      complaintId: initialComplaintId,
+      reason: "",
+    },
   });
 
+  useEffect(() => {
+    reset({
+      recipientUserId: initialRecipient,
+      complaintId: initialComplaintId,
+      reason: "",
+    });
+  }, [initialRecipient, initialComplaintId, reset]);
+
+  const recipientUserId = useWatch({ control, name: "recipientUserId" }) ?? "";
+  const selectedComplaintId = useWatch({ control, name: "complaintId" }) ?? "";
+
+  const numericRecipientId =
+    /^\d+$/.test(recipientUserId) && Number(recipientUserId) > 0 ? Number(recipientUserId) : null;
+
+  const complaintsQuery = useUserInvolvedComplaints(numericRecipientId, !isLockedToComplaint);
+  const { allComplaints, selectableComplaints, resolvedOnlyCount } = complaintsQuery;
+
   const users = useMemo(() => {
+    if (isLockedToUser && lockedUser) {
+      return [lockedUser];
+    }
     const items = usersPicker.users;
     if (pinnedRecipient && !items.some((u) => u.userId === pinnedRecipient.userId)) {
       return [pinnedRecipient, ...items];
     }
     return items;
-  }, [usersPicker.users, pinnedRecipient]);
-  const complaints = useMemo(() => complaintsQuery.data ?? [], [complaintsQuery.data]);
+  }, [isLockedToUser, lockedUser, usersPicker.users, pinnedRecipient]);
 
   const activeComplaint = useMemo<ComplaintItem | null>(() => {
     if (preselectedComplaint) return preselectedComplaint;
-    if (mode === "Complaint" && selectedComplaintId) {
-      return complaints.find((c) => String(c.complaintId) === selectedComplaintId) ?? null;
+    if (selectedComplaintId) {
+      return selectableComplaints.find((c) => String(c.complaintId) === selectedComplaintId) ?? null;
     }
     return null;
-  }, [preselectedComplaint, mode, selectedComplaintId, complaints]);
+  }, [preselectedComplaint, selectedComplaintId, selectableComplaints]);
 
   const lockedAccused = useMemo<LockedAccusedParty | null>(
-    () => (activeComplaint ? resolveAccusedParty(activeComplaint) : null),
-    [activeComplaint]
+    () => (preselectedComplaint ? resolveAccusedParty(preselectedComplaint) : null),
+    [preselectedComplaint]
   );
 
   const selectedParty = useMemo<{
@@ -161,19 +179,21 @@ const IssuePenaltyContent: React.FC<{
     fullName: string;
     role: "Tenant" | "Landlord";
   } | null>(() => {
-    if (isLockedToComplaint || mode === "Complaint") {
-      return lockedAccused
-        ? {
-            userId: lockedAccused.userId,
-            fullName: lockedAccused.fullName,
-            role: lockedAccused.role,
-          }
-        : null;
+    if (isLockedToComplaint && lockedAccused) {
+      return {
+        userId: lockedAccused.userId,
+        fullName: lockedAccused.fullName,
+        role: lockedAccused.role,
+      };
+    }
+    if (isLockedToUser && lockedUser) {
+      if (lockedUser.role !== "Tenant" && lockedUser.role !== "Landlord") return null;
+      return { userId: lockedUser.userId, fullName: lockedUser.fullName, role: lockedUser.role };
     }
     const found = users.find((u) => String(u.userId) === recipientUserId);
     if (!found || (found.role !== "Tenant" && found.role !== "Landlord")) return null;
     return { userId: found.userId, fullName: found.fullName, role: found.role };
-  }, [isLockedToComplaint, mode, lockedAccused, users, recipientUserId]);
+  }, [isLockedToComplaint, lockedAccused, isLockedToUser, lockedUser, users, recipientUserId]);
 
   const filteredUsers = useMemo(
     () =>
@@ -183,23 +203,23 @@ const IssuePenaltyContent: React.FC<{
     [users, recipientFilter]
   );
 
-  const isTenantFiledComplaint = activeComplaint?.filedBy === "Tenant";
-  const isLandlordFiledComplaint = activeComplaint?.filedBy === "Landlord";
+  const isLandlordTarget = selectedParty?.role === "Landlord";
+  const isTenantTarget = selectedParty?.role === "Tenant";
 
-  // Resolve effective API action
+  // Resolve effective API action strictly by target user role
   const effectiveInvoiceAction: PenaltyInvoiceAction = useMemo(() => {
-    if (!hasFinancialAction || !activeComplaint) return "None";
-    if (isTenantFiledComplaint) return landlordFinancialChoice;
+    if (!hasFinancialAction || !activeComplaint || !selectedParty) return "None";
+    if (selectedParty.role === "Landlord") return landlordFinancialChoice;
     return "AddTenantInvoice";
-  }, [hasFinancialAction, activeComplaint, isTenantFiledComplaint, landlordFinancialChoice]);
+  }, [hasFinancialAction, activeComplaint, selectedParty, landlordFinancialChoice]);
 
-  const complainantTenantId = isTenantFiledComplaint ? activeComplaint.tenantId : null;
+  const complaintTenantId = activeComplaint && isLandlordTarget ? activeComplaint.tenantId : null;
 
   const tenantTargetsQuery = useQuery({
-    queryKey: queryKeys.governance.tenantTargets(complainantTenantId ?? "none"),
-    queryFn: ({ signal }) => governanceApi.getTenantPenaltyTargets(complainantTenantId!, signal),
+    queryKey: queryKeys.governance.tenantTargets(complaintTenantId ?? "none"),
+    queryFn: ({ signal }) => governanceApi.getTenantPenaltyTargets(complaintTenantId!, signal),
     enabled: Boolean(
-      complainantTenantId &&
+      complaintTenantId &&
         hasFinancialAction &&
         effectiveInvoiceAction === "DecreaseTenantInvoice"
     ),
@@ -245,44 +265,40 @@ const IssuePenaltyContent: React.FC<{
     setServerError("");
   };
 
-  const handleModeChange = (nextMode: "Direct" | "Complaint") => {
-    setMode(nextMode);
-    resetFinancialState();
-    if (nextMode === "Complaint") {
-      setRecipientFilter("");
-      setSelectedComplaintId("");
-      setRecipientUserId("");
-    } else {
-      setSelectedComplaintId("");
-      setRecipientUserId(preselectedRecipientUserId ? String(preselectedRecipientUserId) : "");
-    }
-  };
-
   const handleComplaintChange = (cid: string) => {
-    setSelectedComplaintId(cid);
+    setValue("complaintId", cid);
     resetFinancialState();
-    const found = complaints.find((c) => String(c.complaintId) === cid);
-    setRecipientUserId(found ? String(resolveAccusedParty(found).userId) : "");
   };
 
   const handleRecipientChange = (nextId: string) => {
-    setRecipientUserId(nextId);
+    setValue("recipientUserId", nextId, { shouldValidate: true });
+    setValue("complaintId", "");
+    resetFinancialState();
     const match = users.find((u) => String(u.userId) === nextId) ?? null;
     if (match) {
       setPinnedRecipient(match);
     }
-    setServerError("");
   };
 
-  const onSubmit = async (values: PenaltyReasonFormValues) => {
+  const onSubmit = async (values: PenaltyFormValues) => {
     setServerError("");
-    if (mode === "Complaint" && !selectedComplaintId && !preselectedComplaint) {
-      setServerError("Please select a linked complaint or switch to Direct Penalty.");
-      return;
-    }
-    if (!selectedParty) {
+    const parsedRecipientId = Number(values.recipientUserId);
+    if (!Number.isInteger(parsedRecipientId) || parsedRecipientId <= 0 || !selectedParty) {
       setServerError("Please select a Tenant or Landlord recipient.");
       return;
+    }
+
+    let resolvedComplaintId: number | null = null;
+    if (isLockedToComplaint && preselectedComplaint) {
+      resolvedComplaintId = preselectedComplaint.complaintId;
+    } else if (values.complaintId) {
+      const parsedComplaintId = Number(values.complaintId);
+      const validForUser = selectableComplaints.some((c) => c.complaintId === parsedComplaintId);
+      if (!validForUser) {
+        setServerError("The selected complaint is not associated with the target user.");
+        return;
+      }
+      resolvedComplaintId = parsedComplaintId;
     }
 
     const submittedAmount = hasFinancialAction ? parsedAmount : 0;
@@ -290,6 +306,7 @@ const IssuePenaltyContent: React.FC<{
     const validationError = validatePenaltySubmission({
       isComplaintLinked: Boolean(activeComplaint),
       complaintFiledBy: activeComplaint?.filedBy ?? null,
+      targetRole: selectedParty.role,
       hasFinancialAction,
       invoiceAction: effectiveInvoiceAction,
       amount: submittedAmount,
@@ -315,8 +332,8 @@ const IssuePenaltyContent: React.FC<{
 
     try {
       await governanceApi.createPenalty({
-        complaintId: activeComplaint ? activeComplaint.complaintId : null,
-        recipientUserId: selectedParty.userId,
+        complaintId: resolvedComplaintId,
+        recipientUserId: parsedRecipientId,
         type: resolvedType,
         amount: submittedAmount ?? 0,
         reason: values.reason.trim(),
@@ -334,6 +351,7 @@ const IssuePenaltyContent: React.FC<{
       await queryClient.invalidateQueries({
         predicate: (q) =>
           q.queryKey.includes("governance") ||
+          q.queryKey.includes("users") ||
           q.queryKey.includes("billing") ||
           q.queryKey.includes("expenses"),
       });
@@ -358,35 +376,25 @@ const IssuePenaltyContent: React.FC<{
   };
 
   const initialPending =
-    !isLockedToComplaint &&
-    ((mode === "Direct" && usersPicker.isPending && users.length === 0) ||
-      (mode === "Complaint" && complaintsQuery.isPending && complaints.length === 0));
+    !isLockedToComplaint && !isLockedToUser && usersPicker.isPending && users.length === 0;
 
-  const initialError = !isLockedToComplaint
-    ? mode === "Direct" && usersPicker.isError && users.length === 0
+  const initialError =
+    !isLockedToComplaint && !isLockedToUser && usersPicker.isError && users.length === 0
       ? usersPicker.error
-      : mode === "Complaint" && complaintsQuery.isError && complaints.length === 0
-        ? complaintsQuery.error
-        : null
-    : null;
+      : null;
 
   if (initialPending) {
-    return (
-      <FormSkeleton fields={4} twoColumn={false} label="Loading recipients and complaints..." />
-    );
+    return <FormSkeleton fields={4} twoColumn={false} label="Loading eligible recipients..." />;
   }
 
   if (initialError) {
-    return (
-      <ErrorState
-        error={initialError}
-        onRetry={() => {
-          usersPicker.refetch();
-          void complaintsQuery.refetch();
-        }}
-      />
-    );
+    return <ErrorState error={initialError} onRetry={() => usersPicker.refetch()} />;
   }
+
+  const complaintsLoading =
+    !isLockedToComplaint &&
+    Boolean(numericRecipientId) &&
+    (complaintsQuery.isPending || (complaintsQuery.isFetching && allComplaints.length === 0));
 
   const maxAmount =
     hasFinancialAction && effectiveInvoiceAction === "DecreaseTenantInvoice" && selectedInvoice
@@ -405,6 +413,7 @@ const IssuePenaltyContent: React.FC<{
 
   const disableSubmit =
     isSubmitting ||
+    !selectedParty ||
     amountExceedsBalance ||
     dueDateInPast ||
     (hasFinancialAction &&
@@ -421,28 +430,34 @@ const IssuePenaltyContent: React.FC<{
       )}
 
       <form onSubmit={handleSubmit(onSubmit)} className="form" noValidate>
-        {/* 1. TOP: Complaint Summary Card + Locked Recipient (or Direct Picker) */}
         <PenaltyTargetSection
           preselectedComplaint={preselectedComplaint}
+          lockedUser={isLockedToUser ? lockedUser : null}
           lockedAccused={lockedAccused}
-          mode={mode}
-          onModeChange={handleModeChange}
           selectedComplaintId={selectedComplaintId}
           onComplaintChange={handleComplaintChange}
-          complaints={complaints}
+          activeComplaint={activeComplaint}
+          allComplaints={allComplaints}
+          selectableComplaints={selectableComplaints}
+          resolvedOnlyCount={resolvedOnlyCount}
+          complaintsLoading={complaintsLoading}
+          complaintsError={complaintsQuery.error}
+          isComplaintsError={complaintsQuery.isError}
+          onRetryComplaints={() => void complaintsQuery.refetch()}
           recipientFilter={recipientFilter}
           onRecipientFilterChange={setRecipientFilter}
           filteredUsers={filteredUsers}
           recipientUserId={recipientUserId}
           onRecipientChange={handleRecipientChange}
-          hasMoreUsers={!isLockedToComplaint && mode === "Direct" && usersPicker.hasMore}
+          recipientError={errors.recipientUserId?.message}
+          hasMoreUsers={!isLockedToComplaint && !isLockedToUser && usersPicker.hasMore}
           isLoadingMoreUsers={usersPicker.isLoadingMore}
-          isSearchingUsers={!isLockedToComplaint && mode === "Direct" && usersPicker.isFetching}
+          isSearchingUsers={!isLockedToComplaint && !isLockedToUser && usersPicker.isFetching}
           onLoadMoreUsers={usersPicker.loadMore}
         />
 
-        {/* 2. FIRST CHOICE: Penalty Only vs. Penalty with Financial Action */}
-        {(activeComplaint || mode === "Direct") && (
+        {/* Penalty Scope: Penalty Only vs. Penalty with Financial Action */}
+        {(activeComplaint || selectedParty) && (
           <div>
             <span style={{ display: "block", marginBottom: "0.35rem", fontWeight: 600 }}>
               Penalty Scope *
@@ -475,7 +490,7 @@ const IssuePenaltyContent: React.FC<{
         )}
 
         {/* Option A: Penalty Only Info */}
-        {!hasFinancialAction && (activeComplaint || mode === "Direct") && (
+        {!hasFinancialAction && (activeComplaint || selectedParty) && (
           <div
             data-testid="penalty-only-notice"
             style={{
@@ -492,8 +507,8 @@ const IssuePenaltyContent: React.FC<{
           </div>
         )}
 
-        {/* Option B: Complaint-Linked Financial Action — Case 1 (Accused = Landlord, Filed by Tenant) */}
-        {hasFinancialAction && activeComplaint && isTenantFiledComplaint && (
+        {/* Option B: Complaint-Linked Financial Action — Target = Landlord */}
+        {hasFinancialAction && activeComplaint && isLandlordTarget && (
           <div
             data-testid="complaint-landlord-financial-panel"
             style={{
@@ -508,7 +523,7 @@ const IssuePenaltyContent: React.FC<{
           >
             <div>
               <span style={{ display: "block", marginBottom: "0.35rem", fontWeight: 600 }}>
-                Financial Action * (Complaint Filed by Tenant against Landlord)
+                Financial Action * (Penalizing Landlord)
               </span>
               <div className="role-toggle">
                 <button
@@ -552,7 +567,7 @@ const IssuePenaltyContent: React.FC<{
                   ) : tenantTargetsQuery.isError ? (
                     <ErrorState
                       error={tenantTargetsQuery.error}
-                      fallbackMessage="Failed to load complainant tenant's unpaid invoices."
+                      fallbackMessage="Failed to load tenant's unpaid invoices."
                       onRetry={() => void tenantTargetsQuery.refetch()}
                     />
                   ) : unpaidInvoices.length === 0 ? (
@@ -565,7 +580,7 @@ const IssuePenaltyContent: React.FC<{
                     <div
                       data-testid="tenant-unpaid-invoice-list"
                       role="radiogroup"
-                      aria-label="Complainant tenant unpaid invoices"
+                      aria-label="Tenant unpaid invoices"
                       style={{
                         maxHeight: "220px",
                         overflowY: "auto",
@@ -706,8 +721,8 @@ const IssuePenaltyContent: React.FC<{
           </div>
         )}
 
-        {/* Option B: Complaint-Linked Financial Action — Case 2 (Accused = Tenant, Filed by Landlord) */}
-        {hasFinancialAction && activeComplaint && isLandlordFiledComplaint && (
+        {/* Option B: Complaint-Linked Financial Action — Target = Tenant */}
+        {hasFinancialAction && activeComplaint && isTenantTarget && (
           <div
             data-testid="complaint-tenant-financial-panel"
             style={{
@@ -786,8 +801,8 @@ const IssuePenaltyContent: React.FC<{
           </div>
         )}
 
-        {/* Option B: Direct Penalty Financial Controls (Non-Complaint-Linked on /admin/penalties) */}
-        {hasFinancialAction && !activeComplaint && mode === "Direct" && (
+        {/* Option B: Direct Penalty Financial Controls (No linked complaint) */}
+        {hasFinancialAction && !activeComplaint && selectedParty && (
           <div
             data-testid="direct-financial-panel"
             style={{
@@ -835,7 +850,7 @@ const IssuePenaltyContent: React.FC<{
               />
             </label>
 
-            {selectedParty?.role === "Landlord" && directPenaltyType === "Addition" && (
+            {selectedParty.role === "Landlord" && directPenaltyType === "Addition" && (
               <div className="alert alert-warning" style={{ marginBottom: 0 }}>
                 <strong>Strict Accounting Separation:</strong> Direct Landlord Addition penalties
                 are recorded under <strong>Landlord Expenses</strong> — never Invoices.
@@ -892,20 +907,29 @@ const IssuePenaltyContent: React.FC<{
 export const IssuePenaltyModal: React.FC<Props> = ({
   open,
   preselectedComplaint,
-  preselectedRecipientUserId,
+  lockedUser,
   onClose,
   onCreated,
 }) => {
   const isLockedToComplaint = Boolean(preselectedComplaint);
+  const isLockedToUser = Boolean(lockedUser && !preselectedComplaint);
 
   return (
     <BaseModal
       open={open}
-      title={isLockedToComplaint ? "Impose Complaint Penalty" : "Issue Penalty"}
+      title={
+        isLockedToComplaint
+          ? "Impose Complaint Penalty"
+          : isLockedToUser
+            ? `Issue Penalty — ${lockedUser?.fullName ?? ""}`
+            : "Issue Penalty"
+      }
       subtitle={
         isLockedToComplaint
           ? "Locked strictly to the party this complaint was filed against."
-          : "Record a warning or financial penalty (Direct or Complaint-linked)."
+          : isLockedToUser
+            ? "Target user is locked to the selected account. Optional complaint links are filtered strictly to this user."
+            : "Record a warning or financial penalty (Direct or Complaint-linked)."
       }
       titleId="issue-penalty-title"
       size="lg"
@@ -914,9 +938,9 @@ export const IssuePenaltyModal: React.FC<Props> = ({
     >
       {open && (
         <IssuePenaltyContent
-          key={`${preselectedComplaint?.complaintId ?? "none"}-${preselectedRecipientUserId ?? "none"}`}
+          key={`${preselectedComplaint?.complaintId ?? "none"}-${lockedUser?.userId ?? "none"}`}
           preselectedComplaint={preselectedComplaint}
-          preselectedRecipientUserId={preselectedRecipientUserId}
+          lockedUser={lockedUser}
           onClose={onClose}
           onCreated={onCreated}
         />

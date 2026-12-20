@@ -164,19 +164,22 @@ namespace Rental_Property_website.Services.Implementations
                 }
             }
 
-            string? complaintFiledBy = null;
             int? complaintLeaseId = null;
             int? complaintTenantId = null;
 
             if (dto.ComplaintId.HasValue)
             {
+                if (dto.ComplaintId.Value <= 0)
+                {
+                    throw new BadRequestException("The selected complaint was not found.");
+                }
+
                 var complaintInfo = await _context.Complaints
                     .AsNoTracking()
                     .Where(c => c.ComplaintId == dto.ComplaintId.Value)
                     .Select(c => new
                     {
                         c.Status,
-                        c.FiledBy,
                         c.LeaseId,
                         TenantId = c.Lease.Application.TenantId,
                         LandlordId = c.Lease.Application.Property.LandlordId
@@ -185,7 +188,7 @@ namespace Rental_Property_website.Services.Implementations
 
                 if (complaintInfo == null)
                 {
-                    throw new NotFoundException("Referenced complaint was not found.");
+                    throw new BadRequestException("The selected complaint was not found.");
                 }
 
                 if (complaintInfo.Status == "Resolved")
@@ -193,33 +196,23 @@ namespace Rental_Property_website.Services.Implementations
                     throw new BadRequestException("Cannot issue a penalty or ban from a resolved complaint.");
                 }
 
-                var filedByTenant = complaintInfo.FiledBy.Equals("Tenant", StringComparison.OrdinalIgnoreCase);
+                var isParticipant =
+                    (targetUser.IsTenant && targetUser.UserId == complaintInfo.TenantId)
+                    || (targetUser.IsLandlord && targetUser.UserId == complaintInfo.LandlordId);
 
-                int expectedAccusedUserId;
-                if (filedByTenant)
+                if (!isParticipant)
                 {
-                    expectedAccusedUserId = complaintInfo.LandlordId;
-                }
-                else
-                {
-                    expectedAccusedUserId = complaintInfo.TenantId;
+                    throw new BadRequestException("The selected complaint is not associated with the target user.");
                 }
 
-                if (targetUser.UserId != expectedAccusedUserId)
-                {
-                    throw new BadRequestException("A complaint-linked penalty can only be issued against the party the complaint was filed against.");
-                }
-
-                // Strict directional financial action enforcement
-                if (filedByTenant)
+                // Strict directional financial action enforcement keyed by target user role
+                if (targetUser.IsLandlord)
                 {
                     if (invoiceAction == "AddTenantInvoice" || dto.NewInvoiceDueDate.HasValue)
                     {
                         throw new BadRequestException(
-                            "Adding a new tenant invoice is only allowed when the complaint was filed by a Landlord against a Tenant.");
+                            "Adding a new tenant invoice is only allowed when penalizing a Tenant.");
                     }
-
-                    complaintFiledBy = "Tenant";
                 }
                 else
                 {
@@ -228,10 +221,8 @@ namespace Rental_Property_website.Services.Implementations
                         || dto.TargetInvoiceId.HasValue)
                     {
                         throw new BadRequestException(
-                            "Decreasing a tenant invoice or charging landlord expenses is only allowed when the complaint was filed by a Tenant against a Landlord.");
+                            "Decreasing a tenant invoice or charging landlord expenses is only allowed when penalizing a Landlord.");
                     }
-
-                    complaintFiledBy = "Landlord";
                 }
 
                 complaintLeaseId = complaintInfo.LeaseId;
@@ -313,8 +304,8 @@ namespace Rental_Property_website.Services.Implementations
                 int? linkedInvoiceId = null;
                 var finalReason = cleanedReason;
 
-                // Case 2: Complaint Filed by Landlord against Tenant -> Option B: AddTenantInvoice
-                if (invoiceAction == "AddTenantInvoice" && complaintFiledBy == "Landlord")
+                // Case 2: Complaint-linked Tenant penalty -> Option B: AddTenantInvoice
+                if (dto.ComplaintId.HasValue && invoiceAction == "AddTenantInvoice")
                 {
                     var dueDate = dto.NewInvoiceDueDate ?? today.AddDays(dto.DueDays);
                     var newInvoice = new Invoice
@@ -371,7 +362,7 @@ namespace Rental_Property_website.Services.Implementations
                 // Option A: Penalty Only -> Amount = 0, no invoice change, no Landlord Expense
                 var finalReason = cleanedReason;
 
-                if (invoiceAction == "DecreaseTenantInvoice" && complaintFiledBy == "Tenant")
+                if (dto.ComplaintId.HasValue && invoiceAction == "DecreaseTenantInvoice")
                 {
                     var targetInvoiceId = dto.TargetInvoiceId!.Value;
                     var decreaseAmount = dto.Amount;
@@ -394,7 +385,7 @@ namespace Rental_Property_website.Services.Implementations
 
                     if (invoice.Lease.Application.TenantId != complaintTenantId!.Value)
                     {
-                        throw new BadRequestException("The selected invoice does not belong to the complainant tenant of this complaint.");
+                        throw new BadRequestException("The selected invoice does not belong to the tenant on this complaint's lease.");
                     }
 
                     if (invoice.Status == "Cancelled")
@@ -450,7 +441,7 @@ namespace Rental_Property_website.Services.Implementations
                 // - Complaint-linked LandlordExpense -> Category = "Other" (linked via PenaltyId, audit-locked)
                 // - Direct Landlord Addition with Amount > 0 -> Category = "Penalty" (linked via PenaltyId, audit-locked)
                 // Never create an Expense for Penalty Only (Amount = 0) or DecreaseTenantInvoice.
-                if (invoiceAction == "LandlordExpense" && complaintFiledBy == "Tenant")
+                if (dto.ComplaintId.HasValue && invoiceAction == "LandlordExpense")
                 {
                     var expenseDescription = $"Complaint penalty charge: {finalReason}";
                     if (expenseDescription.Length > 500)
