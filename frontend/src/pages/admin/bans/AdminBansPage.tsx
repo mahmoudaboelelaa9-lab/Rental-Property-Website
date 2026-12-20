@@ -180,7 +180,7 @@ export const AdminBansPage: React.FC = () => {
                     <th>Status</th>
                     <th>Reason & Source</th>
                     <th>Prior Penalties</th>
-                    <th>Issued By</th>
+                    <th>Issued At</th>
                     <th>Action</th>
                   </tr>
                 </thead>
@@ -211,18 +211,9 @@ export const AdminBansPage: React.FC = () => {
                               ? `Expires: ${formatDateTime(b.banEndAt)}`
                               : "—"}
                         </div>
-                        {b.banStartAt && (
-                          <div className="field-hint">Started: {formatDateTime(b.banStartAt)}</div>
-                        )}
                       </td>
                       <td>
                         <StatusBadge status={b.banStatus || "Active"} />
-                        {b.banLiftedAt && (
-                          <div className="field-hint" style={{ marginTop: "0.2rem" }}>
-                            Lifted {formatDateTime(b.banLiftedAt)}
-                            {b.banLiftedByName ? ` by ${b.banLiftedByName}` : ""}
-                          </div>
-                        )}
                       </td>
                       <td style={{ maxWidth: 280 }}>
                         <div style={{ marginBottom: "0.25rem" }}>
@@ -236,10 +227,7 @@ export const AdminBansPage: React.FC = () => {
                       <td>
                         <strong>{b.priorPenaltyCount}</strong>
                       </td>
-                      <td>
-                        <strong>{b.adminName}</strong>
-                        <div className="field-hint">{formatDateTime(b.issuedAt)}</div>
-                      </td>
+                      <td>{formatDateTime(b.issuedAt)}</td>
                       <td>
                         {b.banStatus === "Active" ? (
                           <button

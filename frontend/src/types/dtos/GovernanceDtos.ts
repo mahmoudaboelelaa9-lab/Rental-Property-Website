@@ -85,19 +85,14 @@ export interface PenaltyItem {
   recipientUserId: number;
   recipientName: string;
   recipientRole: "Tenant" | "Landlord";
-  adminId: number;
-  adminName: string;
   source: PenaltySource;
   type: PenaltyType;
   amount: number;
   reason?: string | null;
   issuedAt: string;
-  banStartAt?: string | null;
   banEndAt?: string | null;
   isPermanentBan: boolean;
   banStatus?: "Active" | "Lifted" | "Expired" | null;
-  banLiftedAt?: string | null;
-  banLiftedByName?: string | null;
   expenseId?: number | null;
   expenseCategory?: string | null;
 }
@@ -162,15 +157,10 @@ export interface BanRecord {
   source: PenaltySource;
   complaintId?: number | null;
   complaintSummary?: string | null;
-  adminId: number;
-  adminName: string;
   issuedAt: string;
-  banStartAt?: string | null;
   banEndAt?: string | null;
   isPermanentBan: boolean;
   banStatus?: "Active" | "Lifted" | "Expired" | null;
-  banLiftedAt?: string | null;
-  banLiftedByName?: string | null;
   priorPenaltyCount: number;
 }
 

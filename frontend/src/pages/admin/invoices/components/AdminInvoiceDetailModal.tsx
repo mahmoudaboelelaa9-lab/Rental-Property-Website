@@ -110,7 +110,6 @@ export const AdminInvoiceDetailModal: React.FC<AdminInvoiceDetailModalProps> = (
                       <th>Type</th>
                       <th>Amount</th>
                       <th>Source</th>
-                      <th>Admin</th>
                       <th>Reason</th>
                     </tr>
                   </thead>
@@ -124,7 +123,6 @@ export const AdminInvoiceDetailModal: React.FC<AdminInvoiceDetailModalProps> = (
                             : `${pen.type === "Deduction" ? "-" : "+"}${pen.amount.toLocaleString()} EGP`}
                         </td>
                         <td>{pen.source}</td>
-                        <td>{pen.adminName}</td>
                         <td>{pen.reason || "—"}</td>
                       </tr>
                     ))}

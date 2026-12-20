@@ -195,17 +195,13 @@ namespace Rental_Property_website.Services.Implementations
                 LandlordId = landlordTargetId,
                 InvoiceId = null,
                 ComplaintId = dto.ComplaintId,
-                AdminId = adminId,
                 Type = "Ban",
                 Amount = 0m,
                 Reason = cleanedReason,
                 IssuedAt = now,
-                BanStartAt = now,
                 BanEndAt = storedBanEndAt,
                 IsPermanentBan = dto.IsPermanentBan,
-                BanStatus = "Active",
-                BanLiftedAt = null,
-                BanLiftedBy = null
+                BanStatus = "Active"
             };
 
             _context.Penalties.Add(banPenalty);
@@ -227,11 +223,12 @@ namespace Rental_Property_website.Services.Implementations
             }
 
             _logger.LogWarning(
-                "Admin {AdminId} issued {BanType} ban (Penalty {PenaltyId}) for User {UserId}. Reason: {Reason}.",
+                "Admin {AdminId} issued {BanType} ban (Penalty {PenaltyId}) for User {UserId} at {IssuedAtUtc:O}. Reason: {Reason}.",
                 adminId,
                 banTypeLabel,
                 banPenalty.PenaltyId,
                 user.UserId,
+                now,
                 cleanedReason);
 
             string htmlBody;
@@ -292,9 +289,7 @@ namespace Rental_Property_website.Services.Implementations
                         || p.Landlord.User.Fname.ToLower().Contains(token)
                         || p.Landlord.User.Lname.ToLower().Contains(token)
                         || p.Landlord.User.UserName.ToLower().Contains(token)
-                        || p.Landlord.User.Email.ToLower().Contains(token)))
-                    || (p.Admin.User.Fname + " " + p.Admin.User.Lname).ToLower().Contains(token)
-                    || p.Admin.User.UserName.ToLower().Contains(token));
+                        || p.Landlord.User.Email.ToLower().Contains(token))));
             }
 
             var totalCount = await query.CountAsync(ct);
@@ -365,8 +360,6 @@ namespace Rental_Property_website.Services.Implementations
             foreach (var ban in activeBans)
             {
                 ban.BanStatus = "Lifted";
-                ban.BanLiftedAt = now;
-                ban.BanLiftedBy = adminId;
             }
 
             if (user.AccountStatus == "Banned")
@@ -382,7 +375,11 @@ namespace Rental_Property_website.Services.Implementations
             await tx.CommitAsync(ct);
 
             _userAuthCache.Evict(userId);
-            _logger.LogInformation("Admin {AdminId} lifted active ban for User {UserId}.", adminId, userId);
+            _logger.LogInformation(
+                "Admin {AdminId} lifted active ban for User {UserId} at {LiftedAtUtc:O}.",
+                adminId,
+                userId,
+                now);
 
             await TryQueueNotificationAsync(
                 user.Email,
@@ -585,16 +582,11 @@ namespace Rental_Property_website.Services.Implementations
             public int? ComplaintId { get; set; }
             public string? ComplaintPropertyAddress { get; set; }
             public string? ComplaintDescription { get; set; }
-            public int AdminId { get; set; }
-            public string AdminName { get; set; } = string.Empty;
             public string? Reason { get; set; }
             public DateTime IssuedAt { get; set; }
-            public DateTime? BanStartAt { get; set; }
             public DateTime? BanEndAt { get; set; }
             public bool IsPermanentBan { get; set; }
             public string? BanStatus { get; set; }
-            public DateTime? BanLiftedAt { get; set; }
-            public string? BanLiftedByName { get; set; }
         }
 
         private static IQueryable<BanRow> QueryBanRows(IQueryable<Penalty> query)
@@ -617,18 +609,11 @@ namespace Rental_Property_website.Services.Implementations
                 ComplaintId = p.ComplaintId,
                 ComplaintPropertyAddress = p.Complaint != null ? p.Complaint.Lease.Application.Property.Address : null,
                 ComplaintDescription = p.Complaint != null ? p.Complaint.Description : null,
-                AdminId = p.AdminId,
-                AdminName = p.Admin.User.Fname + " " + p.Admin.User.Lname,
                 Reason = p.Reason,
                 IssuedAt = p.IssuedAt,
-                BanStartAt = p.BanStartAt,
                 BanEndAt = p.BanEndAt,
                 IsPermanentBan = p.IsPermanentBan,
-                BanStatus = p.BanStatus,
-                BanLiftedAt = p.BanLiftedAt,
-                BanLiftedByName = p.BanLiftedByNavigation != null
-                    ? p.BanLiftedByNavigation.User.Fname + " " + p.BanLiftedByNavigation.User.Lname
-                    : null
+                BanStatus = p.BanStatus
             });
         }
 
@@ -697,15 +682,10 @@ namespace Rental_Property_website.Services.Implementations
                 Source = source,
                 ComplaintId = r.ComplaintId,
                 ComplaintSummary = complaintSummary,
-                AdminId = r.AdminId,
-                AdminName = r.AdminName,
                 IssuedAt = AppClock.AsUtc(r.IssuedAt),
-                BanStartAt = AppClock.AsUtc(r.BanStartAt),
                 BanEndAt = AppClock.AsUtc(r.BanEndAt),
                 IsPermanentBan = r.IsPermanentBan,
                 BanStatus = r.BanStatus,
-                BanLiftedAt = AppClock.AsUtc(r.BanLiftedAt),
-                BanLiftedByName = r.BanLiftedByName,
                 PriorPenaltyCount = priorCounts.GetValueOrDefault(userId)
             };
         }

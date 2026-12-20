@@ -195,7 +195,6 @@ export const d4Columns: DataTableColumn<D4GovernanceLedgerRow>[] = [
     ),
   },
   { key: "source", header: "Source", sortKey: "source", render: (r) => r.source },
-  { key: "admin", header: "Issuing Admin", render: (r) => r.issuingAdminName },
   { key: "reason", header: "Reason", render: (r) => truncateText(r.reason, 55) || "—" },
   {
     key: "amount",

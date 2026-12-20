@@ -1494,7 +1494,6 @@ namespace Rental_Property_website.Services.Implementations
                 var token = rawToken;
                 penQuery = penQuery.Where(p =>
                     (p.Reason != null && p.Reason.ToLower().Contains(token))
-                    || (p.Admin.User.Fname + " " + p.Admin.User.Lname).ToLower().Contains(token)
                     || (p.Tenant != null && (
                         (p.Tenant.User.Fname + " " + p.Tenant.User.Lname).ToLower().Contains(token)
                         || p.Tenant.User.UserName.ToLower().Contains(token)))
@@ -1519,10 +1518,8 @@ namespace Rental_Property_website.Services.Implementations
                         : (p.Landlord != null ? p.Landlord.User.UserName : string.Empty),
                     PenaltyType = p.Type,
                     p.Source,
-                    IssuingAdminName = p.Admin.User.Fname + " " + p.Admin.User.Lname,
                     p.Reason,
                     p.Amount,
-                    p.BanStartAt,
                     p.BanEndAt,
                     p.IsPermanentBan,
                     p.BanStatus,
@@ -1566,7 +1563,7 @@ namespace Rental_Property_website.Services.Implementations
                             endText = p.BanEndAt.Value.ToString("yyyy-MM-dd HH:mm");
                         }
 
-                        banSummary = $"{p.BanStartAt:yyyy-MM-dd HH:mm} → {endText}";
+                        banSummary = $"{p.IssuedAt:yyyy-MM-dd HH:mm} → {endText}";
                     }
                 }
 
@@ -1598,12 +1595,11 @@ namespace Rental_Property_website.Services.Implementations
                     RecipientUserName = p.RecipientUserName,
                     PenaltyType = p.PenaltyType,
                     Source = source,
-                    IssuingAdminName = p.IssuingAdminName,
                     Reason = p.Reason,
                     Amount = p.Amount,
                     BanPeriodSummary = banSummary,
                     Status = status,
-                    IssuedAt = p.IssuedAt,
+                    IssuedAt = AppClock.AsUtc(p.IssuedAt),
                     PropertyAddress = p.PropertyAddress
                 });
             }
@@ -1674,22 +1670,6 @@ namespace Rental_Property_website.Services.Implementations
                     {
                         ordered = rows
                             .OrderByDescending(r => r.Source, StringComparer.OrdinalIgnoreCase)
-                            .ThenByDescending(r => r.IssuedAt)
-                            .ThenByDescending(r => r.PenaltyId);
-                    }
-                    break;
-                case "issuingadminname":
-                    if (asc)
-                    {
-                        ordered = rows
-                            .OrderBy(r => r.IssuingAdminName, StringComparer.OrdinalIgnoreCase)
-                            .ThenByDescending(r => r.IssuedAt)
-                            .ThenByDescending(r => r.PenaltyId);
-                    }
-                    else
-                    {
-                        ordered = rows
-                            .OrderByDescending(r => r.IssuingAdminName, StringComparer.OrdinalIgnoreCase)
                             .ThenByDescending(r => r.IssuedAt)
                             .ThenByDescending(r => r.PenaltyId);
                     }
@@ -1810,7 +1790,6 @@ namespace Rental_Property_website.Services.Implementations
                 ("Username", r => r.RecipientUserName),
                 ("Penalty Type", r => r.PenaltyType),
                 ("Source", r => r.Source),
-                ("Issuing Admin", r => r.IssuingAdminName),
                 ("Property", r => r.PropertyAddress ?? "—"),
                 ("Amount (EGP)", r => r.Amount),
                 ("Ban Period", r => r.BanPeriodSummary),

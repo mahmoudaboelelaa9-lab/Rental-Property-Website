@@ -55,7 +55,6 @@ public class InvoicePenaltyAuditDto
     public string? Reason { get; set; }
     public string Source { get; set; } = string.Empty;
     public DateTime IssuedAt { get; set; }
-    public string AdminName { get; set; } = string.Empty;
     public int? ComplaintId { get; set; }
 }
 

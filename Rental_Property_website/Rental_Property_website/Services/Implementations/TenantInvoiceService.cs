@@ -196,8 +196,7 @@ namespace Rental_Property_website.Services.Implementations
                             Amount = p.Amount,
                             Reason = p.Reason,
                             Source = p.Source,
-                            IssuedAt = p.IssuedAt,
-                            AdminName = p.Admin.User.Fname + " " + p.Admin.User.Lname,
+                            IssuedAt = AppClock.AsUtc(p.IssuedAt),
                             ComplaintId = p.ComplaintId
                         })
                         .ToList()

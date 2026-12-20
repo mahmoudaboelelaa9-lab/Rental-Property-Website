@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createPayInvoiceSchema } from "../billingSchemas";
 import {
+  issueBanSchema,
   issuePenaltyReasonSchema,
   issuePenaltySchema,
   validatePenaltySubmission,
@@ -113,6 +114,34 @@ describe("domainSchemas", () => {
   });
 
   it("validatePenaltySubmission enforces Penalty Only (0 EGP) and directional complaint financial actions", () => {
+    expect("adminId" in issuePenaltySchema.shape).toBe(false);
+    expect("banStartAt" in issuePenaltySchema.shape).toBe(false);
+    expect("banLiftedAt" in issuePenaltySchema.shape).toBe(false);
+    expect("banLiftedBy" in issuePenaltySchema.shape).toBe(false);
+    expect(
+      issueBanSchema.safeParse({ isPermanentBan: true, reason: "Repeated violations" }).success
+    ).toBe(true);
+    expect(
+      issueBanSchema.safeParse({
+        isPermanentBan: false,
+        banEndAt: new Date(Date.now() + 86_400_000).toISOString().slice(0, 16),
+        reason: "Temporary suspension",
+      }).success
+    ).toBe(true);
+    expect(
+      issueBanSchema.safeParse({
+        isPermanentBan: false,
+        banEndAt: "",
+        reason: "Temporary suspension",
+      }).success
+    ).toBe(false);
+    expect(
+      issueBanSchema.safeParse({
+        isPermanentBan: false,
+        banEndAt: "2020-01-01T00:00",
+        reason: "Temporary suspension",
+      }).success
+    ).toBe(false);
     expect(issuePenaltyReasonSchema.safeParse({ reason: "Noise violation" }).success).toBe(true);
     expect(issuePenaltySchema.safeParse({ amount: 0, reason: "Formal warning" }).success).toBe(
       true

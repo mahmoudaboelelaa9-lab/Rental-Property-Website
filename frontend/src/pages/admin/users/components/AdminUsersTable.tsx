@@ -1,16 +1,13 @@
 import React from "react";
 import { Link } from "react-router-dom";
-import { StatusBadge } from "../../../../components/StatusBadge";
 import { ROUTES } from "../../../../constants/routes";
-import { ACCOUNT_STATUSES } from "../../../../constants/statuses";
 import { formatDate } from "../../../../utils/Formatter";
-import type { AdminManageableStatus, UserListItem } from "../../../../types/dtos/UserDtos";
+import type { UserListItem } from "../../../../types/dtos/UserDtos";
 
 interface AdminUsersTableProps {
   users: UserListItem[];
   currentUserId?: number;
   updatingId: number | null;
-  onStatusChange: (userId: number, status: AdminManageableStatus) => void;
   onRequestLiftBan: (user: UserListItem) => void;
   onOpenBan: (userId: number) => void;
   onOpenPenalty: (userId: number) => void;
@@ -20,7 +17,6 @@ export const AdminUsersTable: React.FC<AdminUsersTableProps> = ({
   users,
   currentUserId,
   updatingId,
-  onStatusChange,
   onRequestLiftBan,
   onOpenBan,
   onOpenPenalty,
@@ -32,8 +28,7 @@ export const AdminUsersTable: React.FC<AdminUsersTableProps> = ({
           <tr>
             <th>User</th>
             <th>Role</th>
-            <th>Status</th>
-            <th>Ban</th>
+            <th>Ban Status</th>
             <th>Penalties</th>
             <th>Rating</th>
             <th>Actions</th>
@@ -56,32 +51,16 @@ export const AdminUsersTable: React.FC<AdminUsersTableProps> = ({
                   <span className={`role-badge role-${u.role.toLowerCase()}`}>{u.role}</span>
                 </td>
                 <td>
-                  <select
-                    aria-label={`Account status for ${u.fullName}`}
-                    value={u.accountStatus}
-                    disabled={updatingId === u.userId || isSelf}
-                    onChange={(e) =>
-                      onStatusChange(u.userId, e.target.value as AdminManageableStatus)
-                    }
-                  >
-                    {ACCOUNT_STATUSES.map((st) => (
-                      <option key={st} value={st}>
-                        {st}
-                      </option>
-                    ))}
-                  </select>
-                </td>
-                <td>
                   {u.isBanned ? (
                     <span className="status-badge status-banned">
                       {u.isPermanentBan
-                        ? "Permanent"
+                        ? "Permanent Ban"
                         : u.banEndAt
-                          ? `Until ${formatDate(u.banEndAt)}`
+                          ? `Banned until ${formatDate(u.banEndAt)}`
                           : "Banned"}
                     </span>
                   ) : (
-                    <StatusBadge status="Active" />
+                    <span className="status-badge status-active">Not Banned</span>
                   )}
                 </td>
                 <td>

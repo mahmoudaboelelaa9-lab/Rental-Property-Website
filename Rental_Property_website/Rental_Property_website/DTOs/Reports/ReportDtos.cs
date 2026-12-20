@@ -523,7 +523,6 @@ public class D4GovernanceLedgerRowDto
     public string RecipientUserName { get; set; } = string.Empty;
     public string PenaltyType { get; set; } = string.Empty;
     public string Source { get; set; } = string.Empty;
-    public string IssuingAdminName { get; set; } = string.Empty;
     public string? Reason { get; set; }
     public decimal Amount { get; set; }
     public string BanPeriodSummary { get; set; } = string.Empty;

@@ -70,7 +70,6 @@ export interface InvoicePenaltyAudit {
   reason?: string | null;
   source: string;
   issuedAt: string;
-  adminName: string;
   complaintId?: number | null;
 }
 

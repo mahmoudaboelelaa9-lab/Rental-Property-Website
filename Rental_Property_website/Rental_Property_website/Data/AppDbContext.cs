@@ -429,8 +429,6 @@ public partial class AppDbContext : DbContext
             entity.HasIndex(e => e.InvoiceId, "IX_Penalty_Invoice")
                 .HasFilter("([Invoice_ID] IS NOT NULL)");
 
-            entity.HasIndex(e => e.AdminId, "IX_Penalty_Admin");
-
             entity.HasIndex(e => e.TenantId, "IX_Penalty_Tenant")
                 .HasFilter("([Tenant_ID] IS NOT NULL)");
 
@@ -438,18 +436,10 @@ public partial class AppDbContext : DbContext
                 .HasFilter("([Landlord_ID] IS NOT NULL)");
 
             entity.Property(e => e.PenaltyId).HasColumnName("Penalty_ID");
-            entity.Property(e => e.AdminId).HasColumnName("Admin_ID");
             entity.Property(e => e.Amount).HasColumnType("decimal(12, 2)");
             entity.Property(e => e.BanEndAt)
                 .HasPrecision(0)
                 .HasColumnName("Ban_End_At");
-            entity.Property(e => e.BanLiftedAt)
-                .HasPrecision(0)
-                .HasColumnName("Ban_Lifted_At");
-            entity.Property(e => e.BanLiftedBy).HasColumnName("Ban_Lifted_By");
-            entity.Property(e => e.BanStartAt)
-                .HasPrecision(0)
-                .HasColumnName("Ban_Start_At");
             entity.Property(e => e.BanStatus)
                 .HasMaxLength(20)
                 .HasColumnName("Ban_Status");
@@ -469,16 +459,6 @@ public partial class AppDbContext : DbContext
                 .HasColumnName("Source");
             entity.Property(e => e.TenantId).HasColumnName("Tenant_ID");
             entity.Property(e => e.Type).HasMaxLength(20);
-
-            entity.HasOne(d => d.Admin).WithMany(p => p.IssuedPenalties)
-                .HasForeignKey(d => d.AdminId)
-                .OnDelete(DeleteBehavior.ClientSetNull)
-                .HasConstraintName("FK_Penalty_Admin");
-
-            entity.HasOne(d => d.BanLiftedByNavigation).WithMany(p => p.LiftedBanPenalties)
-                .HasForeignKey(d => d.BanLiftedBy)
-                .OnDelete(DeleteBehavior.ClientSetNull)
-                .HasConstraintName("FK_Penalty_BanLiftedBy");
 
             entity.HasOne(d => d.Complaint).WithMany(p => p.Penalties)
                 .HasForeignKey(d => d.ComplaintId)

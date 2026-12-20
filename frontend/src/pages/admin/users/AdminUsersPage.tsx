@@ -9,7 +9,7 @@ import { ConfirmModal } from "../../../components/modal/ConfirmModal";
 import { TableSkeleton } from "../../../components/skeleton";
 import { DEFAULT_ADMIN_PAGE_SIZE } from "../../../constants/pagination";
 import { ROUTES } from "../../../constants/routes";
-import { ACCOUNT_STATUSES, USER_ROLES } from "../../../constants/statuses";
+import { USER_ROLES } from "../../../constants/statuses";
 import { useAuthQuery } from "../../../hooks/useAuthQuery";
 import { useToast } from "../../../hooks/useToast";
 import { queryClient } from "../../../hooks/queryClient";
@@ -21,7 +21,7 @@ import { IssuePenaltyModal } from "../penalties/components/IssuePenaltyModal";
 import { usersApi } from "../../../services/apis/shared/UserAPIs";
 import { AdminUsersTable } from "./components/AdminUsersTable";
 import { CreateAdminModal } from "./components/CreateAdminModal";
-import type { AdminManageableStatus, UserListItem } from "../../../types/dtos/UserDtos";
+import type { UserListItem } from "../../../types/dtos/UserDtos";
 import styles from "./AdminUsersPage.module.css";
 
 export const AdminUsersPage: React.FC = () => {
@@ -29,7 +29,6 @@ export const AdminUsersPage: React.FC = () => {
   const toast = useToast();
 
   const [roleFilter, setRoleFilter] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
   const [banFilter, setBanFilter] = useState<"" | "true" | "false">("");
   const [searchInput, setSearchInput] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
@@ -45,13 +44,12 @@ export const AdminUsersPage: React.FC = () => {
   const filterParams = useMemo(
     () => ({
       role: roleFilter || undefined,
-      status: statusFilter || undefined,
       isBanned: banFilter === "" ? undefined : banFilter === "true",
       search: appliedSearch || undefined,
       page,
       pageSize,
     }),
-    [roleFilter, statusFilter, banFilter, appliedSearch, page, pageSize]
+    [roleFilter, banFilter, appliedSearch, page, pageSize]
   );
 
   const { data, isPending, isFetching, isError, error, refetch } = useAuthQuery(
@@ -60,19 +58,6 @@ export const AdminUsersPage: React.FC = () => {
   );
 
   const users = data?.items ?? [];
-
-  const handleStatusChange = async (userId: number, status: AdminManageableStatus) => {
-    setUpdatingId(userId);
-    try {
-      await usersApi.updateUserStatus(userId, status);
-      toast.success(`User status updated to ${status}.`);
-      await queryClient.invalidateQueries({ queryKey: queryKeys.users.all });
-    } catch (err) {
-      toast.error(getErrorMessage(err, "Failed to update user status."));
-    } finally {
-      setUpdatingId(null);
-    }
-  };
 
   const handleConfirmLiftBan = async () => {
     if (!liftBanTarget) return;
@@ -97,7 +82,7 @@ export const AdminUsersPage: React.FC = () => {
         <div>
           <h1>User Management</h1>
           <p className="subtitle">
-            Manage tenant, landlord, and administrator accounts, statuses, penalties, and bans
+            Manage tenant, landlord, and administrator accounts, penalties, and bans
             {isFetching && !isPending ? " · Refreshing..." : ""}
           </p>
         </div>
@@ -148,21 +133,6 @@ export const AdminUsersPage: React.FC = () => {
             ))}
           </select>
           <select
-            aria-label="Filter by status"
-            value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
-              setPage(1);
-            }}
-          >
-            <option value="">All Statuses</option>
-            {ACCOUNT_STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
-          <select
             aria-label="Filter by ban state"
             value={banFilter}
             onChange={(e) => {
@@ -180,7 +150,7 @@ export const AdminUsersPage: React.FC = () => {
         </form>
 
         {isPending && !data ? (
-          <TableSkeleton showToolbar rows={6} columns={7} label="Loading users..." />
+          <TableSkeleton showToolbar rows={6} columns={6} label="Loading users..." />
         ) : isError && !data ? (
           <ErrorState error={error} fallbackMessage="Failed to load users." onRetry={refetch} />
         ) : users.length === 0 ? (
@@ -190,7 +160,6 @@ export const AdminUsersPage: React.FC = () => {
             actionLabel="Reset Filters"
             onAction={() => {
               setRoleFilter("");
-              setStatusFilter("");
               setBanFilter("");
               setSearchInput("");
               setAppliedSearch("");
@@ -203,7 +172,6 @@ export const AdminUsersPage: React.FC = () => {
               users={users}
               currentUserId={currentUser?.userId}
               updatingId={updatingId}
-              onStatusChange={handleStatusChange}
               onRequestLiftBan={(u) => setLiftBanTarget(u)}
               onOpenBan={(uid) => setBanTargetUserId(uid)}
               onOpenPenalty={(uid) => setPenaltyTargetUserId(uid)}

@@ -240,7 +240,6 @@ export const MyComplaintsAndPenaltiesPage: React.FC<Props> = ({ role, view }) =>
                     <th>Amount / Ban Window</th>
                     <th>Reason</th>
                     <th>Linked Record</th>
-                    <th>Issued By</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -295,7 +294,6 @@ export const MyComplaintsAndPenaltiesPage: React.FC<Props> = ({ role, view }) =>
                         )}
                         {!p.invoiceSummary && !p.expenseId && !p.complaintSummary && "—"}
                       </td>
-                      <td>{p.adminName}</td>
                     </tr>
                   ))}
                 </tbody>

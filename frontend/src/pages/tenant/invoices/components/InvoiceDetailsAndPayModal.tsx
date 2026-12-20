@@ -219,7 +219,6 @@ const InvoiceDetailsModalContent: React.FC<{
                       <th>Type</th>
                       <th>Amount</th>
                       <th>Source</th>
-                      <th>Admin</th>
                       <th>Reason</th>
                     </tr>
                   </thead>
@@ -233,7 +232,6 @@ const InvoiceDetailsModalContent: React.FC<{
                             : `${pen.type === "Deduction" ? "-" : "+"}${pen.amount.toLocaleString()} EGP`}
                         </td>
                         <td>{pen.source}</td>
-                        <td>{pen.adminName}</td>
                         <td>{pen.reason || "—"}</td>
                       </tr>
                     ))}

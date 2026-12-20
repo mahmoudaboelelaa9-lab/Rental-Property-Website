@@ -88,7 +88,7 @@ export const AdminPenaltiesPage: React.FC = () => {
           <input
             type="search"
             aria-label="Search penalties"
-            placeholder="Search by recipient name, username, admin, or reason..."
+            placeholder="Search by recipient name, username, email, or reason..."
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
           />
@@ -161,7 +161,7 @@ export const AdminPenaltiesPage: React.FC = () => {
                     <th>Amount / Ban Details</th>
                     <th>Reason</th>
                     <th>Accounting / Complaint Link</th>
-                    <th>Issued By & Date</th>
+                    <th>Issued At</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -230,10 +230,7 @@ export const AdminPenaltiesPage: React.FC = () => {
                         )}
                         {!p.invoiceSummary && !p.expenseId && !p.complaintSummary && "—"}
                       </td>
-                      <td>
-                        <strong>{p.adminName}</strong>
-                        <div className="field-hint">{formatDateTime(p.issuedAt)}</div>
-                      </td>
+                      <td>{formatDateTime(p.issuedAt)}</td>
                     </tr>
                   ))}
                 </tbody>

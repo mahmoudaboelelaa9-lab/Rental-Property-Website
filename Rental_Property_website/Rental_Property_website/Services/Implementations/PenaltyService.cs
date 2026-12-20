@@ -263,7 +263,7 @@ namespace Rental_Property_website.Services.Implementations
                 penaltyType = "Addition";
             }
 
-            var now = AppClock.LocalNowSeconds;
+            var now = AppClock.UtcNowSeconds;
             var today = AppClock.LocalToday;
 
             // Pre-validate financial action fields before opening transaction
@@ -351,17 +351,13 @@ namespace Rental_Property_website.Services.Implementations
                     LandlordId = null,
                     InvoiceId = linkedInvoiceId,
                     ComplaintId = dto.ComplaintId,
-                    AdminId = adminId,
                     Type = penaltyType,
                     Amount = dto.Amount,
                     Reason = finalReason,
                     IssuedAt = now,
                     IsPermanentBan = false,
-                    BanStartAt = null,
                     BanEndAt = null,
-                    BanStatus = null,
-                    BanLiftedAt = null,
-                    BanLiftedBy = null
+                    BanStatus = null
                 };
 
                 _context.Penalties.Add(penalty);
@@ -438,17 +434,13 @@ namespace Rental_Property_website.Services.Implementations
                     LandlordId = targetUser.UserId,
                     InvoiceId = null,
                     ComplaintId = dto.ComplaintId,
-                    AdminId = adminId,
                     Type = penaltyType,
                     Amount = dto.Amount,
                     Reason = finalReason,
                     IssuedAt = now,
                     IsPermanentBan = false,
-                    BanStartAt = null,
                     BanEndAt = null,
-                    BanStatus = null,
-                    BanLiftedAt = null,
-                    BanLiftedBy = null
+                    BanStatus = null
                 };
 
                 _context.Penalties.Add(penalty);
@@ -507,13 +499,14 @@ namespace Rental_Property_website.Services.Implementations
             await tx.CommitAsync(ct);
 
             _logger.LogInformation(
-                "Admin {AdminId} issued {PenaltyType} penalty {PenaltyId} ({Amount} EGP, InvoiceAction={InvoiceAction}) to User {TargetUserId}.",
+                "Admin {AdminId} issued {PenaltyType} penalty {PenaltyId} ({Amount} EGP, InvoiceAction={InvoiceAction}) to User {TargetUserId} at {IssuedAtUtc:O}.",
                 adminId,
                 penaltyType,
                 penalty.PenaltyId,
                 dto.Amount,
                 invoiceAction,
-                targetUser.UserId);
+                targetUser.UserId,
+                now);
 
             return await LoadPenaltyByIdAsync(penalty.PenaltyId, ct);
         }
@@ -606,11 +599,7 @@ namespace Rental_Property_website.Services.Implementations
                         || p.Landlord.User.Fname.ToLower().Contains(token)
                         || p.Landlord.User.Lname.ToLower().Contains(token)
                         || p.Landlord.User.UserName.ToLower().Contains(token)
-                        || p.Landlord.User.Email.ToLower().Contains(token)))
-                    || (p.Admin.User.Fname + " " + p.Admin.User.Lname).ToLower().Contains(token)
-                    || p.Admin.User.Fname.ToLower().Contains(token)
-                    || p.Admin.User.Lname.ToLower().Contains(token)
-                    || p.Admin.User.UserName.ToLower().Contains(token));
+                        || p.Landlord.User.Email.ToLower().Contains(token))));
             }
 
             var totalCount = await query.CountAsync(ct);
@@ -819,18 +808,13 @@ namespace Rental_Property_website.Services.Implementations
             public string? TenantName { get; set; }
             public int? LandlordId { get; set; }
             public string? LandlordName { get; set; }
-            public int AdminId { get; set; }
-            public string AdminName { get; set; } = string.Empty;
             public string Type { get; set; } = string.Empty;
             public decimal Amount { get; set; }
             public string? Reason { get; set; }
             public DateTime IssuedAt { get; set; }
-            public DateTime? BanStartAt { get; set; }
             public DateTime? BanEndAt { get; set; }
             public bool IsPermanentBan { get; set; }
             public string? BanStatus { get; set; }
-            public DateTime? BanLiftedAt { get; set; }
-            public string? BanLiftedByName { get; set; }
             public int? ExpenseId { get; set; }
             public string? ExpenseCategory { get; set; }
         }
@@ -851,20 +835,13 @@ namespace Rental_Property_website.Services.Implementations
                 TenantName = p.Tenant != null ? p.Tenant.User.Fname + " " + p.Tenant.User.Lname : null,
                 LandlordId = p.LandlordId,
                 LandlordName = p.Landlord != null ? p.Landlord.User.Fname + " " + p.Landlord.User.Lname : null,
-                AdminId = p.AdminId,
-                AdminName = p.Admin.User.Fname + " " + p.Admin.User.Lname,
                 Type = p.Type,
                 Amount = p.Amount,
                 Reason = p.Reason,
                 IssuedAt = p.IssuedAt,
-                BanStartAt = p.BanStartAt,
                 BanEndAt = p.BanEndAt,
                 IsPermanentBan = p.IsPermanentBan,
                 BanStatus = p.BanStatus,
-                BanLiftedAt = p.BanLiftedAt,
-                BanLiftedByName = p.BanLiftedByNavigation != null
-                    ? p.BanLiftedByNavigation.User.Fname + " " + p.BanLiftedByNavigation.User.Lname
-                    : null,
                 ExpenseId = p.Expense != null ? p.Expense.ExpenseId : null,
                 ExpenseCategory = p.Expense != null ? p.Expense.Category : null
             });
@@ -927,19 +904,14 @@ namespace Rental_Property_website.Services.Implementations
                 RecipientUserId = recipientUserId,
                 RecipientName = recipientName,
                 RecipientRole = recipientRole,
-                AdminId = r.AdminId,
-                AdminName = r.AdminName,
                 Source = source,
                 Type = r.Type,
                 Amount = r.Amount,
                 Reason = r.Reason,
-                IssuedAt = r.IssuedAt,
-                BanStartAt = r.BanStartAt,
-                BanEndAt = r.BanEndAt,
+                IssuedAt = AppClock.AsUtc(r.IssuedAt),
+                BanEndAt = AppClock.AsUtc(r.BanEndAt),
                 IsPermanentBan = r.IsPermanentBan,
                 BanStatus = r.BanStatus,
-                BanLiftedAt = r.BanLiftedAt,
-                BanLiftedByName = r.BanLiftedByName,
                 ExpenseId = r.ExpenseId,
                 ExpenseCategory = r.ExpenseCategory
             };

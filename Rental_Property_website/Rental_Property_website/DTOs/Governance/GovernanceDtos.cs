@@ -187,19 +187,14 @@ public class PenaltyItemDto
     public int RecipientUserId { get; set; }
     public string RecipientName { get; set; } = string.Empty;
     public string RecipientRole { get; set; } = string.Empty;
-    public int AdminId { get; set; }
-    public string AdminName { get; set; } = string.Empty;
     public string Source { get; set; } = string.Empty;
     public string Type { get; set; } = string.Empty;
     public decimal Amount { get; set; }
     public string? Reason { get; set; }
     public DateTime IssuedAt { get; set; }
-    public DateTime? BanStartAt { get; set; }
     public DateTime? BanEndAt { get; set; }
     public bool IsPermanentBan { get; set; }
     public string? BanStatus { get; set; }
-    public DateTime? BanLiftedAt { get; set; }
-    public string? BanLiftedByName { get; set; }
     public int? ExpenseId { get; set; }
     public string? ExpenseCategory { get; set; }
 }
@@ -270,14 +265,9 @@ public class BanRecordDto
     public string Source { get; set; } = string.Empty;
     public int? ComplaintId { get; set; }
     public string? ComplaintSummary { get; set; }
-    public int AdminId { get; set; }
-    public string AdminName { get; set; } = string.Empty;
     public DateTime IssuedAt { get; set; }
-    public DateTime? BanStartAt { get; set; }
     public DateTime? BanEndAt { get; set; }
     public bool IsPermanentBan { get; set; }
     public string? BanStatus { get; set; }
-    public DateTime? BanLiftedAt { get; set; }
-    public string? BanLiftedByName { get; set; }
     public int PriorPenaltyCount { get; set; }
 }

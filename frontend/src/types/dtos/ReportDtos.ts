@@ -424,7 +424,6 @@ export interface D4GovernanceLedgerRow {
   recipientUserName: string;
   penaltyType: string;
   source: string;
-  issuingAdminName: string;
   reason?: string | null;
   amount: number;
   banPeriodSummary: string;
