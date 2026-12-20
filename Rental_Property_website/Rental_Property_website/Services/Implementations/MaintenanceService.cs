@@ -114,7 +114,6 @@ namespace Rental_Property_website.Services.Implementations
 
             var req = new MaintenanceRequest
             {
-                TenantId = tenantId,
                 LeaseId = lease.LeaseId,
                 ReportId = null,
                 ItemNo = null,
@@ -153,7 +152,7 @@ namespace Rental_Property_website.Services.Implementations
 
             var query = _context.MaintenanceRequests
                 .AsNoTracking()
-                .Where(m => m.TenantId == tenantId);
+                .Where(m => m.Lease.Application.TenantId == tenantId);
 
             query = ApplyStatusAndSearchFilters(query, status, search);
 
@@ -206,11 +205,11 @@ namespace Rental_Property_website.Services.Implementations
 
             var query = _context.MaintenanceRequests
                 .AsNoTracking()
-                .Where(m => m.Lease != null && m.Lease.Application.Property.LandlordId == landlordId);
+                .Where(m => m.Lease.Application.Property.LandlordId == landlordId);
 
             if (propertyId.HasValue)
             {
-                query = query.Where(m => m.Lease != null && m.Lease.Application.PropertyId == propertyId.Value);
+                query = query.Where(m => m.Lease.Application.PropertyId == propertyId.Value);
             }
 
             query = ApplyStatusAndSearchFilters(query, status, search);
@@ -241,7 +240,7 @@ namespace Rental_Property_website.Services.Implementations
             if (!string.IsNullOrWhiteSpace(district))
             {
                 var normalizedDistrict = district.Trim().ToLower();
-                query = query.Where(m => m.Lease != null && m.Lease.Application.Property.District.ToLower() == normalizedDistrict);
+                query = query.Where(m => m.Lease.Application.Property.District.ToLower() == normalizedDistrict);
             }
 
             query = ApplyStatusAndSearchFilters(query, status, search);
@@ -299,7 +298,7 @@ namespace Rental_Property_website.Services.Implementations
                     .Select(m => new
                     {
                         m.ReqId,
-                        OwnerLandlordId = m.Lease != null ? (int?)m.Lease.Application.Property.LandlordId : null
+                        OwnerLandlordId = m.Lease.Application.Property.LandlordId
                     })
                     .FirstOrDefaultAsync(ct);
 
@@ -616,6 +615,8 @@ namespace Rental_Property_website.Services.Implementations
         public async Task<MaintenanceRequestDetailDto> CloseRequestAsync(int tenantId, int reqId, CancellationToken ct = default)
         {
             var req = await _context.MaintenanceRequests
+                .Include(m => m.Lease)
+                    .ThenInclude(l => l.Application)
                 .FirstOrDefaultAsync(m => m.ReqId == reqId, ct);
 
             if (req == null)
@@ -623,7 +624,7 @@ namespace Rental_Property_website.Services.Implementations
                 throw new NotFoundException("Maintenance request not found.");
             }
 
-            if (req.TenantId != tenantId)
+            if (req.Lease.Application.TenantId != tenantId)
             {
                 throw new ForbiddenException("Access denied. You can only close your own maintenance requests.");
             }
@@ -644,7 +645,7 @@ namespace Rental_Property_website.Services.Implementations
         {
             var req = await _context.MaintenanceRequests
                 .Include(m => m.Lease)
-                    .ThenInclude(l => l!.Application)
+                    .ThenInclude(l => l.Application)
                         .ThenInclude(a => a.Property)
                 .FirstOrDefaultAsync(m => m.ReqId == reqId, ct);
 
@@ -653,8 +654,7 @@ namespace Rental_Property_website.Services.Implementations
                 throw new NotFoundException("Maintenance request not found.");
             }
 
-            var ownerLandlordId = req.Lease?.Application.Property.LandlordId;
-            if (!ownerLandlordId.HasValue || ownerLandlordId.Value != landlordId)
+            if (req.Lease.Application.Property.LandlordId != landlordId)
             {
                 throw new ForbiddenException("Access denied. You can only manage maintenance requests on your own properties.");
             }
@@ -728,11 +728,10 @@ namespace Rental_Property_website.Services.Implementations
                 query = query.Where(m =>
                     m.Description.ToLower().Contains(token)
                     || (m.ResolutionMethod != null && m.ResolutionMethod.ToLower().Contains(token))
-                    || (m.Tenant.User.Fname + " " + m.Tenant.User.Lname).ToLower().Contains(token)
-                    || (m.Lease != null && (
-                        m.Lease.Application.Property.Address.ToLower().Contains(token)
-                        || m.Lease.Application.Property.District.ToLower().Contains(token)
-                        || (m.Lease.Application.Property.Landlord.User.Fname + " " + m.Lease.Application.Property.Landlord.User.Lname).ToLower().Contains(token))));
+                    || (m.Lease.Application.Tenant.User.Fname + " " + m.Lease.Application.Tenant.User.Lname).ToLower().Contains(token)
+                    || m.Lease.Application.Property.Address.ToLower().Contains(token)
+                    || m.Lease.Application.Property.District.ToLower().Contains(token)
+                    || (m.Lease.Application.Property.Landlord.User.Fname + " " + m.Lease.Application.Property.Landlord.User.Lname).ToLower().Contains(token));
             }
 
             return query;
@@ -744,15 +743,13 @@ namespace Rental_Property_website.Services.Implementations
             {
                 ReqId = m.ReqId,
                 LeaseId = m.LeaseId,
-                PropertyId = m.Lease != null ? (int?)m.Lease.Application.PropertyId : null,
-                PropertyAddress = m.Lease != null ? m.Lease.Application.Property.Address : "Unassigned Property",
-                District = m.Lease != null ? m.Lease.Application.Property.District : "—",
-                TenantId = m.TenantId,
-                TenantName = m.Tenant.User.Fname + " " + m.Tenant.User.Lname,
-                LandlordId = m.Lease != null ? (int?)m.Lease.Application.Property.LandlordId : null,
-                LandlordName = m.Lease != null
-                    ? m.Lease.Application.Property.Landlord.User.Fname + " " + m.Lease.Application.Property.Landlord.User.Lname
-                    : "—",
+                PropertyId = m.Lease.Application.PropertyId,
+                PropertyAddress = m.Lease.Application.Property.Address,
+                District = m.Lease.Application.Property.District,
+                TenantId = m.Lease.Application.TenantId,
+                TenantName = m.Lease.Application.Tenant.User.Fname + " " + m.Lease.Application.Tenant.User.Lname,
+                LandlordId = m.Lease.Application.Property.LandlordId,
+                LandlordName = m.Lease.Application.Property.Landlord.User.Fname + " " + m.Lease.Application.Property.Landlord.User.Lname,
                 RequestDate = m.RequestDate,
                 Description = m.Description,
                 Status = m.Status,
@@ -781,15 +778,13 @@ namespace Rental_Property_website.Services.Implementations
                 {
                     ReqId = m.ReqId,
                     LeaseId = m.LeaseId,
-                    PropertyId = m.Lease != null ? (int?)m.Lease.Application.PropertyId : null,
-                    PropertyAddress = m.Lease != null ? m.Lease.Application.Property.Address : "Unassigned Property",
-                    District = m.Lease != null ? m.Lease.Application.Property.District : "—",
-                    TenantId = m.TenantId,
-                    TenantName = m.Tenant.User.Fname + " " + m.Tenant.User.Lname,
-                    LandlordId = m.Lease != null ? (int?)m.Lease.Application.Property.LandlordId : null,
-                    LandlordName = m.Lease != null
-                        ? m.Lease.Application.Property.Landlord.User.Fname + " " + m.Lease.Application.Property.Landlord.User.Lname
-                        : "—",
+                    PropertyId = m.Lease.Application.PropertyId,
+                    PropertyAddress = m.Lease.Application.Property.Address,
+                    District = m.Lease.Application.Property.District,
+                    TenantId = m.Lease.Application.TenantId,
+                    TenantName = m.Lease.Application.Tenant.User.Fname + " " + m.Lease.Application.Tenant.User.Lname,
+                    LandlordId = m.Lease.Application.Property.LandlordId,
+                    LandlordName = m.Lease.Application.Property.Landlord.User.Fname + " " + m.Lease.Application.Property.Landlord.User.Lname,
                     RequestDate = m.RequestDate,
                     Description = m.Description,
                     Status = m.Status,

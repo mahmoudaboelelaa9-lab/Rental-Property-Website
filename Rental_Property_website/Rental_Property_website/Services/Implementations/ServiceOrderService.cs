@@ -55,8 +55,7 @@ namespace Rental_Property_website.Services.Implementations
             return await _context.MaintenanceRequests
                 .AsNoTracking()
                 .Where(m =>
-                    m.Lease != null
-                    && m.Lease.Application.Property.LandlordId == landlordId
+                    m.Lease.Application.Property.LandlordId == landlordId
                     && m.ServiceOrder == null
                     && (m.Status == "Open" || m.Status == "In Progress"))
                 .OrderByDescending(m => m.RequestDate)
@@ -65,9 +64,9 @@ namespace Rental_Property_website.Services.Implementations
                 .Select(m => new LandlordMaintenanceOptionDto
                 {
                     ReqId = m.ReqId,
-                    PropertyAddress = m.Lease!.Application.Property.Address,
+                    PropertyAddress = m.Lease.Application.Property.Address,
                     District = m.Lease.Application.Property.District,
-                    TenantName = m.Tenant.User.Fname + " " + m.Tenant.User.Lname,
+                    TenantName = m.Lease.Application.Tenant.User.Fname + " " + m.Lease.Application.Tenant.User.Lname,
                     Description = m.Description,
                     Status = m.Status,
                     RequestDate = m.RequestDate
@@ -139,7 +138,7 @@ namespace Rental_Property_website.Services.Implementations
                     {
                         m.ReqId,
                         m.Status,
-                        LandlordId = m.Lease != null ? (int?)m.Lease.Application.Property.LandlordId : null,
+                        LandlordId = m.Lease.Application.Property.LandlordId,
                         HasOrder = m.ServiceOrder != null
                     })
                     .FirstOrDefaultAsync(ct);
@@ -286,7 +285,7 @@ namespace Rental_Property_website.Services.Implementations
                 .Include(o => o.Expense)
                 .Include(o => o.MaintenanceReq)
                     .ThenInclude(m => m!.Lease)
-                        .ThenInclude(l => l!.Application)
+                        .ThenInclude(l => l.Application)
                             .ThenInclude(a => a.Property)
                 .FirstOrDefaultAsync(o => o.OrderId == orderId, ct);
 
@@ -324,8 +323,8 @@ namespace Rental_Property_website.Services.Implementations
 
                     if (order.MaintenanceReqId.HasValue && order.MaintenanceReq != null)
                     {
-                        var propLandlordId = order.MaintenanceReq.Lease?.Application.Property.LandlordId;
-                        if (propLandlordId.HasValue && propLandlordId.Value != order.LandlordId)
+                        var propLandlordId = order.MaintenanceReq.Lease.Application.Property.LandlordId;
+                        if (propLandlordId != order.LandlordId)
                         {
                             throw new ForbiddenException("Linked maintenance request does not belong to this landlord.");
                         }
@@ -441,10 +440,10 @@ namespace Rental_Property_website.Services.Implementations
                 LandlordName = o.Landlord.User.Fname + " " + o.Landlord.User.Lname,
                 MaintenanceReqId = o.MaintenanceReqId,
                 MaintenanceSummary = o.MaintenanceReq != null ? o.MaintenanceReq.Description : null,
-                PropertyAddress = o.MaintenanceReq != null && o.MaintenanceReq.Lease != null
+                PropertyAddress = o.MaintenanceReq != null
                     ? o.MaintenanceReq.Lease.Application.Property.Address
                     : null,
-                District = o.MaintenanceReq != null && o.MaintenanceReq.Lease != null
+                District = o.MaintenanceReq != null
                     ? o.MaintenanceReq.Lease.Application.Property.District
                     : null,
                 OrderDate = o.OrderDate,

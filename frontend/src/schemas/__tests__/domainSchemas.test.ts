@@ -260,9 +260,18 @@ describe("domainSchemas", () => {
   });
 
   it("maintenance and inspection schemas validate descriptions and positive costs", () => {
+    expect("tenantId" in createMaintenanceSchema.shape).toBe(false);
     expect(
       createMaintenanceSchema.safeParse({ leaseId: "12", description: "Kitchen sink leak" }).success
     ).toBe(true);
+    for (const invalidLeaseId of ["", "   ", "0", "-5", "1.5", "abc"]) {
+      expect(
+        createMaintenanceSchema.safeParse({
+          leaseId: invalidLeaseId,
+          description: "Kitchen sink leak",
+        }).success
+      ).toBe(false);
+    }
     expect(
       resolveExternalSchema.safeParse({
         amount: 350,

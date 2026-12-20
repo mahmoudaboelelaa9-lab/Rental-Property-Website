@@ -557,7 +557,7 @@ namespace Rental_Property_website.Services.Implementations
                     m.ResolvedDate,
                     m.EstimatedCost,
                     m.ActualCost,
-                    District = m.Lease != null ? m.Lease.Application.Property.District : "Unlinked"
+                    District = m.Lease.Application.Property.District
                 })
                 .ToListAsync(ct);
 
@@ -594,13 +594,13 @@ namespace Rental_Property_website.Services.Implementations
                 .ToList();
 
             var districtGroups = rows.GroupBy(
-                r => NormalizeGroupLabel(r.District, "Unlinked"),
+                r => NormalizeGroupLabel(r.District, "Unspecified"),
                 StringComparer.OrdinalIgnoreCase);
 
             var byDistrict = new List<DistrictMaintenanceKpiItemDto>();
             foreach (var group in districtGroups)
             {
-                var districtLabel = NormalizeGroupLabel(group.First().District, "Unlinked");
+                var districtLabel = NormalizeGroupLabel(group.First().District, "Unspecified");
                 var districtActualCosts = group
                     .Where(item => item.ActualCost.HasValue)
                     .Select(item => item.ActualCost!.Value)

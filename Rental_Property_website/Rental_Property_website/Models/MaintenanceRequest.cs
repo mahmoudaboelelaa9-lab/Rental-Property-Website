@@ -7,8 +7,6 @@ public partial class MaintenanceRequest
 {
     public int ReqId { get; set; }
 
-    public int TenantId { get; set; }
-
     public int? ReportId { get; set; }
 
     public int? ItemNo { get; set; }
@@ -21,7 +19,7 @@ public partial class MaintenanceRequest
 
     public string? ResolutionMethod { get; set; }
 
-    public int? LeaseId { get; set; }
+    public int LeaseId { get; set; }
 
     public decimal? EstimatedCost { get; set; }
 
@@ -33,9 +31,7 @@ public partial class MaintenanceRequest
 
     public virtual Expense? Expense { get; set; }
 
-    public virtual LeaseContract? Lease { get; set; }
+    public virtual LeaseContract Lease { get; set; } = null!;
 
     public virtual ServiceOrder? ServiceOrder { get; set; }
-
-    public virtual Tenant Tenant { get; set; } = null!;
 }

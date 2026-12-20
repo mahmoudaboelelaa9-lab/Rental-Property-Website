@@ -238,7 +238,7 @@ namespace Rental_Property_website.Services.Implementations
                 var maintLandlordId = await _context.MaintenanceRequests
                     .AsNoTracking()
                     .Where(m => m.ReqId == maintenanceReqId.Value)
-                    .Select(m => m.Lease != null ? (int?)m.Lease.Application.Property.LandlordId : null)
+                    .Select(m => (int?)m.Lease.Application.Property.LandlordId)
                     .FirstOrDefaultAsync(ct);
 
                 if (!maintLandlordId.HasValue)
@@ -492,9 +492,7 @@ namespace Rental_Property_website.Services.Implementations
                     : null,
                 MaintenanceReqId = e.MaintenanceReqId,
                 MaintenanceSummary = e.MaintenanceReq != null
-                    ? (e.MaintenanceReq.Lease != null
-                        ? e.MaintenanceReq.Lease.Application.Property.Address + " — " + e.MaintenanceReq.Description
-                        : e.MaintenanceReq.Description)
+                    ? e.MaintenanceReq.Lease.Application.Property.Address + " — " + e.MaintenanceReq.Description
                     : null,
                 PenaltyId = e.PenaltyId,
                 PenaltyReason = e.Penalty != null ? e.Penalty.Reason : null,

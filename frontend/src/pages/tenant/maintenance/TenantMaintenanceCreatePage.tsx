@@ -85,6 +85,7 @@ const MaintenanceCreateForm: React.FC<{
             Select Property / Active Lease *
             <select
               id="tenant-maint-lease"
+              required
               aria-invalid={Boolean(errors.leaseId)}
               {...register("leaseId")}
             >
@@ -123,7 +124,11 @@ const MaintenanceCreateForm: React.FC<{
             <Link to="/tenant/maintenance" className="btn btn-outline">
               Cancel
             </Link>
-            <button type="submit" className="btn btn-primary" disabled={isSubmitting}>
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={isSubmitting || !selectedLease}
+            >
               {isSubmitting && <InlineSpinner />}
               {isSubmitting ? "Submitting..." : "Submit Maintenance Request"}
             </button>

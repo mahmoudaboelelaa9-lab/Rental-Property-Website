@@ -107,7 +107,9 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.FiledBy)
                 .HasMaxLength(20)
                 .HasColumnName("Filed_By");
-            entity.Property(e => e.LeaseId).HasColumnName("Lease_ID");
+            entity.Property(e => e.LeaseId)
+                .HasColumnName("Lease_ID")
+                .IsRequired();
             entity.Property(e => e.ResolvedAt)
                 .HasPrecision(0)
                 .HasColumnName("Resolved_At");
@@ -215,7 +217,9 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.IsFinalized)
                 .HasDefaultValue(false)
                 .HasColumnName("Is_Finalized");
-            entity.Property(e => e.LeaseId).HasColumnName("Lease_ID");
+            entity.Property(e => e.LeaseId)
+                .HasColumnName("Lease_ID")
+                .IsRequired();
 
             entity.HasOne(d => d.Invoice).WithOne(p => p.InspectionReport)
                 .HasForeignKey<InspectionReport>(d => d.InvoiceId)
@@ -240,7 +244,9 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.IssueDate)
                 .HasDefaultValueSql("(CONVERT([date],getdate()))")
                 .HasColumnName("Issue_Date");
-            entity.Property(e => e.LeaseId).HasColumnName("Lease_ID");
+            entity.Property(e => e.LeaseId)
+                .HasColumnName("Lease_ID")
+                .IsRequired();
             entity.Property(e => e.Status)
                 .HasMaxLength(30)
                 .HasDefaultValue("Unpaid");
@@ -301,7 +307,9 @@ public partial class AppDbContext : DbContext
 
             entity.HasIndex(e => e.ApplicationId, "UQ_Lease_Contract_Application").IsUnique();
 
-            entity.Property(e => e.LeaseId).HasColumnName("Lease_ID");
+            entity.Property(e => e.LeaseId)
+                .HasColumnName("Lease_ID")
+                .IsRequired();
             entity.Property(e => e.ApplicationId).HasColumnName("Application_ID");
             entity.Property(e => e.EndDate).HasColumnName("End_Date");
             entity.Property(e => e.SecurityDeposit)
@@ -327,7 +335,9 @@ public partial class AppDbContext : DbContext
             entity.HasKey(e => new { e.LeaseId, e.OccupantNo });
             entity.ToTable("Lease_Occupant", tb => tb.HasTrigger("TR_Lease_Occupant_Validate"));
 
-            entity.Property(e => e.LeaseId).HasColumnName("Lease_ID");
+            entity.Property(e => e.LeaseId)
+                .HasColumnName("Lease_ID")
+                .IsRequired();
             entity.Property(e => e.OccupantNo).HasColumnName("Occupant_No");
             entity.Property(e => e.DateOfBirth).HasColumnName("Date_Of_Birth");
             entity.Property(e => e.Fname)
@@ -364,7 +374,9 @@ public partial class AppDbContext : DbContext
                 .HasColumnType("decimal(12, 2)")
                 .HasColumnName("Estimated_Cost");
             entity.Property(e => e.ItemNo).HasColumnName("Item_No");
-            entity.Property(e => e.LeaseId).HasColumnName("Lease_ID");
+            entity.Property(e => e.LeaseId)
+                .HasColumnName("Lease_ID")
+                .IsRequired();
             entity.Property(e => e.ReportId).HasColumnName("Report_ID");
             entity.Property(e => e.RequestDate)
                 .HasDefaultValueSql("(CONVERT([date],getdate()))")
@@ -376,7 +388,6 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.Status)
                 .HasMaxLength(30)
                 .HasDefaultValue("Open");
-            entity.Property(e => e.TenantId).HasColumnName("Tenant_ID");
 
             entity.HasOne(d => d.DamageRecord).WithOne(p => p.MaintenanceRequest)
                 .HasForeignKey<MaintenanceRequest>(d => new { d.ReportId, d.ItemNo })
@@ -385,13 +396,9 @@ public partial class AppDbContext : DbContext
 
             entity.HasOne(d => d.Lease).WithMany(p => p.MaintenanceRequests)
                 .HasForeignKey(d => d.LeaseId)
+                .IsRequired()
                 .OnDelete(DeleteBehavior.ClientSetNull)
                 .HasConstraintName("FK_Maintenance_Request_Lease");
-
-            entity.HasOne(d => d.Tenant).WithMany(p => p.MaintenanceRequests)
-                .HasForeignKey(d => d.TenantId)
-                .OnDelete(DeleteBehavior.ClientSetNull)
-                .HasConstraintName("FK_Maintenance_Request_Tenant");
         });
 
         modelBuilder.Entity<OrderItem>(entity =>

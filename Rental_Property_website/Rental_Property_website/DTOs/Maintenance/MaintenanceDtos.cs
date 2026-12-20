@@ -5,6 +5,7 @@ namespace Rental_Property_website.DTOs.Maintenance;
 
 public class CreateMaintenanceRequestDto
 {
+    [Required(ErrorMessage = "A valid lease must be selected.")]
     [Range(1, int.MaxValue, ErrorMessage = "A valid lease must be selected.")]
     public int LeaseId { get; set; }
 
@@ -86,13 +87,13 @@ public class LinkableServiceOrderOptionDto
 public class MaintenanceRequestDto
 {
     public int ReqId { get; set; }
-    public int? LeaseId { get; set; }
-    public int? PropertyId { get; set; }
+    public int LeaseId { get; set; }
+    public int PropertyId { get; set; }
     public string PropertyAddress { get; set; } = string.Empty;
     public string District { get; set; } = string.Empty;
     public int TenantId { get; set; }
     public string TenantName { get; set; } = string.Empty;
-    public int? LandlordId { get; set; }
+    public int LandlordId { get; set; }
     public string LandlordName { get; set; } = string.Empty;
     public DateOnly RequestDate { get; set; }
     public string Description { get; set; } = string.Empty;

@@ -575,19 +575,19 @@ namespace Rental_Property_website.Services.Implementations
                     e.ExpenseDate,
                     e.Category,
                     e.Amount,
-                    DirectPropertyId = e.MaintenanceReq != null && e.MaintenanceReq.Lease != null
+                    DirectPropertyId = e.MaintenanceReq != null
                         ? (int?)e.MaintenanceReq.Lease.Application.PropertyId
-                        : (e.Order != null && e.Order.MaintenanceReq != null && e.Order.MaintenanceReq.Lease != null
+                        : (e.Order != null && e.Order.MaintenanceReq != null
                             ? (int?)e.Order.MaintenanceReq.Lease.Application.PropertyId
                             : null),
-                    DirectPropertyAddress = e.MaintenanceReq != null && e.MaintenanceReq.Lease != null
+                    DirectPropertyAddress = e.MaintenanceReq != null
                         ? e.MaintenanceReq.Lease.Application.Property.Address
-                        : (e.Order != null && e.Order.MaintenanceReq != null && e.Order.MaintenanceReq.Lease != null
+                        : (e.Order != null && e.Order.MaintenanceReq != null
                             ? e.Order.MaintenanceReq.Lease.Application.Property.Address
                             : null),
-                    DirectDistrict = e.MaintenanceReq != null && e.MaintenanceReq.Lease != null
+                    DirectDistrict = e.MaintenanceReq != null
                         ? e.MaintenanceReq.Lease.Application.Property.District
-                        : (e.Order != null && e.Order.MaintenanceReq != null && e.Order.MaintenanceReq.Lease != null
+                        : (e.Order != null && e.Order.MaintenanceReq != null
                             ? e.Order.MaintenanceReq.Lease.Application.Property.District
                             : null)
                 })
@@ -877,8 +877,8 @@ namespace Rental_Property_website.Services.Implementations
             {
                 var pid = propertyId.Value;
                 expQuery = expQuery.Where(e =>
-                    (e.MaintenanceReq != null && e.MaintenanceReq.Lease != null && e.MaintenanceReq.Lease.Application.PropertyId == pid)
-                    || (e.Order != null && e.Order.MaintenanceReq != null && e.Order.MaintenanceReq.Lease != null && e.Order.MaintenanceReq.Lease.Application.PropertyId == pid));
+                    (e.MaintenanceReq != null && e.MaintenanceReq.Lease.Application.PropertyId == pid)
+                    || (e.Order != null && e.Order.MaintenanceReq != null && e.Order.MaintenanceReq.Lease.Application.PropertyId == pid));
             }
 
             if (from.HasValue)
@@ -1029,18 +1029,18 @@ namespace Rental_Property_website.Services.Implementations
 
             if (isLandlord)
             {
-                reqQuery = reqQuery.Where(m => m.Lease != null && m.Lease.Application.Property.LandlordId == callerUserId);
+                reqQuery = reqQuery.Where(m => m.Lease.Application.Property.LandlordId == callerUserId);
             }
 
             if (query.PropertyId.HasValue)
             {
-                reqQuery = reqQuery.Where(m => m.Lease != null && m.Lease.Application.PropertyId == query.PropertyId.Value);
+                reqQuery = reqQuery.Where(m => m.Lease.Application.PropertyId == query.PropertyId.Value);
             }
 
             if (!string.IsNullOrWhiteSpace(query.District))
             {
                 var normalizedDistrict = query.District.Trim().ToLower();
-                reqQuery = reqQuery.Where(m => m.Lease != null && m.Lease.Application.Property.District.ToLower().Contains(normalizedDistrict));
+                reqQuery = reqQuery.Where(m => m.Lease.Application.Property.District.ToLower().Contains(normalizedDistrict));
             }
 
             if (!string.IsNullOrWhiteSpace(query.Status))
@@ -1066,24 +1066,21 @@ namespace Rental_Property_website.Services.Implementations
                 reqQuery = reqQuery.Where(m =>
                     m.Description.ToLower().Contains(token)
                     || (m.ResolutionMethod != null && m.ResolutionMethod.ToLower().Contains(token))
-                    || (m.Tenant.User.Fname + " " + m.Tenant.User.Lname).ToLower().Contains(token)
-                    || (m.Lease != null && (
-                        m.Lease.Application.Property.Address.ToLower().Contains(token)
-                        || m.Lease.Application.Property.District.ToLower().Contains(token)
-                        || (m.Lease.Application.Property.Landlord.User.Fname + " " + m.Lease.Application.Property.Landlord.User.Lname).ToLower().Contains(token))));
+                    || (m.Lease.Application.Tenant.User.Fname + " " + m.Lease.Application.Tenant.User.Lname).ToLower().Contains(token)
+                    || m.Lease.Application.Property.Address.ToLower().Contains(token)
+                    || m.Lease.Application.Property.District.ToLower().Contains(token)
+                    || (m.Lease.Application.Property.Landlord.User.Fname + " " + m.Lease.Application.Property.Landlord.User.Lname).ToLower().Contains(token));
             }
 
             var projected = await reqQuery
                 .Select(m => new
                 {
                     m.ReqId,
-                    PropertyId = m.Lease != null ? m.Lease.Application.PropertyId : 0,
-                    PropertyAddress = m.Lease != null ? m.Lease.Application.Property.Address : "Unlinked Property",
-                    District = m.Lease != null ? m.Lease.Application.Property.District : "—",
-                    LandlordName = m.Lease != null
-                        ? m.Lease.Application.Property.Landlord.User.Fname + " " + m.Lease.Application.Property.Landlord.User.Lname
-                        : "—",
-                    TenantName = m.Tenant.User.Fname + " " + m.Tenant.User.Lname,
+                    PropertyId = m.Lease.Application.PropertyId,
+                    PropertyAddress = m.Lease.Application.Property.Address,
+                    District = m.Lease.Application.Property.District,
+                    LandlordName = m.Lease.Application.Property.Landlord.User.Fname + " " + m.Lease.Application.Property.Landlord.User.Lname,
+                    TenantName = m.Lease.Application.Tenant.User.Fname + " " + m.Lease.Application.Tenant.User.Lname,
                     m.Description,
                     m.Status,
                     m.RequestDate,

@@ -9,8 +9,6 @@ public partial class Tenant
 
     public virtual ICollection<LandlordReview> LandlordReviews { get; set; } = new List<LandlordReview>();
 
-    public virtual ICollection<MaintenanceRequest> MaintenanceRequests { get; set; } = new List<MaintenanceRequest>();
-
     public virtual ICollection<Penalty> Penalties { get; set; } = new List<Penalty>();
 
     public virtual ICollection<PropertyReview> PropertyReviews { get; set; } = new List<PropertyReview>();

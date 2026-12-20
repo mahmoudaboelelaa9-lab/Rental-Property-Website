@@ -445,7 +445,6 @@ namespace Rental_Property_website.Services.Implementations
 
             var req = new MaintenanceRequest
             {
-                TenantId = report.Lease.Application.TenantId,
                 LeaseId = report.LeaseId,
                 ReportId = damage.ReportId,
                 ItemNo = damage.ItemNo,

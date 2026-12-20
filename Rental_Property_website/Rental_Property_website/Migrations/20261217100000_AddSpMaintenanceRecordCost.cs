@@ -39,30 +39,23 @@ BEGIN
     BEGIN TRY
         DECLARE @Req_Status NVARCHAR(30);
         DECLARE @Req_Description NVARCHAR(500);
-        DECLARE @Req_Lease_ID INT;
         DECLARE @Landlord_ID INT;
         DECLARE @Existing_Resolution_Method NVARCHAR(200);
 
         SELECT
             @Req_Status = mr.[Status],
             @Req_Description = mr.[Description],
-            @Req_Lease_ID = mr.[Lease_ID],
             @Landlord_ID = rp.[Landlord_ID],
             @Existing_Resolution_Method = mr.[Resolution_Method]
         FROM [dbo].[Maintenance_Request] mr WITH (UPDLOCK, HOLDLOCK)
-        LEFT JOIN [dbo].[Lease_Contract] lc ON lc.[Lease_ID] = mr.[Lease_ID]
-        LEFT JOIN [dbo].[Rental_Application] ra ON ra.[Application_ID] = lc.[Application_ID]
-        LEFT JOIN [dbo].[Rental_Property] rp ON rp.[Property_ID] = ra.[Property_ID]
+        INNER JOIN [dbo].[Lease_Contract] lc ON lc.[Lease_ID] = mr.[Lease_ID]
+        INNER JOIN [dbo].[Rental_Application] ra ON ra.[Application_ID] = lc.[Application_ID]
+        INNER JOIN [dbo].[Rental_Property] rp ON rp.[Property_ID] = ra.[Property_ID]
         WHERE mr.[Req_ID] = @Req_ID;
 
         IF @Req_Status IS NULL
         BEGIN
             THROW 50053, N'Maintenance request not found.', 1;
-        END;
-
-        IF @Req_Lease_ID IS NULL OR @Landlord_ID IS NULL
-        BEGIN
-            THROW 50061, N'Maintenance request is not linked to a valid property lease.', 1;
         END;
 
         IF @Order_ID IS NOT NULL
@@ -106,7 +99,7 @@ BEGIN
             END;
         END;
 
-        DECLARE @Today DATE = CONVERT(DATE, GETUTCDATE());
+        DECLARE @Today DATE = CONVERT(DATE, SYSUTCDATETIME());
         DECLARE @Category NVARCHAR(20) = CASE
             WHEN @Order_ID IS NOT NULL THEN N'Service Order'
             ELSE N'Maintenance'

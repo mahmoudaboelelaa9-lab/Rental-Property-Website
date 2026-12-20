@@ -239,15 +239,13 @@ export const LandlordMaintenanceDetailPage: React.FC = () => {
           ]}
           footer={
             <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-              {request.leaseId && (
-                <Link
-                  to={`/landlord/leases/${request.leaseId}`}
-                  className="btn btn-outline full-width"
-                  style={{ textAlign: "center" }}
-                >
-                  View Lease Contract
-                </Link>
-              )}
+              <Link
+                to={`/landlord/leases/${request.leaseId}`}
+                className="btn btn-outline full-width"
+                style={{ textAlign: "center" }}
+              >
+                View Lease Contract
+              </Link>
               <Link
                 to="/landlord/expenses"
                 className="btn btn-outline full-width"

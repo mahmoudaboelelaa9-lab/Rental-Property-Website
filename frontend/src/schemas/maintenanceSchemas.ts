@@ -2,7 +2,14 @@ import { z } from "zod";
 import { MAX_NUMERIC_VALUE } from "../constants/validation";
 
 export const createMaintenanceSchema = z.object({
-  leaseId: z.string().trim().min(1, "Please select an active lease contract."),
+  leaseId: z
+    .string()
+    .trim()
+    .min(1, "Please select an active lease contract.")
+    .refine((val) => {
+      const n = Number(val);
+      return Number.isInteger(n) && n > 0;
+    }, "Please select a valid active lease contract."),
   description: z
     .string()
     .trim()

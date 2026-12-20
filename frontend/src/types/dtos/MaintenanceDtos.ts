@@ -22,13 +22,13 @@ export interface LinkableServiceOrderOption {
 
 export interface MaintenanceRequest {
   reqId: number;
-  leaseId?: number | null;
-  propertyId?: number | null;
+  leaseId: number;
+  propertyId: number;
   propertyAddress: string;
   district: string;
   tenantId: number;
   tenantName: string;
-  landlordId?: number | null;
+  landlordId: number;
   landlordName: string;
   requestDate: string;
   description: string;

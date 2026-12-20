@@ -175,15 +175,13 @@ export const TenantMaintenanceDetailPage: React.FC = () => {
             { label: "Resolved", value: formatDate(request.resolvedDate) },
           ]}
           footer={
-            request.leaseId ? (
-              <Link
-                to={`/leases/${request.leaseId}`}
-                className="btn btn-outline full-width"
-                style={{ textAlign: "center" }}
-              >
-                View Lease Contract
-              </Link>
-            ) : undefined
+            <Link
+              to={`/leases/${request.leaseId}`}
+              className="btn btn-outline full-width"
+              style={{ textAlign: "center" }}
+            >
+              View Lease Contract
+            </Link>
           }
         />
       </div>
