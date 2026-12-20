@@ -128,7 +128,7 @@ export const MyInvoicesPage: React.FC = () => {
             }}
           >
             <option value="">All Types</option>
-            {INVOICE_TYPE_OPTIONS.map((t) => (
+            {INVOICE_TYPE_OPTIONS.filter((t) => t !== "Utility").map((t) => (
               <option key={t} value={t}>
                 {t}
               </option>
