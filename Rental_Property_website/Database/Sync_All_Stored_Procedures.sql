@@ -575,7 +575,6 @@ BEGIN
             @Lease_ID                    INT,
             @Lease_Status                NVARCHAR(30),
             @Existing_Invoice_ID         INT,
-            @Existing_Is_Finalized       BIT,
             @Property_Landlord_ID        INT,
             @Property_Address            NVARCHAR(200),
             @Security_Deposit            DECIMAL(12,2),
@@ -587,13 +586,12 @@ BEGIN
             @Refund_Desc                 NVARCHAR(500);
 
     SELECT
-        @Lease_ID              = ir.Lease_ID,
-        @Lease_Status          = lc.[Status],
-        @Existing_Invoice_ID   = ir.Invoice_ID,
-        @Existing_Is_Finalized = ir.Is_Finalized,
-        @Property_Landlord_ID  = rp.Landlord_ID,
-        @Property_Address      = rp.Address,
-        @Security_Deposit      = CAST(COALESCE(lc.Security_Deposit, 0) AS DECIMAL(12,2))
+        @Lease_ID             = ir.Lease_ID,
+        @Lease_Status         = lc.[Status],
+        @Existing_Invoice_ID  = ir.Invoice_ID,
+        @Property_Landlord_ID = rp.Landlord_ID,
+        @Property_Address     = rp.Address,
+        @Security_Deposit     = CAST(COALESCE(lc.Security_Deposit, 0) AS DECIMAL(12,2))
     FROM dbo.Inspection_Report ir WITH (UPDLOCK, HOLDLOCK)
     INNER JOIN dbo.Lease_Contract lc     ON lc.Lease_ID = ir.Lease_ID
     INNER JOIN dbo.Rental_Application ra ON ra.Application_ID = lc.Application_ID
@@ -606,7 +604,7 @@ BEGIN
     IF @Property_Landlord_ID <> @Landlord_ID
         THROW 50403, N'Access denied. You can only finalize inspections for your own properties.', 1;
 
-    IF @Existing_Is_Finalized = 1 OR @Existing_Invoice_ID IS NOT NULL
+    IF @Existing_Invoice_ID IS NOT NULL
         THROW 50409, N'This inspection report has already been finalized and is locked.', 1;
 
     IF @Lease_Status NOT IN (N'Expired', N'Terminated')
@@ -627,6 +625,15 @@ BEGIN
 
         -- Trigger-safe identity capture via SCOPE_IDENTITY().
         SET @Settlement_Invoice_ID = CAST(SCOPE_IDENTITY() AS INT);
+
+        -- Atomic conditional update prevents double-settlement under concurrent requests.
+        UPDATE dbo.Inspection_Report
+        SET Invoice_ID = @Settlement_Invoice_ID
+        WHERE Report_ID = @Report_ID
+          AND Invoice_ID IS NULL;
+
+        IF @@ROWCOUNT = 0
+            THROW 50409, N'This inspection report has already been finalized and is locked.', 1;
     END
     ELSE IF @Deposit_To_Return_To_Tenant > 0
     BEGIN
@@ -642,6 +649,19 @@ BEGIN
             ),
             500
         );
+
+        -- Guard against duplicate refund expense when no settlement invoice links the report.
+        IF EXISTS (
+            SELECT 1
+            FROM dbo.Expenses e WITH (UPDLOCK, HOLDLOCK)
+            WHERE e.Landlord_ID = @Property_Landlord_ID
+              AND e.Category = N'Other'
+              AND e.Order_ID IS NULL
+              AND e.Maintenance_Req_ID IS NULL
+              AND e.Penalty_ID IS NULL
+              AND e.[Description] = @Refund_Desc
+        )
+            THROW 50409, N'This inspection report has already been finalized and is locked.', 1;
 
         INSERT INTO dbo.Expenses (
             Landlord_ID,
@@ -667,17 +687,6 @@ BEGIN
         -- Trigger-safe identity capture via SCOPE_IDENTITY().
         SET @Refund_Expense_ID = CAST(SCOPE_IDENTITY() AS INT);
     END;
-
-    -- Atomic finalization guard prevents double-settlement under concurrent requests.
-    UPDATE dbo.Inspection_Report
-    SET Invoice_ID   = @Settlement_Invoice_ID,
-        Is_Finalized = 1
-    WHERE Report_ID = @Report_ID
-      AND Is_Finalized = 0
-      AND Invoice_ID IS NULL;
-
-    IF @@ROWCOUNT = 0
-        THROW 50409, N'This inspection report has already been finalized and is locked.', 1;
 
     COMMIT TRANSACTION;
 
