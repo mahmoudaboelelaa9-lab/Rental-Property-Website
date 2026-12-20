@@ -40,11 +40,6 @@ const AdminPropertiesPage = lazy(() =>
     default: m.AdminPropertiesPage,
   }))
 );
-const AdminCreateAdminPage = lazy(() =>
-  import("../pages/admin/users/AdminCreateAdminPage").then((m) => ({
-    default: m.AdminCreateAdminPage,
-  }))
-);
 const AdminUsersPage = lazy(() =>
   import("../pages/admin/users/AdminUsersPage").then((m) => ({ default: m.AdminUsersPage }))
 );
@@ -119,7 +114,6 @@ export const adminRoutes: RouteObject[] = [
           { path: "/admin/penalties", element: withLazyRoute(<AdminPenaltiesPage />, "table") },
           { path: "/admin/bans", element: withLazyRoute(<AdminBansPage />, "table") },
           { path: "/admin/users", element: withLazyRoute(<AdminUsersPage />, "table") },
-          { path: "/admin/users/new", element: withLazyRoute(<AdminCreateAdminPage />, "form") },
         ],
       },
     ],

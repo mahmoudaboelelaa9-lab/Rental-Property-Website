@@ -180,8 +180,14 @@ const CreateAdminModalBody: React.FC<BodyProps> = ({ onClose, onCreated, busy, s
               type="date"
               min="1900-01-01"
               max={getLocalTodayStr()}
+              aria-invalid={Boolean(errors.dateOfBirth)}
               {...register("dateOfBirth")}
             />
+            {errors.dateOfBirth && (
+              <span className="field-error" role="alert">
+                {errors.dateOfBirth.message}
+              </span>
+            )}
           </label>
         </div>
 

@@ -10,7 +10,9 @@ import { MyComplaintsAndPenaltiesPage } from "../shared/complaints/MyComplaintsA
 import { LandlordApplicationsPage } from "../landlord/applications/LandlordApplicationsPage";
 import { LeasesListPage } from "../shared/leases/LeasesListPage";
 import { AdminUsersPage } from "../admin/users/AdminUsersPage";
+import { AdminComplaintsQueuePage } from "../admin/complaints/AdminComplaintsQueuePage";
 import type { PagedResult } from "../../types/dtos/BillingDtos";
+import type { ComplaintItem } from "../../types/dtos/GovernanceDtos";
 import type { InspectionReportDetail } from "../../types/dtos/InspectionDtos";
 import type { RentalApplicationItem } from "../../types/dtos/ApplicationDtos";
 import type { LeaseSummary } from "../../types/dtos/LeaseDtos";
@@ -52,6 +54,8 @@ const mockGetDistricts = vi.fn();
 const mockGetAllAdminLeasesPaged = vi.fn();
 const mockGetMyLeasesPaged = vi.fn();
 const mockGetAllUsers = vi.fn();
+const mockCreateAdmin = vi.fn();
+const mockIssueBan = vi.fn();
 const mockGetTenantPenaltyTargets = vi.fn();
 
 vi.mock("../../contexts/AuthContext", () => ({
@@ -90,7 +94,7 @@ vi.mock("../../services/apis/shared/GovernanceAPIs", () => ({
     getMyPenaltiesPaged: (...args: unknown[]) => mockGetMyPenaltiesPaged(...args),
     getAdminComplaints: (...args: unknown[]) => mockGetAdminComplaints(...args),
     getTenantPenaltyTargets: (...args: unknown[]) => mockGetTenantPenaltyTargets(...args),
-    issueBan: vi.fn(),
+    issueBan: (...args: unknown[]) => mockIssueBan(...args),
     createPenalty: vi.fn(),
     liftBan: vi.fn(),
   },
@@ -121,6 +125,7 @@ vi.mock("../../services/apis/shared/LeaseAPIs", () => ({
 vi.mock("../../services/apis/shared/UserAPIs", () => ({
   usersApi: {
     getAllUsers: (...args: unknown[]) => mockGetAllUsers(...args),
+    createAdmin: (...args: unknown[]) => mockCreateAdmin(...args),
   },
 }));
 
@@ -400,7 +405,7 @@ describe("Role Flows Regression", () => {
     expect(screen.queryByRole("button", { name: "Terminate Lease" })).toBeNull();
   });
 
-  it("Admin (AdminUsersPage): opens locked Penalty modal with direct financial panel and locked Ban modal", async () => {
+  it("Admin (AdminUsersPage): uses Create Admin modal only (no New Admin Page), hides Direct Deduction/notes, and locks Ban modal", async () => {
     mockAuthState.user = {
       userId: 99,
       fullName: "Admin User",
@@ -409,18 +414,29 @@ describe("Role Flows Regression", () => {
       role: "Admin",
     };
 
-    const tenantRow: UserListItem = {
+    const landlordRow: UserListItem = {
       userId: 10,
       fullName: "Mariam Ibrahim",
       userName: "mariam_ib",
       email: "mariam@example.com",
-      role: "Tenant",
+      role: "Landlord",
       isBanned: false,
       isPermanentBan: false,
       priorPenaltyCount: 1,
       nonBanPenaltyCount: 1,
     };
-    mockGetAllUsers.mockResolvedValueOnce(makePaged([tenantRow]));
+    mockGetAllUsers.mockResolvedValue(makePaged([landlordRow]));
+    mockCreateAdmin.mockResolvedValueOnce({
+      userId: 200,
+      fullName: "New Admin",
+      userName: "new_admin",
+      email: "new_admin@example.com",
+      role: "Admin",
+      isBanned: false,
+      isPermanentBan: false,
+      priorPenaltyCount: 0,
+      nonBanPenaltyCount: 0,
+    });
     mockGetAdminComplaints.mockResolvedValue(makePaged([]));
     mockGetTenantPenaltyTargets.mockResolvedValue({
       tenantId: 10,
@@ -431,14 +447,45 @@ describe("Role Flows Regression", () => {
 
     renderWithProviders(<AdminUsersPage />, ["/admin/users"]);
 
+    expect(await screen.findByTestId("open-create-admin-btn")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /New Admin Page/i })).toBeNull();
+
+    // Open Create Admin modal and submit
+    fireEvent.click(screen.getByTestId("open-create-admin-btn"));
+    fireEvent.change(await screen.findByLabelText(/First Name/i), { target: { value: "New" } });
+    fireEvent.change(screen.getByLabelText(/Last Name/i), { target: { value: "Admin" } });
+    fireEvent.change(screen.getByLabelText(/Username/i), { target: { value: "new_admin" } });
+    fireEvent.change(screen.getByLabelText(/^Email/i), {
+      target: { value: "new_admin@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText(/Password/i), { target: { value: "Password123!" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create Admin" }));
+
+    await waitFor(() => {
+      expect(mockCreateAdmin).toHaveBeenCalledWith(
+        expect.objectContaining({
+          fName: "New",
+          lName: "Admin",
+          userName: "new_admin",
+          email: "new_admin@example.com",
+          password: "Password123!",
+        })
+      );
+    });
+
     const penaltyBtn = await screen.findByRole("button", { name: "Penalty" });
     fireEvent.click(penaltyBtn);
 
     expect(await screen.findByTestId("penalty-locked-user-card")).toHaveTextContent(
       "Mariam Ibrahim"
     );
-    expect(screen.getByTestId("direct-financial-panel")).toBeInTheDocument();
+    expect(screen.getByTestId("direct-financial-panel")).toHaveTextContent(
+      "Allowed amount range: 0.01 – 1,000,000 EGP."
+    );
     expect(screen.queryByRole("button", { name: "Issue Penalty Only" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Deduction/i })).toBeNull();
+    expect(screen.queryByText(/Strict Accounting Separation/i)).toBeNull();
+    expect(screen.queryByText(/Zero-amount/i)).toBeNull();
 
     // Close Penalty modal
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
@@ -449,5 +496,88 @@ describe("Role Flows Regression", () => {
     // Open Ban modal
     fireEvent.click(screen.getByRole("button", { name: "Ban" }));
     expect(await screen.findByTestId("ban-locked-user-card")).toHaveTextContent("Mariam Ibrahim");
+  });
+
+  it("Admin (AdminComplaintsQueuePage): Impose Penalty replaces Penalty Record Only with Ban and calls issueBan", async () => {
+    mockAuthState.user = {
+      userId: 99,
+      fullName: "Admin User",
+      userName: "admin_user",
+      email: "admin@example.com",
+      role: "Admin",
+    };
+
+    const complaint: ComplaintItem = {
+      complaintId: 77,
+      leaseId: 100,
+      propertyId: 50,
+      propertyAddress: "10 Nile St, Maadi",
+      district: "Maadi",
+      leaseStartDate: "2026-01-01",
+      leaseEndDate: "2027-01-01",
+      tenantId: 10,
+      tenantName: "Mariam Ibrahim",
+      tenantUserName: "mariam_ib",
+      landlordId: 20,
+      landlordName: "Ahmed Hassan",
+      landlordUserName: "ahmed_h",
+      filedBy: "Tenant",
+      filedByUserId: 10,
+      filedByName: "Mariam Ibrahim",
+      againstUserId: 20,
+      againstName: "Ahmed Hassan",
+      againstRole: "Landlord",
+      description: "Ignored heating repair",
+      status: "Open",
+      createdAt: "2026-12-01T10:00:00Z",
+      penaltyCount: 0,
+    };
+
+    mockGetAdminComplaints.mockResolvedValueOnce(makePaged([complaint]));
+    mockGetAllUsers.mockResolvedValueOnce(
+      makePaged([
+        {
+          userId: 20,
+          fullName: "Ahmed Hassan",
+          userName: "ahmed_h",
+          email: "ahmed@example.com",
+          role: "Landlord",
+          isBanned: false,
+          isPermanentBan: false,
+          priorPenaltyCount: 2,
+          nonBanPenaltyCount: 2,
+        },
+      ])
+    );
+    mockIssueBan.mockResolvedValueOnce({ penaltyId: 999 });
+
+    renderWithProviders(<AdminComplaintsQueuePage />, ["/admin/complaints"]);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Impose Penalty" }));
+    expect(
+      await screen.findByRole("button", { name: "Penalty with Financial Action" })
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ban" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Penalty Record Only/i })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Ban" }));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Confirm Temporary Ban" })).not.toBeDisabled();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Permanent Ban" }));
+    fireEvent.change(screen.getByLabelText(/Description \/ Reason/i), {
+      target: { value: "Escalated complaint ban" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm Permanent Ban" }));
+
+    await waitFor(() => {
+      expect(mockIssueBan).toHaveBeenCalledWith({
+        userId: 20,
+        isPermanentBan: true,
+        banEndAt: null,
+        reason: "Escalated complaint ban",
+        complaintId: 77,
+      });
+    });
   });
 });

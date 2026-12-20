@@ -15,7 +15,7 @@
 | **Public (Unauthenticated)** | Landing & Browse pages | Search available properties, view property details/amenities/reviews, self-register as **Tenant or Landlord** (Gmail 6-digit OTP), log in |
 | **Tenant** | Gmail OTP sign-up + Login | Browse properties, schedule viewings, apply/withdraw applications, view leases & manage co-occupants, view & pay invoices, report/track/close maintenance, view move-out inspection settlements, submit/delete property & landlord reviews, browse service catalog (read-only), file complaints, view own penalties/ban status |
 | **Landlord** | Gmail OTP sign-up + Login | Manage properties & amenities, manage viewings, decide (approve/reject) rental applications, view current/past tenants & co-occupants, track rent payments & overdue balances, manage & resolve maintenance requests (internal service order or external repair into Expenses), manage move-out inspections & deposit settlements, place service orders from catalog, manage manual Landlord expenses & financial summary, view reviews & rate tenants, file complaints, view own penalties |
-| **Admin** | Login (seeded Admin; creates other Admins via app) | Manage users & lift active bans, create **Admin** accounts (`CreateAdminModal` / `AdminCreateAdminPage`), moderate/approve/reject/force-delist property listings, view flagged properties, manage standardized amenities, browse/update/terminate active platform leases, oversee viewings & maintenance, audit invoices & payment statuses (including marking payments `Refunded`), manage complaints, impose direct or complaint-based **positive-amount** penalties (`Addition`/`Deduction`) on Tenants or Landlords (including complaint-linked `DecreaseTenantInvoice`, `LandlordExpense`, and `AddTenantInvoice`), issue & lift temporary/permanent Bans, manage service packages, view all Managerial (M1–M10) & Detailed (D1–D4) GUI reports with CSV export |
+| **Admin** | Login (seeded Admin; creates other Admins via app) | Manage users & lift active bans, create **Admin** accounts (`CreateAdminModal`), moderate/approve/reject/force-delist property listings, view flagged properties, manage standardized amenities, browse/update/terminate active platform leases, oversee viewings & maintenance, audit invoices & payment statuses (including marking payments `Refunded`), manage complaints, impose direct **positive-amount** (`Addition`) penalties or complaint-based penalties (`Addition`/`Deduction` with financial action, or `Ban`) on Tenants or Landlords, issue & lift temporary/permanent Bans, manage service packages, view all Managerial (M1–M10) & Detailed (D1–D4) GUI reports with CSV export |
 
 ### 1.2 Non-Negotiable Business Rules Enforced in Backend & Frontend
 1. **Direct or Complaint-Based Penalties (`CK_Penalty_Amount_ByType`):** Admins can penalize either a Tenant or a Landlord with **or without** an associated complaint. All `Addition` / `Deduction` penalties **strictly require `Amount >= 0.01` (`0.01..1,000,000 EGP`)**; `Amount = 0` is reserved strictly for `Ban` records.
@@ -268,7 +268,7 @@ Every screen, modal, table, chart, and form across `frontend/src/` enforces the 
 - `ProfilePage` (T,L,A): edit personal details (`userName` read-only) and view computed full name/age/ban details.
 - `BannedAccountPage` (P/T/L): permanent/temporary ban notice, `reason`, `Ban_End_At`, and logout button.
 - `AdminUsersPage` (A): searchable table with Role & Ban Status filters, non-ban penalty count, and row actions (`View`, `Ban` / `Lift Ban`, `Penalty` — both Ban and Penalty lock the target user and filter complaints strictly to that user).
-- `CreateAdminModal` & `AdminCreateAdminPage` (A): Admin-only account creation (no role selector).
+- `CreateAdminModal` (A): Admin-only account creation directly from User Directory (no role selector, no standalone page).
 
 ---
 
@@ -468,7 +468,7 @@ Every screen, modal, table, chart, and form across `frontend/src/` enforces the 
 **Frontend Pages & User Flows:**
 - `FileComplaintModal` (T,L) & shared `MyComplaintsAndPenaltiesPage.tsx` (T,L — `view="complaints" | "penalties"` with server-side `FiledByMe` / `FiledAgainstMe` tab pagination).
 - `AdminComplaintsPage` / `ComplaintQueueCard` (A): status transitions + `Impose Penalty` & `Ban User` shortcuts.
-- `AdminPenaltiesPage` & `IssuePenaltyModal` (A): locked target user when opened from User Directory; user-scoped complaint dropdown; Direct mode always requires `Amount >= 0.01` (`Addition`/`Deduction`); Complaint-linked mode offers `Penalty with Financial Action` vs `Penalty Record Only` (both requiring `Amount >= 0.01`).
+- `AdminPenaltiesPage` & `IssuePenaltyModal` (A): locked target user when opened from User Directory; user-scoped complaint dropdown; Direct mode issues `Addition` penalties (`0.01 – 1,000,000 EGP`); Complaint-linked mode offers `Penalty with Financial Action` vs `Ban` (delegating to `POST /api/admin/bans` with prior non-ban penalty eligibility check).
 - `AdminBansPage` & `IssueBanModal` (A): locked target user when opened from User Directory; user-scoped complaint dropdown; prior non-ban penalty prerequisite enforcement; UTC ISO serialization for temporary ban expiry (`banEndAt`).
 
 ---
@@ -618,7 +618,7 @@ Every member owns a strictly equal vertical slice combining **Backend Controller
 | **API Endpoints (Implemented)** | Auth, Users, AdminUsers, Complaints, Penalties, Bans | Properties, Landlord/AdminProperties, Amenities, Viewings, Landlord/AdminViewings, Reviews, Reports M1–M5/D1 | Applications, LandlordApplications, Leases, AdminLeases, LandlordTenants, Invoices, Payments, AdminInvoices, Reports M6–M10/D2 | Maintenance, Inspections, ServiceCatalog, ServiceOrders, LandlordExpenses, Reports D3/D4 | **145 actions / 149 routes (28 controllers)** |
 | **Backend Services / Jobs** | `Auth`, `User`, `Token`, `Complaint`, `Penalty`, `Ban`, `BanExpiryJob`, `NotificationWorker` | `Property`, `Amenity`, `Viewing`, `ViewingJob`, `Review`, `ManagerialReportService` (M1–M5) | `Application`, `Lease`, `LandlordTenantDirectory`, `LeaseJob`, `TenantInvoice`, `Payment`, `AdminInvoice`, `ManagerialReportService` (M6–M10) | `Maintenance`, `Inspection`, `DepositSettlement`, `ServiceCatalog`, `ServiceOrder`, `LandlordExpense`, `DetailedReportService` (D1–D4) | **31 services/jobs** |
 | **Stored Procedures / Views** | `sp_Refresh_Expired_Bans` | `sp_Property_Search` + `vw_Property_Complaint_Count` + 3 Rating Views | `sp_Tenant_GetInvoices` + `sp_Application_Approve` | `sp_Landlord_GetFinancialSummary` + `sp_Maintenance_RecordCost` + `sp_Inspection_FinalizeDeposit` | **7 SPs + 4 Views + 3 Triggers** |
-| **Frontend Pages / Modals** | Auth, Profile, Admin Users, Complaints, Penalties, Bans | Landing, Properties, Amenities, Viewings, Reviews, Admin Reports (M1–M5, D1) | Applications, Shared Leases, Tenants, Invoices, Payments, Landlord Reports (D2), Admin Reports (M6–M10) | Maintenance, Inspections, Marketplace, Orders, Expenses, Admin Detailed Reports (D3, D4), Landlord Reports (D3) | **54 pages + 12 modals** |
+| **Frontend Pages / Modals** | Auth, Profile, Admin Users, Complaints, Penalties, Bans | Landing, Properties, Amenities, Viewings, Reviews, Admin Reports (M1–M5, D1) | Applications, Shared Leases, Tenants, Invoices, Payments, Landlord Reports (D2), Admin Reports (M6–M10) | Maintenance, Inspections, Marketplace, Orders, Expenses, Admin Detailed Reports (D3, D4), Landlord Reports (D3) | **53 pages + 12 modals** |
 | **Submission Deliverables** | Schema Report + Cover Page Template | GUI Usability Audit (Zero IDs) + Swagger/API Docs | `ID.txt` + Workload Document + Demo Script | E2E Integration Testing + Final Submission Package & README | **Balanced** |
 
 ---
@@ -645,7 +645,7 @@ Every member owns a strictly equal vertical slice combining **Backend Controller
 - **Frontend Ownership:**
   - Shared UI: `src/components/common/DataTable.tsx`, `src/components/card/StatCard.tsx`
   - Pages: `src/pages/landing/*`, `src/pages/admin/{properties,amenities,viewings,reports}/*`, `src/pages/landlord/{properties,viewings,reviews}/*`, `src/pages/tenant/{viewings,reviews}/*` (`AdminManagerialReportsPage` M1–M5 & `AdminDetailedReportsPage` D1)
-- **Submission Deliverables:** Cross-app GUI Usability & Operation-Oriented Audit (verifying zero raw IDs shown to users and consistent naming across all 54 pages + 12 modals) + API Swagger/Postman collection export.
+- **Submission Deliverables:** Cross-app GUI Usability & Operation-Oriented Audit (verifying zero raw IDs shown to users and consistent naming across all 53 pages + 12 modals) + API Swagger/Postman collection export.
 
 #### Member 3 — Rental Applications, Leases, Co-Occupants, Tenant Billing & Reports Part B
 - **Backend Ownership:**
@@ -730,8 +730,8 @@ This checklist maps **100%** of the official `DB_Project.pdf` evaluation criteri
 | **User Support** | 5% | Multiple user types supported | 3 authenticated roles (`Tenant`, `Landlord`, `Admin`) + Public browsing | M1 |
 | | | No hardcoded passwords; stored in DB; encrypted recommended | PBKDF2-HMAC-SHA512 hashed passwords via `PasswordHasher<User>` stored in `Users.Password` (plaintext fallback removed) | M1 |
 | | | Individual username & password; Sign Up, Login, Logout, Change Password | Full Auth module (`RegisterPage`, `LoginPage`, Logout token revocation, `ChangePasswordPage`) | M1 |
-| | | First Admin created manually & can change password; Admin creates other Admins through app | Seeded Admin changes password via `ChangePasswordPage`; `POST /api/users/admin` & `POST /api/admin/users/admin` + `CreateAdminModal` / `AdminCreateAdminPage` create additional **Admin** accounts (Tenants & Landlords self-register via Gmail OTP) | M1 |
-| **System Functionality** | 50% | Comprehensive features for all user types; NO direct DB access after completion | 145 actions / 149 routes across 28 controllers + 54 React pages & 12 modals covering all 25 EER entities end-to-end | All |
+| | | First Admin created manually & can change password; Admin creates other Admins through app | Seeded Admin changes password via `ChangePasswordPage`; `POST /api/users/admin` & `POST /api/admin/users/admin` + `CreateAdminModal` create additional **Admin** accounts (Tenants & Landlords self-register via Gmail OTP) | M1 |
+| **System Functionality** | 50% | Comprehensive features for all user types; NO direct DB access after completion | 145 actions / 149 routes across 28 controllers + 53 React pages & 12 modals covering all 25 EER entities end-to-end | All |
 | | | **At least 5 Stored Procedures used in the app (3 simple + 2 complex)** | **7 Stored Procedures + 4 Database Views + 3 Triggers** deployed via `Database/Sync_All_Stored_Procedures.sql` & EF Core migrations (`sp_Property_Search`, `sp_Tenant_GetInvoices`, `sp_Landlord_GetFinancialSummary`, `sp_Application_Approve`, `sp_Maintenance_RecordCost`, `sp_Inspection_FinalizeDeposit`, `sp_Refresh_Expired_Bans`) | M2, M3, M4 |
 | **Reporting Facility** | 10% | **At least 8 Managerial statistical reports** (numeric stats: min, max, avg, count, sum) rendered in GUI | **10 Managerial Reports (M1–M10)** computed via EF Core LINQ (`ManagerialReportService`) and rendered live in `AdminManagerialReportsPage` with KPI cards, Recharts visuals & server-side CSV export | M2 (M1–M5), M3 (M6–M10) |
 | | | **At least 3 Detailed statistical reports** (tabular with group-by, sorting, filtering) rendered in GUI | **4 Detailed Reports (D1–D4)** computed via EF Core LINQ (`DetailedReportService`) and rendered live in `DataTable` with group-by, sorting, filtering & server-side CSV export | M2 (D1), M3 (D2), M4 (D3–D4) |
@@ -745,7 +745,7 @@ This checklist maps **100%** of the official `DB_Project.pdf` evaluation criteri
 
 ### Pre-Submission Verification Checklist
 - [ ] All 4 team members can log in as Tenant, Landlord, and Admin using real PBKDF2 hashed passwords; pasting a raw DB hash string is rejected.
-- [ ] Admin can create a new Admin directly from the UI (`CreateAdminModal` / `AdminCreateAdminPage`); Landlords & Tenants self-register via Gmail 6-digit OTP.
+- [ ] Admin can create a new Admin directly from the UI (`CreateAdminModal`); Landlords & Tenants self-register via Gmail 6-digit OTP.
 - [ ] Admin can issue a **Direct Penalty** (without a complaint, `Amount >= 0.01` per `CK_Penalty_Amount_ByType`) on both a Tenant (standalone `Penalty` row with `InvoiceId = null`) and a Landlord (records read-only Landlord Expense `Category = "Penalty"` on `Addition`) via EF Core transactions.
 - [ ] Admin can **Ban** a Tenant or Landlord (temporary with UTC ISO `Ban_End_At` or permanent) **only if they have ≥ 1 prior non-ban `Penalty`**, atomically writing `Penalty(Type='Ban', Amount=0, Ban_Status='Active')` and updating `Users(Is_Banned=1, Is_Permanent_Ban, Ban_End_At)`.
 - [ ] Login verifies credentials **first** (`401` on bad password), blocks permanent bans (`USER_BANNED_PERMANENT`) and active temporary bans (`USER_BANNED_TEMPORARY` showing `Ban_End_At`), and **auto-unbans expired temporary bans** both on-demand (login & `BanCheckMiddleware`) and via `BanExpiryBackgroundService`.
@@ -763,6 +763,6 @@ This checklist maps **100%** of the official `DB_Project.pdf` evaluation criteri
 
 1. **Completed Code Deliverables (Batches 1–6):**
    - **Backend:** All 28 controllers (145 actions / 149 routes), 31 services/workers, DataAnnotations + custom attributes validation, `GlobalExceptionHandler`, `BanCheckMiddleware`, 7 Stored Procedures (`Database/Sync_All_Stored_Procedures.sql`), 4 database views (including `vw_Property_Complaint_Count`), 3 triggers, and all 14 GUI reports (M1–M10 + D1–D4) with server-side CSV export are **implemented and aligned to live `db86726`**.
-   - **Frontend:** All 54 pages + 12 modals across Public, Tenant, Landlord, and Admin roles with TanStack Query, RHF + Zod schemas, CSS Modules + Light Theme design tokens, Recharts visuals, Skeleton loading system, and Vitest test suites are **implemented and verified**.
+   - **Frontend:** All 53 pages + 12 modals across Public, Tenant, Landlord, and Admin roles with TanStack Query, RHF + Zod schemas, CSS Modules + Light Theme design tokens, Recharts visuals, Skeleton loading system, and Vitest test suites are **implemented and verified**.
 2. **External University Submission Deliverables (Not in Git Root):**
    - Prepare final `ID.txt`, formal Workload Distribution Document, Database Schema Report (with official Cairo University cover page & EER/relational diagrams), and Live Demo Script.

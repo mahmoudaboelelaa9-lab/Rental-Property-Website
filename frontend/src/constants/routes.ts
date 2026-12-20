@@ -71,6 +71,5 @@ export const ROUTES = {
     PENALTIES: "/admin/penalties",
     BANS: "/admin/bans",
     USERS: "/admin/users",
-    USERS_NEW: "/admin/users/new",
   },
 } as const;

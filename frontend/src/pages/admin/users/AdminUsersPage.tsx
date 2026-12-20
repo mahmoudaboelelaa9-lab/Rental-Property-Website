@@ -1,5 +1,4 @@
 import React, { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
 import { useAuth } from "../../../contexts/AuthContext";
 import { EmptyState } from "../../../components/common/EmptyState";
 import { ErrorState } from "../../../components/common/ErrorState";
@@ -8,7 +7,6 @@ import { Pagination } from "../../../components/common/Pagination";
 import { ConfirmModal } from "../../../components/modal/ConfirmModal";
 import { TableSkeleton } from "../../../components/skeleton";
 import { DEFAULT_ADMIN_PAGE_SIZE } from "../../../constants/pagination";
-import { ROUTES } from "../../../constants/routes";
 import { USER_ROLES } from "../../../constants/statuses";
 import { useAuthQuery } from "../../../hooks/useAuthQuery";
 import { useToast } from "../../../hooks/useToast";
@@ -95,9 +93,6 @@ export const AdminUsersPage: React.FC = () => {
           >
             + Create Admin
           </button>
-          <Link to={ROUTES.ADMIN.USERS_NEW} className="btn btn-outline">
-            New Admin Page
-          </Link>
         </div>
       </div>
 

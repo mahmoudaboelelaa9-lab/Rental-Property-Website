@@ -8,6 +8,7 @@ import { FormSkeleton, InlineSpinner, Skeleton } from "../../../../components/sk
 import { StatusBadge } from "../../../../components/StatusBadge";
 import { MAX_NUMERIC_VALUE } from "../../../../constants/validation";
 import {
+  fetchComplaintParticipants,
   useAdminUsersPicker,
   useUserInvolvedComplaints,
 } from "../../../../hooks/useAdminUsersPicker";
@@ -19,6 +20,7 @@ import {
   validatePenaltySubmission,
 } from "../../../../schemas/governanceSchemas";
 import { getErrorMessage } from "../../../../utils/ErrorHandling";
+import { isUserCurrentlyBanned } from "../../../../utils/userStatus";
 import { blockInvalidNumericKeys } from "../../../../utils/validation";
 import { governanceApi } from "../../../../services/apis/shared/GovernanceAPIs";
 import type {
@@ -49,6 +51,23 @@ function toLocalIsoDate(offsetDays = 0): string {
   const m = String(d.getMonth() + 1).padStart(2, "0");
   const day = String(d.getDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
+}
+
+function getMinLocalDateTimeStr(): string {
+  const future = new Date(Date.now() + 2 * 60_000);
+  const y = future.getFullYear();
+  const m = String(future.getMonth() + 1).padStart(2, "0");
+  const d = String(future.getDate()).padStart(2, "0");
+  const hh = String(future.getHours()).padStart(2, "0");
+  const mm = String(future.getMinutes()).padStart(2, "0");
+  return `${y}-${m}-${d}T${hh}:${mm}`;
+}
+
+function isFutureLocalDateTime(value: string): boolean {
+  const parsedEnd = value.trim() ? new Date(value) : null;
+  return Boolean(
+    parsedEnd && !Number.isNaN(parsedEnd.getTime()) && parsedEnd.getTime() > Date.now()
+  );
 }
 
 function matchesMultiToken(query: string, fields: Array<string | null | undefined>): boolean {
@@ -98,16 +117,15 @@ const IssuePenaltyContent: React.FC<{
   const [recipientFilter, setRecipientFilter] = useState("");
   const [pinnedRecipient, setPinnedRecipient] = useState<UserListItem | null>(null);
 
-  // Penalty scope (Complaint-linked only: With Financial Action vs Record Only; both require Amount > 0)
-  const [hasFinancialAction, setHasFinancialAction] = useState(true);
+  // Penalty scope (Complaint-linked only: With Financial Action vs Ban)
+  const [penaltyScope, setPenaltyScope] = useState<"financial" | "ban">("financial");
+  const [isPermanentBan, setIsPermanentBan] = useState(false);
+  const [banEndAt, setBanEndAt] = useState("");
 
   // Complaint-linked Case 1 (target = Landlord): mutually exclusive financial action
   const [landlordFinancialChoice, setLandlordFinancialChoice] = useState<
     "DecreaseTenantInvoice" | "LandlordExpense"
   >("DecreaseTenantInvoice");
-
-  // Direct penalty (only when hasFinancialAction === true and no complaint selected)
-  const [directPenaltyType, setDirectPenaltyType] = useState<"Addition" | "Deduction">("Addition");
 
   // Shared single Amount + target invoice + due date
   const [selectedInvoiceId, setSelectedInvoiceId] = useState("");
@@ -207,11 +225,13 @@ const IssuePenaltyContent: React.FC<{
   const isTenantTarget = selectedParty?.role === "Tenant";
 
   // Resolve effective API action strictly by target user role
+  const isBanScope = Boolean(activeComplaint && penaltyScope === "ban");
+
   const effectiveInvoiceAction: PenaltyInvoiceAction = useMemo(() => {
-    if (!hasFinancialAction || !activeComplaint || !selectedParty) return "None";
+    if (penaltyScope !== "financial" || !activeComplaint || !selectedParty) return "None";
     if (selectedParty.role === "Landlord") return landlordFinancialChoice;
     return "AddTenantInvoice";
-  }, [hasFinancialAction, activeComplaint, selectedParty, landlordFinancialChoice]);
+  }, [penaltyScope, activeComplaint, selectedParty, landlordFinancialChoice]);
 
   const complaintTenantId = activeComplaint && isLandlordTarget ? activeComplaint.tenantId : null;
 
@@ -220,10 +240,59 @@ const IssuePenaltyContent: React.FC<{
     queryFn: ({ signal }) => governanceApi.getTenantPenaltyTargets(complaintTenantId!, signal),
     enabled: Boolean(
       complaintTenantId &&
-        hasFinancialAction &&
+        penaltyScope === "financial" &&
         effectiveInvoiceAction === "DecreaseTenantInvoice"
     ),
   });
+
+  const accusedEligibilityQuery = useQuery({
+    queryKey: [
+      "governance",
+      "penalty-modal-ban-eligibility",
+      preselectedComplaint?.complaintId ?? "none",
+      lockedAccused?.userId ?? "none",
+    ],
+    queryFn: ({ signal }) =>
+      fetchComplaintParticipants(
+        [lockedAccused!.userName || lockedAccused!.fullName],
+        new Set([lockedAccused!.userId]),
+        signal
+      ),
+    enabled: Boolean(isLockedToComplaint && lockedAccused && penaltyScope === "ban"),
+  });
+
+  const banTargetUser = useMemo<UserListItem | null>(() => {
+    if (isLockedToComplaint) {
+      return (
+        (accusedEligibilityQuery.data ?? []).find((u) => u.userId === lockedAccused?.userId) ?? null
+      );
+    }
+    if (isLockedToUser && lockedUser) {
+      return lockedUser;
+    }
+    return users.find((u) => String(u.userId) === recipientUserId) ?? null;
+  }, [
+    isLockedToComplaint,
+    accusedEligibilityQuery.data,
+    lockedAccused,
+    isLockedToUser,
+    lockedUser,
+    users,
+    recipientUserId,
+  ]);
+
+  const banEligibilityLoading = Boolean(
+    isBanScope && isLockedToComplaint && accusedEligibilityQuery.isPending
+  );
+  const banEligibilityError = Boolean(
+    isBanScope && isLockedToComplaint && accusedEligibilityQuery.isError
+  );
+  const lacksPriorPenalty = Boolean(
+    isBanScope && banTargetUser && banTargetUser.priorPenaltyCount < 1
+  );
+  const alreadyBanned = Boolean(
+    isBanScope && banTargetUser && isUserCurrentlyBanned(banTargetUser)
+  );
 
   const unpaidInvoices = useMemo(
     () =>
@@ -241,7 +310,7 @@ const IssuePenaltyContent: React.FC<{
   const parsedAmount = amountInput.trim() === "" ? null : Number(amountInput);
 
   const amountExceedsBalance = Boolean(
-    hasFinancialAction &&
+    penaltyScope === "financial" &&
       effectiveInvoiceAction === "DecreaseTenantInvoice" &&
       selectedInvoice &&
       parsedAmount != null &&
@@ -250,14 +319,16 @@ const IssuePenaltyContent: React.FC<{
   );
 
   const dueDateInPast = Boolean(
-    hasFinancialAction &&
+    penaltyScope === "financial" &&
       effectiveInvoiceAction === "AddTenantInvoice" &&
       newInvoiceDueDate &&
       newInvoiceDueDate < todayIso
   );
 
   const resetFinancialState = () => {
-    setHasFinancialAction(true);
+    setPenaltyScope("financial");
+    setIsPermanentBan(false);
+    setBanEndAt("");
     setLandlordFinancialChoice("DecreaseTenantInvoice");
     setSelectedInvoiceId("");
     setAmountInput("");
@@ -301,6 +372,42 @@ const IssuePenaltyContent: React.FC<{
       resolvedComplaintId = parsedComplaintId;
     }
 
+    if (isBanScope) {
+      if (lacksPriorPenalty) {
+        setServerError(
+          "Requires at least 1 prior non-ban penalty before banning — issue a financial penalty first."
+        );
+        return;
+      }
+      if (alreadyBanned) {
+        setServerError("This user already has an active ban.");
+        return;
+      }
+      if (!isPermanentBan && !isFutureLocalDateTime(banEndAt)) {
+        setServerError("Temporary ban expiration must be a valid future date and time.");
+        return;
+      }
+
+      try {
+        await governanceApi.issueBan({
+          userId: parsedRecipientId,
+          isPermanentBan,
+          banEndAt: isPermanentBan ? null : new Date(banEndAt).toISOString(),
+          reason: values.reason.trim(),
+          complaintId: resolvedComplaintId,
+        });
+        await queryClient.invalidateQueries({
+          predicate: (q) => q.queryKey.includes("governance") || q.queryKey.includes("users"),
+        });
+        toast.success(`Ban applied to ${selectedParty.fullName}.`);
+        onCreated();
+        onClose();
+      } catch (err) {
+        setServerError(getErrorMessage(err, "Failed to issue ban."));
+      }
+      return;
+    }
+
     const submittedAmount = parsedAmount;
     const isComplaintLinked = Boolean(activeComplaint);
 
@@ -308,7 +415,7 @@ const IssuePenaltyContent: React.FC<{
       isComplaintLinked,
       complaintFiledBy: activeComplaint?.filedBy ?? null,
       targetRole: selectedParty.role,
-      hasFinancialAction: isComplaintLinked ? hasFinancialAction : true,
+      hasFinancialAction: true,
       invoiceAction: effectiveInvoiceAction,
       amount: submittedAmount,
       targetInvoiceId: selectedInvoiceId ? Number(selectedInvoiceId) : null,
@@ -323,8 +430,8 @@ const IssuePenaltyContent: React.FC<{
       return;
     }
 
-    const resolvedType: "Addition" | "Deduction" = !isComplaintLinked || !hasFinancialAction
-      ? directPenaltyType
+    const resolvedType: "Addition" | "Deduction" = !isComplaintLinked
+      ? "Addition"
       : effectiveInvoiceAction === "DecreaseTenantInvoice"
         ? "Deduction"
         : "Addition";
@@ -357,14 +464,12 @@ const IssuePenaltyContent: React.FC<{
 
       const formattedAmount = (submittedAmount ?? 0).toLocaleString();
       const successMessage = !isComplaintLinked
-        ? `${resolvedType} penalty (${formattedAmount} EGP) issued to ${selectedParty.fullName}.`
-        : !hasFinancialAction
-          ? `${resolvedType} penalty (${formattedAmount} EGP) recorded for ${selectedParty.fullName}.`
-          : effectiveInvoiceAction === "DecreaseTenantInvoice"
-            ? `Penalty issued to ${selectedParty.fullName} and tenant invoice decreased by ${formattedAmount} EGP.`
-            : effectiveInvoiceAction === "LandlordExpense"
-              ? `Penalty issued to ${selectedParty.fullName} and ${formattedAmount} EGP logged under Landlord Expenses (Other).`
-              : `Penalty issued to ${selectedParty.fullName} and new ${formattedAmount} EGP invoice added.`;
+        ? `Penalty (${formattedAmount} EGP) issued to ${selectedParty.fullName}.`
+        : effectiveInvoiceAction === "DecreaseTenantInvoice"
+          ? `Penalty issued to ${selectedParty.fullName} and tenant invoice decreased by ${formattedAmount} EGP.`
+          : effectiveInvoiceAction === "LandlordExpense"
+            ? `Penalty issued to ${selectedParty.fullName} and ${formattedAmount} EGP logged under Landlord Expenses (Other).`
+            : `Penalty issued to ${selectedParty.fullName} and new ${formattedAmount} EGP invoice added.`;
 
       toast.success(successMessage);
       onCreated();
@@ -396,29 +501,39 @@ const IssuePenaltyContent: React.FC<{
     (complaintsQuery.isPending || (complaintsQuery.isFetching && allComplaints.length === 0));
 
   const maxAmount =
-    hasFinancialAction && effectiveInvoiceAction === "DecreaseTenantInvoice" && selectedInvoice
+    penaltyScope === "financial" &&
+    effectiveInvoiceAction === "DecreaseTenantInvoice" &&
+    selectedInvoice
       ? Math.min(selectedInvoice.balanceDue, MAX_NUMERIC_VALUE)
       : MAX_NUMERIC_VALUE;
 
   const submitLabel = !activeComplaint
-    ? `Issue ${directPenaltyType} Penalty`
-    : !hasFinancialAction
-      ? "Issue Penalty Record"
+    ? "Issue Penalty"
+    : isBanScope
+      ? isPermanentBan
+        ? "Confirm Permanent Ban"
+        : "Confirm Temporary Ban"
       : effectiveInvoiceAction === "DecreaseTenantInvoice"
         ? "Issue Penalty & Decrease Invoice"
         : effectiveInvoiceAction === "LandlordExpense"
           ? "Issue Penalty & Charge Landlord"
           : "Issue Penalty & Add Invoice";
 
-  const disableSubmit =
-    isSubmitting ||
-    !selectedParty ||
-    amountExceedsBalance ||
-    dueDateInPast ||
-    (hasFinancialAction &&
-      effectiveInvoiceAction === "DecreaseTenantInvoice" &&
-      !tenantTargetsQuery.isPending &&
-      unpaidInvoices.length === 0);
+  const disableSubmit = isBanScope
+    ? isSubmitting ||
+      !selectedParty ||
+      banEligibilityLoading ||
+      banEligibilityError ||
+      lacksPriorPenalty ||
+      alreadyBanned
+    : isSubmitting ||
+      !selectedParty ||
+      amountExceedsBalance ||
+      dueDateInPast ||
+      (Boolean(activeComplaint) &&
+        effectiveInvoiceAction === "DecreaseTenantInvoice" &&
+        !tenantTargetsQuery.isPending &&
+        unpaidInvoices.length === 0);
 
   return (
     <>
@@ -455,7 +570,7 @@ const IssuePenaltyContent: React.FC<{
           onLoadMoreUsers={usersPicker.loadMore}
         />
 
-        {/* Complaint-linked Penalty Scope: With Financial Action vs. Penalty Record Only (both require Amount > 0) */}
+        {/* Complaint-linked Penalty Scope: With Financial Action vs. Ban */}
         {activeComplaint && selectedParty && (
           <div>
             <span style={{ display: "block", marginBottom: "0.35rem", fontWeight: 600 }}>
@@ -464,9 +579,9 @@ const IssuePenaltyContent: React.FC<{
             <div className="role-toggle" data-testid="penalty-scope-toggle">
               <button
                 type="button"
-                className={`role-option ${hasFinancialAction ? "active" : ""}`}
+                className={`role-option ${penaltyScope === "financial" ? "active" : ""}`}
                 onClick={() => {
-                  setHasFinancialAction(true);
+                  setPenaltyScope("financial");
                   setServerError("");
                 }}
               >
@@ -474,23 +589,23 @@ const IssuePenaltyContent: React.FC<{
               </button>
               <button
                 type="button"
-                className={`role-option ${!hasFinancialAction ? "active" : ""}`}
+                className={`role-option ${penaltyScope === "ban" ? "active" : ""}`}
                 onClick={() => {
-                  setHasFinancialAction(false);
+                  setPenaltyScope("ban");
                   setSelectedInvoiceId("");
                   setServerError("");
                 }}
               >
-                Penalty Record Only (No Invoice / Expense Action)
+                Ban
               </button>
             </div>
           </div>
         )}
 
-        {/* Complaint-linked Penalty Record Only (still requires positive amount per CK_Penalty_Amount_ByType) */}
-        {activeComplaint && !hasFinancialAction && selectedParty && (
+        {/* Complaint-linked Ban Action */}
+        {isBanScope && selectedParty && (
           <div
-            data-testid="penalty-only-notice"
+            data-testid="complaint-ban-panel"
             style={{
               padding: "0.9rem",
               borderRadius: "8px",
@@ -501,56 +616,85 @@ const IssuePenaltyContent: React.FC<{
               gap: "0.85rem",
             }}
           >
-            <div style={{ fontSize: "0.88rem" }}>
-              <strong>Record Only (No Invoice / Expense Action):</strong> Records this penalty on{" "}
-              <strong>{selectedParty.fullName}</strong>&apos;s account linked to this complaint
-              without creating or modifying any invoice or landlord expense. Zero-amount (0 EGP)
-              records are reserved strictly for Bans.
-            </div>
-
-            <div className="role-toggle">
-              <button
-                type="button"
-                className={`role-option ${directPenaltyType === "Addition" ? "active" : ""}`}
-                onClick={() => setDirectPenaltyType("Addition")}
-              >
-                Addition (Fine / Charge)
-              </button>
-              <button
-                type="button"
-                className={`role-option ${directPenaltyType === "Deduction" ? "active" : ""}`}
-                onClick={() => setDirectPenaltyType("Deduction")}
-              >
-                Deduction (Credit / Reduction)
-              </button>
-            </div>
-
-            <label htmlFor="penalty-unified-amount">
-              Amount (EGP) *
-              <input
-                id="penalty-unified-amount"
-                type="number"
-                min={0.01}
-                max={MAX_NUMERIC_VALUE}
-                step="0.01"
-                required
-                placeholder="Enter amount (0.01 – 1,000,000)"
-                value={amountInput}
-                onKeyDown={(e) => blockInvalidNumericKeys(e, true)}
-                onChange={(e) => {
-                  setAmountInput(e.target.value);
-                  setServerError("");
-                }}
+            {banEligibilityLoading ? (
+              <Skeleton width="100%" height={68} />
+            ) : banEligibilityError ? (
+              <ErrorState
+                error={accusedEligibilityQuery.error}
+                fallbackMessage="Failed to verify ban eligibility."
+                onRetry={() => void accusedEligibilityQuery.refetch()}
               />
-              <span className="field-hint">
-                Required (&gt; 0 EGP). Counts toward the Ban prerequisite.
-              </span>
-            </label>
+            ) : (
+              <>
+                {lacksPriorPenalty && (
+                  <div className="alert alert-warning" style={{ marginBottom: 0 }}>
+                    <strong>Ban Prerequisite Not Met:</strong>{" "}
+                    <strong>{selectedParty.fullName}</strong> has <strong>0</strong> prior non-ban
+                    penalties. Requires at least 1 prior non-ban penalty before banning — issue a
+                    financial penalty first.
+                  </div>
+                )}
+
+                {alreadyBanned && (
+                  <div className="alert alert-error" style={{ marginBottom: 0 }}>
+                    <strong>{selectedParty.fullName}</strong> already has an active ban.
+                  </div>
+                )}
+
+                <div className="role-toggle">
+                  <button
+                    type="button"
+                    className={`role-option ${!isPermanentBan ? "active" : ""}`}
+                    onClick={() => {
+                      setIsPermanentBan(false);
+                      setServerError("");
+                    }}
+                  >
+                    Temporary Ban (Auto-Expires)
+                  </button>
+                  <button
+                    type="button"
+                    className={`role-option ${isPermanentBan ? "active" : ""}`}
+                    onClick={() => {
+                      setIsPermanentBan(true);
+                      setBanEndAt("");
+                      setServerError("");
+                    }}
+                  >
+                    Permanent Ban
+                  </button>
+                </div>
+
+                {!isPermanentBan ? (
+                  <label htmlFor="penalty-ban-end-at">
+                    Ban Expires At (Local Date & Time) *
+                    <input
+                      id="penalty-ban-end-at"
+                      type="datetime-local"
+                      min={getMinLocalDateTimeStr()}
+                      value={banEndAt}
+                      onChange={(e) => {
+                        setBanEndAt(e.target.value);
+                        setServerError("");
+                      }}
+                    />
+                    <span className="field-hint">
+                      The account will be automatically restored once this time arrives.
+                    </span>
+                  </label>
+                ) : (
+                  <div className="alert alert-error" style={{ marginBottom: 0 }}>
+                    <strong>Permanent Ban Selected:</strong> This user will remain blocked
+                    indefinitely until an Administrator manually lifts the ban.
+                  </div>
+                )}
+              </>
+            )}
           </div>
         )}
 
         {/* Option B: Complaint-Linked Financial Action — Target = Landlord */}
-        {hasFinancialAction && activeComplaint && isLandlordTarget && (
+        {penaltyScope === "financial" && activeComplaint && isLandlordTarget && (
           <div
             data-testid="complaint-landlord-financial-panel"
             style={{
@@ -616,7 +760,7 @@ const IssuePenaltyContent: React.FC<{
                     <div className="alert alert-warning" style={{ marginBottom: 0 }}>
                       <strong>{activeComplaint.tenantName}</strong> has no unpaid or partially paid
                       invoices available to decrease. Switch to{" "}
-                      <strong>Add Charge on Landlord</strong> or <strong>Penalty Record Only</strong>.
+                      <strong>Add Charge on Landlord</strong> or <strong>Ban</strong>.
                     </div>
                   ) : (
                     <div
@@ -764,7 +908,7 @@ const IssuePenaltyContent: React.FC<{
         )}
 
         {/* Option B: Complaint-Linked Financial Action — Target = Tenant */}
-        {hasFinancialAction && activeComplaint && isTenantTarget && (
+        {penaltyScope === "financial" && activeComplaint && isTenantTarget && (
           <div
             data-testid="complaint-tenant-financial-panel"
             style={{
@@ -857,23 +1001,6 @@ const IssuePenaltyContent: React.FC<{
               gap: "0.85rem",
             }}
           >
-            <div className="role-toggle">
-              <button
-                type="button"
-                className={`role-option ${directPenaltyType === "Addition" ? "active" : ""}`}
-                onClick={() => setDirectPenaltyType("Addition")}
-              >
-                Addition (Fine / Charge)
-              </button>
-              <button
-                type="button"
-                className={`role-option ${directPenaltyType === "Deduction" ? "active" : ""}`}
-                onClick={() => setDirectPenaltyType("Deduction")}
-              >
-                Deduction (Credit / Reduction)
-              </button>
-            </div>
-
             <label htmlFor="penalty-unified-amount">
               Amount (EGP) *
               <input
@@ -892,17 +1019,9 @@ const IssuePenaltyContent: React.FC<{
                 }}
               />
               <span className="field-hint">
-                Zero-amount (0 EGP) records are reserved strictly for Bans. All penalties require an
-                amount greater than 0 EGP and count toward the Ban prerequisite.
+                Allowed amount range: 0.01 – {MAX_NUMERIC_VALUE.toLocaleString()} EGP.
               </span>
             </label>
-
-            {selectedParty.role === "Landlord" && directPenaltyType === "Addition" && (
-              <div className="alert alert-warning" style={{ marginBottom: 0 }}>
-                <strong>Strict Accounting Separation:</strong> Direct Landlord Addition penalties
-                are recorded under <strong>Landlord Expenses</strong> — never Invoices.
-              </div>
-            )}
           </div>
         )}
 
@@ -936,14 +1055,14 @@ const IssuePenaltyContent: React.FC<{
           <button
             type="submit"
             className={
-              hasFinancialAction && effectiveInvoiceAction !== "DecreaseTenantInvoice"
+              isBanScope || !activeComplaint || effectiveInvoiceAction !== "DecreaseTenantInvoice"
                 ? "btn btn-danger"
                 : "btn btn-primary"
             }
             disabled={disableSubmit}
           >
             {isSubmitting && <InlineSpinner />}
-            {isSubmitting ? "Issuing..." : submitLabel}
+            {isSubmitting ? (isBanScope ? "Banning..." : "Issuing...") : submitLabel}
           </button>
         </div>
       </form>

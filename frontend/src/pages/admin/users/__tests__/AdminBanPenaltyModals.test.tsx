@@ -302,8 +302,8 @@ describe("IssueBanModal", () => {
 });
 
 describe("IssuePenaltyModal", () => {
-  it("locks target user, shows direct positive-amount penalty controls without 0 EGP option, and supports FiledBy complaint scopes", async () => {
-    mockGetAdminComplaints.mockResolvedValueOnce(makePaged([]));
+  it("locks target user, removes Direct Deduction and removed notes, shows amount range, and submits Addition", async () => {
+    mockGetAdminComplaints.mockResolvedValue(makePaged([]));
 
     const onCreated = vi.fn();
     const { rerender, client } = renderWithQuery(
@@ -316,9 +316,14 @@ describe("IssuePenaltyModal", () => {
       await screen.findByText(/No complaints filed by or against this user/i)
     ).toBeInTheDocument();
 
-    // Direct penalty mode shows positive-amount controls immediately (no 0-EGP "Issue Penalty Only" toggle)
+    // Direct penalty mode removes Deduction toggle and removed notes, displays range
     expect(screen.queryByRole("button", { name: "Issue Penalty Only" })).toBeNull();
-    expect(screen.getByTestId("direct-financial-panel")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Deduction/i })).toBeNull();
+    expect(screen.queryByText(/Zero-amount/i)).toBeNull();
+    expect(screen.queryByText(/Strict Accounting Separation/i)).toBeNull();
+    expect(screen.getByTestId("direct-financial-panel")).toHaveTextContent(
+      "Allowed amount range: 0.01 – 1,000,000 EGP."
+    );
 
     // Rejects zero amount
     fireEvent.change(screen.getByLabelText(/Amount \(EGP\)/i), {
@@ -327,15 +332,15 @@ describe("IssuePenaltyModal", () => {
     fireEvent.change(screen.getByLabelText(/Description \/ Reason/i), {
       target: { value: "Direct fine penalty" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Issue Addition Penalty" }));
+    fireEvent.click(screen.getByRole("button", { name: "Issue Penalty" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/0\.01/);
     expect(mockCreatePenalty).not.toHaveBeenCalled();
 
-    // Submits positive direct penalty
+    // Submits positive direct Addition penalty
     fireEvent.change(screen.getByLabelText(/Amount \(EGP\)/i), {
       target: { value: "250" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Issue Addition Penalty" }));
+    fireEvent.click(screen.getByRole("button", { name: "Issue Penalty" }));
 
     await waitFor(() => {
       expect(mockCreatePenalty).toHaveBeenCalledWith(
@@ -350,24 +355,112 @@ describe("IssuePenaltyModal", () => {
       );
     });
 
-    // Re-open for Landlord with a FiledBy complaint and verify default financial action panel + record-only scope
-    mockGetAdminComplaints.mockResolvedValueOnce(
-      makePaged([
-        makeComplaint({
-          complaintId: 44,
-          description: "Damage dispute",
-          filedBy: "Landlord",
-          filedByUserId: 20,
-          againstUserId: 10,
-          involvementType: "FiledBy",
-          status: "Open",
-        }),
-      ])
-    );
-
+    // Re-open for Landlord directly (no complaint) and confirm Strict Accounting Separation note & Deduction are gone
     rerender(
       <QueryClientProvider client={client}>
         <IssuePenaltyModal open lockedUser={userB} onClose={vi.fn()} onCreated={onCreated} />
+      </QueryClientProvider>
+    );
+    expect(await screen.findByTestId("direct-financial-panel")).toHaveTextContent(
+      "Allowed amount range: 0.01 – 1,000,000 EGP."
+    );
+    expect(screen.queryByRole("button", { name: /Deduction/i })).toBeNull();
+    expect(screen.queryByText(/Strict Accounting Separation/i)).toBeNull();
+    expect(screen.queryByText(/Zero-amount/i)).toBeNull();
+  });
+
+  it("replaces Penalty Record Only with Ban in complaint-linked mode (enforces prerequisite, supports Permanent & Temporary Ban)", async () => {
+    const complaint = makeComplaint({
+      complaintId: 44,
+      description: "Damage dispute",
+      filedBy: "Tenant",
+      filedByUserId: 10,
+      againstUserId: 20,
+      againstName: "Ahmed Hassan",
+      againstRole: "Landlord",
+      involvementType: "Against",
+      status: "Open",
+    });
+
+    // Case 1: User has 0 prior penalties -> Ban Prerequisite Not Met & submit disabled
+    mockGetAllUsers.mockResolvedValueOnce(
+      makePaged([{ ...userB, priorPenaltyCount: 0, nonBanPenaltyCount: 0 }])
+    );
+
+    const { rerender, client } = renderWithQuery(
+      <IssuePenaltyModal
+        open
+        preselectedComplaint={complaint}
+        onClose={vi.fn()}
+        onCreated={vi.fn()}
+      />
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Penalty with Financial Action" })
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ban" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Penalty Record Only/i })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Ban" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("complaint-ban-panel")).toHaveTextContent(
+        /Ban Prerequisite Not Met/i
+      );
+    });
+    expect(screen.getByRole("button", { name: "Confirm Temporary Ban" })).toBeDisabled();
+
+    // Case 2: User has >= 1 prior penalty -> Permanent Ban works via governanceApi.issueBan
+    mockGetAllUsers.mockResolvedValue(makePaged([userB]));
+    rerender(
+      <QueryClientProvider client={client}>
+        <IssuePenaltyModal
+          open
+          preselectedComplaint={{ ...complaint, complaintId: 45 }}
+          onClose={vi.fn()}
+          onCreated={vi.fn()}
+        />
+      </QueryClientProvider>
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Ban" }));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Confirm Temporary Ban" })).not.toBeDisabled();
+    });
+
+    // Invalid past/empty temporary ban expiration shows validation alert
+    fireEvent.change(screen.getByLabelText(/Description \/ Reason/i), {
+      target: { value: "Serious breach on complaint" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm Temporary Ban" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/valid future date and time/i);
+    expect(mockIssueBan).not.toHaveBeenCalled();
+
+    // Valid future Temporary Ban submits ISO UTC banEndAt
+    const future = new Date(Date.now() + 24 * 3600_000);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const futureLocal = `${future.getFullYear()}-${pad(future.getMonth() + 1)}-${pad(future.getDate())}T${pad(future.getHours())}:${pad(future.getMinutes())}`;
+    fireEvent.change(screen.getByLabelText(/Ban Expires At/i), {
+      target: { value: futureLocal },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm Temporary Ban" }));
+
+    await waitFor(() => {
+      expect(mockIssueBan).toHaveBeenCalledWith({
+        userId: 20,
+        isPermanentBan: false,
+        banEndAt: new Date(futureLocal).toISOString(),
+        reason: "Serious breach on complaint",
+        complaintId: 45,
+      });
+    });
+
+    // Permanent Ban from User Directory complaint-linked mode
+    mockIssueBan.mockClear();
+    mockGetAdminComplaints.mockResolvedValueOnce(makePaged([complaint]));
+    rerender(
+      <QueryClientProvider client={client}>
+        <IssuePenaltyModal open lockedUser={userB} onClose={vi.fn()} onCreated={vi.fn()} />
       </QueryClientProvider>
     );
 
@@ -376,16 +469,22 @@ describe("IssuePenaltyModal", () => {
       expect(complaintSelect).not.toBeDisabled();
     });
     fireEvent.change(complaintSelect, { target: { value: "44" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ban" }));
+    fireEvent.click(screen.getByRole("button", { name: "Permanent Ban" }));
+    fireEvent.change(screen.getByLabelText(/Description \/ Reason/i), {
+      target: { value: "Permanent ban from user modal" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm Permanent Ban" }));
 
-    // Defaults to "Penalty with Financial Action"
-    expect(screen.getByTestId("complaint-landlord-financial-panel")).toBeInTheDocument();
-
-    // Switching to "Penalty Record Only" still requires positive amount
-    fireEvent.click(
-      screen.getByRole("button", { name: "Penalty Record Only (No Invoice / Expense Action)" })
-    );
-    expect(screen.getByTestId("penalty-only-notice")).toBeInTheDocument();
-    expect(screen.getByLabelText(/Amount \(EGP\)/i)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(mockIssueBan).toHaveBeenCalledWith({
+        userId: 20,
+        isPermanentBan: true,
+        banEndAt: null,
+        reason: "Permanent ban from user modal",
+        complaintId: 44,
+      });
+    });
   });
 
   it("disables complaint dropdown until a recipient is selected in standalone mode", async () => {
