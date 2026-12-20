@@ -157,7 +157,6 @@ public partial class AppDbContext : DbContext
         {
             entity.ToTable("Expenses", tb =>
             {
-                tb.HasTrigger("TR_Expenses_ValidateOwnership");
                 tb.HasCheckConstraint("CK_Expenses_Amount", "([Amount]>(0))");
                 tb.HasCheckConstraint("CK_Expenses_Category", "([Category]=N'Other' OR [Category]=N'Penalty' OR [Category]=N'Service Order' OR [Category]=N'Maintenance')");
                 tb.HasCheckConstraint("CK_Expenses_Source", "([Order_ID] IS NOT NULL OR [Maintenance_Req_ID] IS NOT NULL OR [Penalty_ID] IS NOT NULL OR [Category]=N'Other')");
@@ -175,7 +174,8 @@ public partial class AppDbContext : DbContext
                 .IsUnique()
                 .HasFilter("([Penalty_ID] IS NOT NULL)");
 
-            entity.HasIndex(e => new { e.LandlordId, e.ExpenseDate }, "IX_Expenses_Landlord");
+            entity.HasIndex(e => new { e.LandlordId, e.ExpenseDate }, "IX_Expenses_Landlord")
+                .IncludeProperties(e => new { e.Amount, e.Category });
 
             entity.Property(e => e.ExpenseId).HasColumnName("Expense_ID");
             entity.Property(e => e.Amount).HasColumnType("decimal(12, 2)");
@@ -248,7 +248,6 @@ public partial class AppDbContext : DbContext
         {
             entity.ToTable("Invoices", tb =>
             {
-                tb.HasTrigger("TR_Invoices_Validate");
                 tb.HasCheckConstraint("CK_Invoices_Amount", "([Amount_To_Pay]>=(0))");
                 tb.HasCheckConstraint("CK_Invoices_Amount_Math", "([Original_Amount] IS NULL OR [Amount_To_Pay]=([Original_Amount]+[Adjustment_Total]))");
                 tb.HasCheckConstraint("CK_Invoices_Dates", "([Due_Date]>=[Issue_Date])");
@@ -380,7 +379,6 @@ public partial class AppDbContext : DbContext
             entity.HasKey(e => new { e.LeaseId, e.OccupantNo });
             entity.ToTable("Lease_Occupant", tb =>
             {
-                tb.HasTrigger("TR_Lease_Occupant_Validate");
                 tb.HasCheckConstraint("CK_Lease_Occupant_DOB", "([Date_Of_Birth] IS NULL OR [Date_Of_Birth]>='1900-01-01' AND [Date_Of_Birth]<=CONVERT([date],getdate()))");
                 tb.HasCheckConstraint("CK_Lease_Occupant_No", "([Occupant_No]>(0))");
             });
@@ -463,7 +461,6 @@ public partial class AppDbContext : DbContext
             entity.HasKey(e => new { e.OrderId, e.PackageId });
             entity.ToTable("Order_Item", tb =>
             {
-                tb.HasTrigger("TR_Order_Item_Validate");
                 tb.HasCheckConstraint("CK_Order_Item_Price", "([Price]>=(0))");
                 tb.HasCheckConstraint("CK_Order_Item_Quantity", "([Quantity]>(0))");
             });
@@ -614,7 +611,6 @@ public partial class AppDbContext : DbContext
             entity.HasKey(e => e.PaymentId);
             entity.ToTable("Rent_Payment", tb =>
             {
-                tb.HasTrigger("TR_Rent_Payment_Validate");
                 tb.HasCheckConstraint("CK_Rent_Payment_Amount", "([Amount_Paid]>(0))");
                 tb.HasCheckConstraint("CK_Rent_Payment_Method", "([Method]=N'Digital Wallet' OR [Method]=N'Cash' OR [Method]=N'Debit Card' OR [Method]=N'Credit Card' OR [Method]=N'Bank Transfer')");
                 tb.HasCheckConstraint("CK_Rent_Payment_Status", "([Status]=N'Refunded' OR [Status]=N'Failed' OR [Status]=N'Pending' OR [Status]=N'Completed')");
@@ -742,7 +738,6 @@ public partial class AppDbContext : DbContext
             entity.HasKey(e => e.OrderId);
             entity.ToTable("Service_Order", tb =>
             {
-                tb.HasTrigger("TR_Service_Order_Validate");
                 tb.HasCheckConstraint("CK_Service_Order_Status", "([Status]=N'Cancelled' OR [Status]=N'Completed' OR [Status]=N'In Progress' OR [Status]=N'Confirmed' OR [Status]=N'Pending')");
             });
 
@@ -857,7 +852,7 @@ public partial class AppDbContext : DbContext
             entity.HasIndex(e => e.Email, "UQ_Users_Email").IsUnique();
             entity.HasIndex(e => e.UserName, "UQ_Users_UserName").IsUnique();
             entity.HasIndex(e => new { e.IsBanned, e.IsPermanentBan, e.BanEndAt }, "IX_Users_Banned")
-                .HasFilter("([Is_Banned] = 1)");
+                .HasFilter("([Is_Banned]=(1))");
 
             entity.Property(e => e.UserId).HasColumnName("User_ID");
             entity.Property(e => e.BanEndAt)

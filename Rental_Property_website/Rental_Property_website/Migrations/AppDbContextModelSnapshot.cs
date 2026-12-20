@@ -129,7 +129,14 @@ namespace Rental_Property_website.Migrations
 
                     b.HasIndex("LeaseId");
 
-                    b.ToTable("Complaint", (string)null);
+                    b.ToTable("Complaint", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Complaint_FiledBy", "([Filed_By]=N'Landlord' OR [Filed_By]=N'Tenant')");
+
+                            t.HasCheckConstraint("CK_Complaint_Resolution", "([Resolved_At] IS NULL OR [Admin_ID] IS NOT NULL AND [Resolved_At]>=[Created_At])");
+
+                            t.HasCheckConstraint("CK_Complaint_Status", "([Status]=N'Dismissed' OR [Status]=N'Resolved' OR [Status]=N'In Progress' OR [Status]=N'Open')");
+                        });
                 });
 
             modelBuilder.Entity("Rental_Property_website.Models.DamageRecord", b =>
@@ -152,7 +159,12 @@ namespace Rental_Property_website.Migrations
 
                     b.HasKey("ReportId", "ItemNo");
 
-                    b.ToTable("Damage_Record", (string)null);
+                    b.ToTable("Damage_Record", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Damage_Record_Cost", "([Cost] IS NULL OR [Cost]>=(0))");
+
+                            t.HasCheckConstraint("CK_Damage_Record_ItemNo", "([Item_No]>(0))");
+                        });
                 });
 
             modelBuilder.Entity("Rental_Property_website.Models.Expense", b =>
@@ -204,6 +216,8 @@ namespace Rental_Property_website.Migrations
 
                     b.HasIndex(new[] { "LandlordId", "ExpenseDate" }, "IX_Expenses_Landlord");
 
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex(new[] { "LandlordId", "ExpenseDate" }, "IX_Expenses_Landlord"), new[] { "Amount", "Category" });
+
                     b.HasIndex(new[] { "MaintenanceReqId" }, "UQ_Expenses_MaintReq")
                         .IsUnique()
                         .HasFilter("([Maintenance_Req_ID] IS NOT NULL)");
@@ -218,10 +232,12 @@ namespace Rental_Property_website.Migrations
 
                     b.ToTable("Expenses", null, t =>
                         {
-                            t.HasTrigger("TR_Expenses_ValidateOwnership");
-                        });
+                            t.HasCheckConstraint("CK_Expenses_Amount", "([Amount]>(0))");
 
-                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                            t.HasCheckConstraint("CK_Expenses_Category", "([Category]=N'Other' OR [Category]=N'Penalty' OR [Category]=N'Service Order' OR [Category]=N'Maintenance')");
+
+                            t.HasCheckConstraint("CK_Expenses_Source", "([Order_ID] IS NOT NULL OR [Maintenance_Req_ID] IS NOT NULL OR [Penalty_ID] IS NOT NULL OR [Category]=N'Other')");
+                        });
                 });
 
             modelBuilder.Entity("Rental_Property_website.Models.InspectionReport", b =>
@@ -246,12 +262,6 @@ namespace Rental_Property_website.Migrations
                     b.Property<int?>("InvoiceId")
                         .HasColumnType("int")
                         .HasColumnName("Invoice_ID");
-
-                    b.Property<bool>("IsFinalized")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("bit")
-                        .HasDefaultValue(false)
-                        .HasColumnName("Is_Finalized");
 
                     b.Property<int>("LeaseId")
                         .HasColumnType("int")
@@ -278,6 +288,17 @@ namespace Rental_Property_website.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("InvoiceId"));
 
+                    b.Property<string>("AdjustmentNotes")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)")
+                        .HasColumnName("Adjustment_Notes");
+
+                    b.Property<decimal>("AdjustmentTotal")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("decimal(12, 2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("Adjustment_Total");
+
                     b.Property<decimal>("AmountToPay")
                         .HasColumnType("decimal(12, 2)")
                         .HasColumnName("Amount_To_Pay");
@@ -292,9 +313,22 @@ namespace Rental_Property_website.Migrations
                         .HasColumnName("Issue_Date")
                         .HasDefaultValueSql("(CONVERT([date],getdate()))");
 
+                    b.Property<DateTime?>("LastAdjustedAt")
+                        .HasPrecision(0)
+                        .HasColumnType("datetime2(0)")
+                        .HasColumnName("Last_Adjusted_At");
+
+                    b.Property<int?>("LastAdjustedBy")
+                        .HasColumnType("int")
+                        .HasColumnName("Last_Adjusted_By");
+
                     b.Property<int>("LeaseId")
                         .HasColumnType("int")
                         .HasColumnName("Lease_ID");
+
+                    b.Property<decimal?>("OriginalAmount")
+                        .HasColumnType("decimal(12, 2)")
+                        .HasColumnName("Original_Amount");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -310,14 +344,24 @@ namespace Rental_Property_website.Migrations
 
                     b.HasKey("InvoiceId");
 
+                    b.HasIndex("LastAdjustedBy");
+
                     b.HasIndex("LeaseId");
 
                     b.ToTable("Invoices", null, t =>
                         {
-                            t.HasTrigger("TR_Invoices_Validate");
-                        });
+                            t.HasCheckConstraint("CK_Invoices_Amount", "([Amount_To_Pay]>=(0))");
 
-                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                            t.HasCheckConstraint("CK_Invoices_Amount_Math", "([Original_Amount] IS NULL OR [Amount_To_Pay]=([Original_Amount]+[Adjustment_Total]))");
+
+                            t.HasCheckConstraint("CK_Invoices_Dates", "([Due_Date]>=[Issue_Date])");
+
+                            t.HasCheckConstraint("CK_Invoices_OriginalAmount", "([Original_Amount] IS NULL OR [Original_Amount]>=(0))");
+
+                            t.HasCheckConstraint("CK_Invoices_Status", "([Status]=N'Cancelled' OR [Status]=N'Overdue' OR [Status]=N'Partially Paid' OR [Status]=N'Paid' OR [Status]=N'Unpaid')");
+
+                            t.HasCheckConstraint("CK_Invoices_Type", "([Type]=N'Utility' OR [Type]=N'Inspection Settlement' OR [Type]=N'Penalty Adjustment' OR [Type]=N'Security Deposit' OR [Type]=N'Monthly Rent')");
+                        });
                 });
 
             modelBuilder.Entity("Rental_Property_website.Models.Landlord", b =>
@@ -359,7 +403,10 @@ namespace Rental_Property_website.Migrations
 
                     b.HasIndex("LandlordId");
 
-                    b.ToTable("Landlord_Review", (string)null);
+                    b.ToTable("Landlord_Review", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Landlord_Review_Rate", "([Rate]>=(1) AND [Rate]<=(5))");
+                        });
                 });
 
             modelBuilder.Entity("Rental_Property_website.Models.LeaseContract", b =>
@@ -408,7 +455,11 @@ namespace Rental_Property_website.Migrations
 
                     b.ToTable("Lease_Contract", null, t =>
                         {
-                            t.HasCheckConstraint("CK_Lease_Contract_Status", "[Status] IN (N'Active', N'Pending Termination', N'Expired', N'Terminated', N'Renewed')");
+                            t.HasCheckConstraint("CK_Lease_Contract_Dates", "([End_Date]>[Start_Date])");
+
+                            t.HasCheckConstraint("CK_Lease_Contract_Deposit", "([Security_Deposit] IS NULL OR [Security_Deposit]>=(0))");
+
+                            t.HasCheckConstraint("CK_Lease_Contract_Status", "([Status]=N'Renewed' OR [Status]=N'Terminated' OR [Status]=N'Expired' OR [Status]=N'Active')");
                         });
                 });
 
@@ -446,10 +497,10 @@ namespace Rental_Property_website.Migrations
 
                     b.ToTable("Lease_Occupant", null, t =>
                         {
-                            t.HasTrigger("TR_Lease_Occupant_Validate");
-                        });
+                            t.HasCheckConstraint("CK_Lease_Occupant_DOB", "([Date_Of_Birth] IS NULL OR [Date_Of_Birth]>='1900-01-01' AND [Date_Of_Birth]<=CONVERT([date],getdate()))");
 
-                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                            t.HasCheckConstraint("CK_Lease_Occupant_No", "([Occupant_No]>(0))");
+                        });
                 });
 
             modelBuilder.Entity("Rental_Property_website.Models.MaintenanceRequest", b =>
@@ -519,6 +570,14 @@ namespace Rental_Property_website.Migrations
                     b.ToTable("Maintenance_Request", null, t =>
                         {
                             t.HasTrigger("TR_Maintenance_Request_Validate");
+
+                            t.HasCheckConstraint("CK_Maintenance_Request_Costs", "(([Estimated_Cost] IS NULL OR [Estimated_Cost]>=(0)) AND ([Actual_Cost] IS NULL OR [Actual_Cost]>=(0)))");
+
+                            t.HasCheckConstraint("CK_Maintenance_Request_DamagePair", "([Report_ID] IS NULL AND [Item_No] IS NULL OR [Report_ID] IS NOT NULL AND [Item_No] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_Maintenance_Request_ResolvedDate", "([Resolved_Date] IS NULL OR [Resolved_Date]>=[Request_Date])");
+
+                            t.HasCheckConstraint("CK_Maintenance_Request_Status", "([Status]=N'Closed' OR [Status]=N'Resolved' OR [Status]=N'In Progress' OR [Status]=N'Open')");
                         });
 
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
@@ -548,10 +607,10 @@ namespace Rental_Property_website.Migrations
 
                     b.ToTable("Order_Item", null, t =>
                         {
-                            t.HasTrigger("TR_Order_Item_Validate");
-                        });
+                            t.HasCheckConstraint("CK_Order_Item_Price", "([Price]>=(0))");
 
-                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                            t.HasCheckConstraint("CK_Order_Item_Quantity", "([Quantity]>(0))");
+                        });
                 });
 
             modelBuilder.Entity("Rental_Property_website.Models.Penalty", b =>
@@ -637,6 +696,14 @@ namespace Rental_Property_website.Migrations
                     b.ToTable("Penalty", null, t =>
                         {
                             t.HasTrigger("TR_Penalty_Validate");
+
+                            t.HasCheckConstraint("CK_Penalty_Amount_ByType", "([Type]=N'Ban' AND [Amount]=(0) OR ([Type]=N'Deduction' OR [Type]=N'Addition') AND [Amount]>(0))");
+
+                            t.HasCheckConstraint("CK_Penalty_Invoice_TenantOnly", "([Invoice_ID] IS NULL OR [Tenant_ID] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_Penalty_Recipient_XOR", "([Tenant_ID] IS NOT NULL AND [Landlord_ID] IS NULL OR [Tenant_ID] IS NULL AND [Landlord_ID] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_Penalty_Type", "([Type]=N'Ban' OR [Type]=N'Addition' OR [Type]=N'Deduction')");
                         });
 
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
@@ -670,7 +737,10 @@ namespace Rental_Property_website.Migrations
 
                     b.HasIndex("PropertyId");
 
-                    b.ToTable("Property_Review", (string)null);
+                    b.ToTable("Property_Review", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Property_Review_Rate", "([Rate]>=(1) AND [Rate]<=(5))");
+                        });
                 });
 
             modelBuilder.Entity("Rental_Property_website.Models.PropertyViewing", b =>
@@ -708,7 +778,10 @@ namespace Rental_Property_website.Migrations
 
                     b.HasIndex("PropertyId");
 
-                    b.ToTable("Property_Viewing", (string)null);
+                    b.ToTable("Property_Viewing", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Property_Viewing_Status", "([Status]=N'No-Show' OR [Status]=N'Cancelled' OR [Status]=N'Completed' OR [Status]=N'Scheduled')");
+                        });
                 });
 
             modelBuilder.Entity("Rental_Property_website.Models.RentPayment", b =>
@@ -761,10 +834,12 @@ namespace Rental_Property_website.Migrations
 
                     b.ToTable("Rent_Payment", null, t =>
                         {
-                            t.HasTrigger("TR_Rent_Payment_Validate");
-                        });
+                            t.HasCheckConstraint("CK_Rent_Payment_Amount", "([Amount_Paid]>(0))");
 
-                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                            t.HasCheckConstraint("CK_Rent_Payment_Method", "([Method]=N'Digital Wallet' OR [Method]=N'Cash' OR [Method]=N'Debit Card' OR [Method]=N'Credit Card' OR [Method]=N'Bank Transfer')");
+
+                            t.HasCheckConstraint("CK_Rent_Payment_Status", "([Status]=N'Refunded' OR [Status]=N'Failed' OR [Status]=N'Pending' OR [Status]=N'Completed')");
+                        });
                 });
 
             modelBuilder.Entity("Rental_Property_website.Models.RentalApplication", b =>
@@ -815,7 +890,14 @@ namespace Rental_Property_website.Migrations
 
                     b.HasIndex("TenantId");
 
-                    b.ToTable("Rental_Application", (string)null);
+                    b.ToTable("Rental_Application", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Rental_Application_Dates", "([Move_In_Date] IS NULL OR [Move_In_Date]>=[Application_Date])");
+
+                            t.HasCheckConstraint("CK_Rental_Application_Rent", "([Monthly_Rent] IS NULL OR [Monthly_Rent]>(0))");
+
+                            t.HasCheckConstraint("CK_Rental_Application_Status", "([Status]=N'Withdrawn' OR [Status]=N'Rejected' OR [Status]=N'Approved' OR [Status]=N'Pending')");
+                        });
                 });
 
             modelBuilder.Entity("Rental_Property_website.Models.RentalProperty", b =>
@@ -880,7 +962,14 @@ namespace Rental_Property_website.Migrations
 
                     b.HasIndex("LandlordId");
 
-                    b.ToTable("Rental_Property", (string)null);
+                    b.ToTable("Rental_Property", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Rental_Property_Counts", "([Rooms_Count]>(0) AND [Bathrooms_Count]>(0) AND ([Max_Occupants] IS NULL OR [Max_Occupants]>(0)))");
+
+                            t.HasCheckConstraint("CK_Rental_Property_Metrics", "([Size]>(0) AND [Price]>(0))");
+
+                            t.HasCheckConstraint("CK_Rental_Property_Status", "([Status]=N'Inactive' OR [Status]=N'Under Maintenance' OR [Status]=N'Rented' OR [Status]=N'Available' OR [Status]=N'Pending Approval')");
+                        });
                 });
 
             modelBuilder.Entity("Rental_Property_website.Models.ServiceOrder", b =>
@@ -923,10 +1012,8 @@ namespace Rental_Property_website.Migrations
 
                     b.ToTable("Service_Order", null, t =>
                         {
-                            t.HasTrigger("TR_Service_Order_Validate");
+                            t.HasCheckConstraint("CK_Service_Order_Status", "([Status]=N'Cancelled' OR [Status]=N'Completed' OR [Status]=N'In Progress' OR [Status]=N'Confirmed' OR [Status]=N'Pending')");
                         });
-
-                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("Rental_Property_website.Models.ServicePackage", b =>
@@ -981,7 +1068,10 @@ namespace Rental_Property_website.Migrations
 
                     b.HasIndex("AdminId");
 
-                    b.ToTable("Service_Package", (string)null);
+                    b.ToTable("Service_Package", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Service_Package_Price", "([Price]>=(0))");
+                        });
                 });
 
             modelBuilder.Entity("Rental_Property_website.Models.Tenant", b =>
@@ -1023,7 +1113,10 @@ namespace Rental_Property_website.Migrations
 
                     b.HasIndex("TenantId");
 
-                    b.ToTable("Tenant_Review", (string)null);
+                    b.ToTable("Tenant_Review", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Tenant_Review_Rate", "([Rate]>=(1) AND [Rate]<=(5))");
+                        });
                 });
 
             modelBuilder.Entity("Rental_Property_website.Models.User", b =>
@@ -1090,7 +1183,7 @@ namespace Rental_Property_website.Migrations
                     b.HasKey("UserId");
 
                     b.HasIndex(new[] { "IsBanned", "IsPermanentBan", "BanEndAt" }, "IX_Users_Banned")
-                        .HasFilter("([Is_Banned] = 1)");
+                        .HasFilter("([Is_Banned]=(1))");
 
                     b.HasIndex(new[] { "Email" }, "UQ_Users_Email")
                         .IsUnique();
@@ -1101,6 +1194,10 @@ namespace Rental_Property_website.Migrations
                     b.ToTable("Users", null, t =>
                         {
                             t.HasTrigger("TR_Users_Validate");
+
+                            t.HasCheckConstraint("CK_Users_Ban_Consistency", "([Is_Banned]=(0) AND [Is_Permanent_Ban]=(0) AND [Ban_End_At] IS NULL OR [Is_Banned]=(1) AND ([Is_Permanent_Ban]=(1) AND [Ban_End_At] IS NULL OR [Is_Permanent_Ban]=(0) AND [Ban_End_At] IS NOT NULL))");
+
+                            t.HasCheckConstraint("CK_Users_DOB", "([Date_Of_Birth] IS NULL OR [Date_Of_Birth]>='1900-01-01' AND [Date_Of_Birth]<=CONVERT([date],getdate()))");
                         });
 
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
@@ -1302,11 +1399,18 @@ namespace Rental_Property_website.Migrations
 
             modelBuilder.Entity("Rental_Property_website.Models.Invoice", b =>
                 {
+                    b.HasOne("Rental_Property_website.Models.Admin", "LastAdjustedByNavigation")
+                        .WithMany("AdjustedInvoices")
+                        .HasForeignKey("LastAdjustedBy")
+                        .HasConstraintName("FK_Invoices_LastAdjustedBy");
+
                     b.HasOne("Rental_Property_website.Models.LeaseContract", "Lease")
                         .WithMany("Invoices")
                         .HasForeignKey("LeaseId")
                         .IsRequired()
                         .HasConstraintName("FK_Invoices_Lease");
+
+                    b.Navigation("LastAdjustedByNavigation");
 
                     b.Navigation("Lease");
                 });
@@ -1579,6 +1683,8 @@ namespace Rental_Property_website.Migrations
 
             modelBuilder.Entity("Rental_Property_website.Models.Admin", b =>
                 {
+                    b.Navigation("AdjustedInvoices");
+
                     b.Navigation("Complaints");
 
                     b.Navigation("RentalProperties");
