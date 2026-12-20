@@ -478,7 +478,7 @@ namespace Rental_Property_website.Migrations
                         .HasColumnType("int")
                         .HasColumnName("Item_No");
 
-                    b.Property<int?>("LeaseId")
+                    b.Property<int>("LeaseId")
                         .HasColumnType("int")
                         .HasColumnName("Lease_ID");
 
@@ -508,13 +508,7 @@ namespace Rental_Property_website.Migrations
                         .HasColumnType("nvarchar(30)")
                         .HasDefaultValue("Open");
 
-                    b.Property<int>("TenantId")
-                        .HasColumnType("int")
-                        .HasColumnName("Tenant_ID");
-
                     b.HasKey("ReqId");
-
-                    b.HasIndex("TenantId");
 
                     b.HasIndex(new[] { "LeaseId" }, "IX_Maintenance_Request_Lease");
 
@@ -569,10 +563,6 @@ namespace Rental_Property_website.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("PenaltyId"));
 
-                    b.Property<int>("AdminId")
-                        .HasColumnType("int")
-                        .HasColumnName("Admin_ID");
-
                     b.Property<decimal>("Amount")
                         .HasColumnType("decimal(12, 2)");
 
@@ -580,20 +570,6 @@ namespace Rental_Property_website.Migrations
                         .HasPrecision(0)
                         .HasColumnType("datetime2(0)")
                         .HasColumnName("Ban_End_At");
-
-                    b.Property<DateTime?>("BanLiftedAt")
-                        .HasPrecision(0)
-                        .HasColumnType("datetime2(0)")
-                        .HasColumnName("Ban_Lifted_At");
-
-                    b.Property<int?>("BanLiftedBy")
-                        .HasColumnType("int")
-                        .HasColumnName("Ban_Lifted_By");
-
-                    b.Property<DateTime?>("BanStartAt")
-                        .HasPrecision(0)
-                        .HasColumnType("datetime2(0)")
-                        .HasColumnName("Ban_Start_At");
 
                     b.Property<string>("BanStatus")
                         .HasMaxLength(20)
@@ -647,11 +623,7 @@ namespace Rental_Property_website.Migrations
 
                     b.HasKey("PenaltyId");
 
-                    b.HasIndex("BanLiftedBy");
-
                     b.HasIndex("ComplaintId");
-
-                    b.HasIndex(new[] { "AdminId" }, "IX_Penalty_Admin");
 
                     b.HasIndex(new[] { "InvoiceId" }, "IX_Penalty_Invoice")
                         .HasFilter("([Invoice_ID] IS NOT NULL)");
@@ -1405,13 +1377,8 @@ namespace Rental_Property_website.Migrations
                     b.HasOne("Rental_Property_website.Models.LeaseContract", "Lease")
                         .WithMany("MaintenanceRequests")
                         .HasForeignKey("LeaseId")
-                        .HasConstraintName("FK_Maintenance_Request_Lease");
-
-                    b.HasOne("Rental_Property_website.Models.Tenant", "Tenant")
-                        .WithMany("MaintenanceRequests")
-                        .HasForeignKey("TenantId")
                         .IsRequired()
-                        .HasConstraintName("FK_Maintenance_Request_Tenant");
+                        .HasConstraintName("FK_Maintenance_Request_Lease");
 
                     b.HasOne("Rental_Property_website.Models.DamageRecord", "DamageRecord")
                         .WithOne("MaintenanceRequest")
@@ -1421,8 +1388,6 @@ namespace Rental_Property_website.Migrations
                     b.Navigation("DamageRecord");
 
                     b.Navigation("Lease");
-
-                    b.Navigation("Tenant");
                 });
 
             modelBuilder.Entity("Rental_Property_website.Models.OrderItem", b =>
@@ -1446,17 +1411,6 @@ namespace Rental_Property_website.Migrations
 
             modelBuilder.Entity("Rental_Property_website.Models.Penalty", b =>
                 {
-                    b.HasOne("Rental_Property_website.Models.Admin", "Admin")
-                        .WithMany("IssuedPenalties")
-                        .HasForeignKey("AdminId")
-                        .IsRequired()
-                        .HasConstraintName("FK_Penalty_Admin");
-
-                    b.HasOne("Rental_Property_website.Models.Admin", "BanLiftedByNavigation")
-                        .WithMany("LiftedBanPenalties")
-                        .HasForeignKey("BanLiftedBy")
-                        .HasConstraintName("FK_Penalty_BanLiftedBy");
-
                     b.HasOne("Rental_Property_website.Models.Complaint", "Complaint")
                         .WithMany("Penalties")
                         .HasForeignKey("ComplaintId")
@@ -1476,10 +1430,6 @@ namespace Rental_Property_website.Migrations
                         .WithMany("Penalties")
                         .HasForeignKey("TenantId")
                         .HasConstraintName("FK_Penalty_Tenant");
-
-                    b.Navigation("Admin");
-
-                    b.Navigation("BanLiftedByNavigation");
 
                     b.Navigation("Complaint");
 
@@ -1639,10 +1589,6 @@ namespace Rental_Property_website.Migrations
                 {
                     b.Navigation("Complaints");
 
-                    b.Navigation("IssuedPenalties");
-
-                    b.Navigation("LiftedBanPenalties");
-
                     b.Navigation("RentalProperties");
 
                     b.Navigation("ServicePackages");
@@ -1741,8 +1687,6 @@ namespace Rental_Property_website.Migrations
             modelBuilder.Entity("Rental_Property_website.Models.Tenant", b =>
                 {
                     b.Navigation("LandlordReviews");
-
-                    b.Navigation("MaintenanceRequests");
 
                     b.Navigation("Penalties");
 
