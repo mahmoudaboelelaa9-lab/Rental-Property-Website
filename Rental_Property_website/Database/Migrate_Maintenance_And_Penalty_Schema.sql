@@ -316,275 +316,225 @@ GO
 
 -- 4. Re-apply Programmability Objects
 
-CREATE OR ALTER PROCEDURE [dbo].[sp_Maintenance_RecordCost]
-    @Req_ID INT,
-    @Amount DECIMAL(12, 2),
-    @Description NVARCHAR(500) = NULL,
-    @Order_ID INT = NULL,
+CREATE OR ALTER PROCEDURE dbo.sp_Maintenance_RecordCost
+    @Req_ID            INT,
+    @Amount            DECIMAL(12,2),
+    @Description       NVARCHAR(500) = NULL,
+    @Order_ID          INT           = NULL,
     @Resolution_Method NVARCHAR(200) = NULL,
-    @Mark_Resolved BIT = 1,
-    @Expense_ID INT OUTPUT
+    @Mark_Resolved     BIT           = 1,
+    @Expense_ID        INT OUTPUT
 AS
 BEGIN
     SET NOCOUNT ON;
-    SET XACT_ABORT ON;
+    SET XACT_ABORT ON;   -- Auto-rolls back on error; safe both standalone and inside caller transactions.
 
     IF @Amount IS NULL OR @Amount <= 0 OR @Amount > 1000000
+        THROW 50400, N'Maintenance repair cost must be between 0.01 and 1,000,000 EGP.', 1;
+
+    BEGIN TRANSACTION;
+
+    DECLARE @Now                        DATETIME2     = SYSUTCDATETIME(),
+            @Today                      DATE,
+            @Req_Status                 NVARCHAR(30),
+            @Req_Description            NVARCHAR(500),
+            @Landlord_ID                INT,
+            @Existing_Resolution_Method NVARCHAR(200),
+            @Order_Landlord_ID          INT,
+            @Order_Maint_Req_ID         INT,
+            @Order_Status               NVARCHAR(30),
+            @Category                   NVARCHAR(20),
+            @Cleaned_Desc               NVARCHAR(500),
+            @Exp_By_Maint               INT,
+            @Exp_By_Maint_Landlord      INT,
+            @Exp_By_Order               INT,
+            @Exp_By_Order_Landlord      INT,
+            @Target_Expense_ID          INT,
+            @Target_Expense_Landlord    INT,
+            @Final_Method               NVARCHAR(200);
+
+    -- Lease_ID is NOT NULL; resolve Landlord via Lease -> Application -> Property.
+    SELECT
+        @Req_Status                 = mr.[Status],
+        @Req_Description            = mr.[Description],
+        @Landlord_ID                = rp.Landlord_ID,
+        @Existing_Resolution_Method = mr.Resolution_Method
+    FROM dbo.Maintenance_Request mr WITH (UPDLOCK, HOLDLOCK)
+    INNER JOIN dbo.Lease_Contract lc     ON lc.Lease_ID = mr.Lease_ID
+    INNER JOIN dbo.Rental_Application ra ON ra.Application_ID = lc.Application_ID
+    INNER JOIN dbo.Rental_Property rp    ON rp.Property_ID = ra.Property_ID
+    WHERE mr.Req_ID = @Req_ID;
+
+    IF @Req_Status IS NULL
+        THROW 50404, N'Maintenance request not found.', 1;
+
+    IF @Order_ID IS NOT NULL
     BEGIN
-        THROW 50060, N'Maintenance repair cost must be between 0.01 and 1,000,000 EGP.', 1;
+        SELECT
+            @Order_Landlord_ID  = so.Landlord_ID,
+            @Order_Maint_Req_ID = so.Maintenance_Req_ID,
+            @Order_Status       = so.[Status]
+        FROM dbo.Service_Order so WITH (UPDLOCK, HOLDLOCK)
+        WHERE so.Order_ID = @Order_ID;
+
+        IF @Order_Landlord_ID IS NULL
+            THROW 50404, N'Referenced service order not found.', 1;
+
+        IF @Order_Landlord_ID <> @Landlord_ID
+            THROW 50403, N'Access denied. Service order does not belong to the property landlord.', 1;
+
+        IF @Order_Status = N'Cancelled'
+            THROW 50409, N'Cannot link a cancelled service order to a maintenance request.', 1;
+
+        IF @Order_Maint_Req_ID IS NOT NULL AND @Order_Maint_Req_ID <> @Req_ID
+            THROW 50409, N'Selected service order is already linked to another maintenance request.', 1;
+
+        IF @Order_Maint_Req_ID IS NULL
+        BEGIN
+            -- Atomic link guard prevents two concurrent requests from claiming the same order.
+            UPDATE dbo.Service_Order
+            SET Maintenance_Req_ID = @Req_ID
+            WHERE Order_ID = @Order_ID
+              AND Maintenance_Req_ID IS NULL
+              AND [Status] <> N'Cancelled';
+
+            IF @@ROWCOUNT = 0
+                THROW 50409, N'Service order could not be linked because its state changed concurrently.', 1;
+        END;
     END;
 
-    DECLARE @StartedTran BIT = 0;
-    IF @@TRANCOUNT = 0
-    BEGIN
-        SET @StartedTran = 1;
-        BEGIN TRANSACTION;
-    END;
+    SET @Today        = CONVERT(DATE, @Now);
+    SET @Category     = CASE WHEN @Order_ID IS NOT NULL THEN N'Service Order' ELSE N'Maintenance' END;
+    SET @Cleaned_Desc = NULLIF(LTRIM(RTRIM(@Description)), N'');
 
-    BEGIN TRY
-        DECLARE @Req_Status NVARCHAR(30);
-        DECLARE @Req_Description NVARCHAR(500);
-        DECLARE @Landlord_ID INT;
-        DECLARE @Existing_Resolution_Method NVARCHAR(200);
-
-        SELECT
-            @Req_Status = mr.[Status],
-            @Req_Description = mr.[Description],
-            @Landlord_ID = rp.[Landlord_ID],
-            @Existing_Resolution_Method = mr.[Resolution_Method]
-        FROM [dbo].[Maintenance_Request] mr WITH (UPDLOCK, HOLDLOCK)
-        INNER JOIN [dbo].[Lease_Contract] lc ON lc.[Lease_ID] = mr.[Lease_ID]
-        INNER JOIN [dbo].[Rental_Application] ra ON ra.[Application_ID] = lc.[Application_ID]
-        INNER JOIN [dbo].[Rental_Property] rp ON rp.[Property_ID] = ra.[Property_ID]
-        WHERE mr.[Req_ID] = @Req_ID;
-
-        IF @Req_Status IS NULL
-        BEGIN
-            THROW 50053, N'Maintenance request not found.', 1;
-        END;
-
-        IF @Order_ID IS NOT NULL
-        BEGIN
-            DECLARE @Order_Landlord_ID INT;
-            DECLARE @Order_Maint_Req_ID INT;
-            DECLARE @Order_Status NVARCHAR(30);
-
-            SELECT
-                @Order_Landlord_ID = so.[Landlord_ID],
-                @Order_Maint_Req_ID = so.[Maintenance_Req_ID],
-                @Order_Status = so.[Status]
-            FROM [dbo].[Service_Order] so WITH (UPDLOCK, HOLDLOCK)
-            WHERE so.[Order_ID] = @Order_ID;
-
-            IF @Order_Landlord_ID IS NULL
-            BEGIN
-                THROW 50053, N'Referenced service order not found.', 1;
-            END;
-
-            IF @Order_Landlord_ID <> @Landlord_ID
-            BEGIN
-                THROW 50054, N'Access denied. Service order does not belong to the property landlord.', 1;
-            END;
-
-            IF @Order_Status = N'Cancelled'
-            BEGIN
-                THROW 50062, N'Cannot link a cancelled service order to a maintenance request.', 1;
-            END;
-
-            IF @Order_Maint_Req_ID IS NOT NULL AND @Order_Maint_Req_ID <> @Req_ID
-            BEGIN
-                THROW 50062, N'Selected service order is already linked to another maintenance request.', 1;
-            END;
-
-            IF @Order_Maint_Req_ID IS NULL
-            BEGIN
-                UPDATE [dbo].[Service_Order]
-                SET [Maintenance_Req_ID] = @Req_ID
-                WHERE [Order_ID] = @Order_ID;
-            END;
-        END;
-
-        DECLARE @Today DATE = CONVERT(DATE, SYSUTCDATETIME());
-        DECLARE @Category NVARCHAR(20) = CASE
-            WHEN @Order_ID IS NOT NULL THEN N'Service Order'
-            ELSE N'Maintenance'
-        END;
-
-        DECLARE @Cleaned_Desc NVARCHAR(500) = NULLIF(LTRIM(RTRIM(@Description)), N'');
-        IF @Cleaned_Desc IS NULL
-        BEGIN
-            SET @Cleaned_Desc = LEFT(
-                CASE
-                    WHEN @Order_ID IS NOT NULL THEN CONCAT(N'Service order repair: ', @Req_Description)
-                    ELSE CONCAT(N'Maintenance repair: ', @Req_Description)
-                END,
-                500
-            );
-        END;
-
-        DECLARE @Exp_By_Maint INT = NULL;
-        DECLARE @Exp_By_Maint_Landlord INT = NULL;
-        SELECT
-            @Exp_By_Maint = e.[Expense_ID],
-            @Exp_By_Maint_Landlord = e.[Landlord_ID]
-        FROM [dbo].[Expenses] e WITH (UPDLOCK, HOLDLOCK)
-        WHERE e.[Maintenance_Req_ID] = @Req_ID;
-
-        DECLARE @Exp_By_Order INT = NULL;
-        DECLARE @Exp_By_Order_Landlord INT = NULL;
-        IF @Order_ID IS NOT NULL
-        BEGIN
-            SELECT
-                @Exp_By_Order = e.[Expense_ID],
-                @Exp_By_Order_Landlord = e.[Landlord_ID]
-            FROM [dbo].[Expenses] e WITH (UPDLOCK, HOLDLOCK)
-            WHERE e.[Order_ID] = @Order_ID;
-        END;
-
-        IF @Exp_By_Maint IS NOT NULL AND @Exp_By_Order IS NOT NULL AND @Exp_By_Maint <> @Exp_By_Order
-        BEGIN
-            THROW 50063, N'Both the maintenance request and service order already have separate expense records.', 1;
-        END;
-
-        DECLARE @Target_Expense_ID INT = COALESCE(@Exp_By_Maint, @Exp_By_Order);
-        DECLARE @Target_Expense_Landlord INT = COALESCE(@Exp_By_Maint_Landlord, @Exp_By_Order_Landlord);
-
-        IF @Target_Expense_ID IS NOT NULL
-        BEGIN
-            IF @Target_Expense_Landlord <> @Landlord_ID
-            BEGIN
-                THROW 50054, N'Existing expense record belongs to a different landlord.', 1;
-            END;
-
-            UPDATE [dbo].[Expenses]
-            SET
-                [Order_ID] = @Order_ID,
-                [Maintenance_Req_ID] = @Req_ID,
-                [Category] = @Category,
-                [Expense_Date] = @Today,
-                [Amount] = @Amount,
-                [Description] = @Cleaned_Desc
-            WHERE [Expense_ID] = @Target_Expense_ID;
-
-            SET @Expense_ID = @Target_Expense_ID;
-        END
-        ELSE
-        BEGIN
-            INSERT INTO [dbo].[Expenses] (
-                [Landlord_ID],
-                [Order_ID],
-                [Maintenance_Req_ID],
-                [Penalty_ID],
-                [Category],
-                [Expense_Date],
-                [Amount],
-                [Description]
-            )
-            VALUES (
-                @Landlord_ID,
-                @Order_ID,
-                @Req_ID,
-                NULL,
-                @Category,
-                @Today,
-                @Amount,
-                @Cleaned_Desc
-            );
-
-            SET @Expense_ID = CAST(SCOPE_IDENTITY() AS INT);
-        END;
-
-        DECLARE @Final_Method NVARCHAR(200) = COALESCE(
-            NULLIF(LTRIM(RTRIM(@Resolution_Method)), N''),
-            NULLIF(LTRIM(RTRIM(@Existing_Resolution_Method)), N''),
+    IF @Cleaned_Desc IS NULL
+        SET @Cleaned_Desc = LEFT(
             CASE
-                WHEN @Order_ID IS NOT NULL THEN N'Internal Service Order'
-                ELSE N'External Contractor'
-            END
+                WHEN @Order_ID IS NOT NULL THEN CONCAT(N'Service order repair: ', @Req_Description)
+                ELSE CONCAT(N'Maintenance repair: ', @Req_Description)
+            END,
+            500
         );
 
-        UPDATE [dbo].[Maintenance_Request]
-        SET
-            [Actual_Cost] = @Amount,
-            [Resolution_Method] = @Final_Method,
-            [Status] = CASE
-                WHEN @Mark_Resolved = 1 AND [Status] <> N'Closed' THEN N'Resolved'
-                ELSE [Status]
-            END,
-            [Resolved_Date] = CASE
-                WHEN @Mark_Resolved = 1 THEN COALESCE([Resolved_Date], @Today)
-                ELSE [Resolved_Date]
-            END
-        WHERE [Req_ID] = @Req_ID;
+    SELECT
+        @Exp_By_Maint          = e.Expense_ID,
+        @Exp_By_Maint_Landlord = e.Landlord_ID
+    FROM dbo.Expenses e WITH (UPDLOCK, HOLDLOCK)
+    WHERE e.Maintenance_Req_ID = @Req_ID;
 
-        IF @StartedTran = 1
-        BEGIN
-            COMMIT TRANSACTION;
-        END;
-    END TRY
-    BEGIN CATCH
-        IF @StartedTran = 1 AND @@TRANCOUNT > 0
-        BEGIN
-            ROLLBACK TRANSACTION;
-        END;
-        THROW;
-    END CATCH;
-END;
+    IF @Order_ID IS NOT NULL
+        SELECT
+            @Exp_By_Order          = e.Expense_ID,
+            @Exp_By_Order_Landlord = e.Landlord_ID
+        FROM dbo.Expenses e WITH (UPDLOCK, HOLDLOCK)
+        WHERE e.Order_ID = @Order_ID;
+
+    IF @Exp_By_Maint IS NOT NULL AND @Exp_By_Order IS NOT NULL AND @Exp_By_Maint <> @Exp_By_Order
+        THROW 50409, N'Both the maintenance request and service order already have separate expense records.', 1;
+
+    SET @Target_Expense_ID       = COALESCE(@Exp_By_Maint, @Exp_By_Order);
+    SET @Target_Expense_Landlord = COALESCE(@Exp_By_Maint_Landlord, @Exp_By_Order_Landlord);
+
+    IF @Target_Expense_ID IS NOT NULL
+    BEGIN
+        IF @Target_Expense_Landlord <> @Landlord_ID
+            THROW 50403, N'Existing expense record belongs to a different landlord.', 1;
+
+        UPDATE dbo.Expenses
+        SET Order_ID           = @Order_ID,
+            Maintenance_Req_ID = @Req_ID,
+            Category           = @Category,
+            Expense_Date       = @Today,
+            Amount             = @Amount,
+            [Description]      = @Cleaned_Desc
+        WHERE Expense_ID = @Target_Expense_ID
+          AND Landlord_ID = @Landlord_ID;
+
+        IF @@ROWCOUNT = 0
+            THROW 50409, N'Existing expense record could not be updated concurrently.', 1;
+
+        SET @Expense_ID = @Target_Expense_ID;
+    END
+    ELSE
+    BEGIN
+        INSERT INTO dbo.Expenses (
+            Landlord_ID,
+            Order_ID,
+            Maintenance_Req_ID,
+            Penalty_ID,
+            Category,
+            Expense_Date,
+            Amount,
+            [Description]
+        )
+        VALUES (
+            @Landlord_ID,
+            @Order_ID,
+            @Req_ID,
+            NULL,
+            @Category,
+            @Today,
+            @Amount,
+            @Cleaned_Desc
+        );
+
+        -- Trigger-safe identity capture via SCOPE_IDENTITY().
+        SET @Expense_ID = CAST(SCOPE_IDENTITY() AS INT);
+    END;
+
+    SET @Final_Method = COALESCE(
+        NULLIF(LTRIM(RTRIM(@Resolution_Method)), N''),
+        NULLIF(LTRIM(RTRIM(@Existing_Resolution_Method)), N''),
+        CASE WHEN @Order_ID IS NOT NULL THEN N'Internal Service Order' ELSE N'External Contractor' END
+    );
+
+    UPDATE dbo.Maintenance_Request
+    SET Actual_Cost       = @Amount,
+        Resolution_Method = @Final_Method,
+        [Status]          = CASE WHEN @Mark_Resolved = 1 AND [Status] <> N'Closed' THEN N'Resolved' ELSE [Status] END,
+        Resolved_Date     = CASE WHEN @Mark_Resolved = 1 THEN COALESCE(Resolved_Date, @Today) ELSE Resolved_Date END
+    WHERE Req_ID = @Req_ID;
+
+    COMMIT TRANSACTION;
+END
 GO
 
-CREATE OR ALTER PROCEDURE [dbo].[sp_Refresh_Expired_Bans]
+CREATE OR ALTER PROCEDURE dbo.sp_Refresh_Expired_Bans
     @Silent BIT = 1
 AS
 BEGIN
     SET NOCOUNT ON;
-    SET XACT_ABORT ON;
+    SET XACT_ABORT ON;   -- Auto-rolls back transaction on any error.
 
-    DECLARE @Now DATETIME2(0) = CAST(SYSUTCDATETIME() AS DATETIME2(0));
-    DECLARE @AffectedUsers INT = 0;
-    DECLARE @StartedTran BIT = 0;
+    BEGIN TRANSACTION;
 
-    IF @@TRANCOUNT = 0
-    BEGIN
-        SET @StartedTran = 1;
-        BEGIN TRANSACTION;
-    END;
+    DECLARE @Now           DATETIME2(0) = CAST(SYSUTCDATETIME() AS DATETIME2(0)),
+            @AffectedUsers INT          = 0;
 
-    BEGIN TRY
-        UPDATE u
-        SET u.[Is_Banned] = 0,
-            u.[Is_Permanent_Ban] = 0,
-            u.[Ban_End_At] = NULL
-        FROM [dbo].[Users] u
-        WHERE u.[Is_Banned] = 1
-          AND u.[Is_Permanent_Ban] = 0
-          AND (u.[Ban_End_At] IS NULL OR u.[Ban_End_At] <= @Now);
+    -- Users.Account_Status was removed; reset ban flags strictly.
+    UPDATE dbo.Users
+    SET Is_Banned        = 0,
+        Is_Permanent_Ban = 0,
+        Ban_End_At       = NULL
+    WHERE Is_Banned = 1
+      AND Is_Permanent_Ban = 0
+      AND (Ban_End_At IS NULL OR Ban_End_At <= @Now);
 
-        SET @AffectedUsers = @@ROWCOUNT;
+    SET @AffectedUsers = @@ROWCOUNT;
 
-        UPDATE p
-        SET p.[Ban_Status] = N'Expired'
-        FROM [dbo].[Penalty] p
-        WHERE p.[Type] = N'Ban'
-          AND p.[Ban_Status] = N'Active'
-          AND p.[Is_Permanent_Ban] = 0
-          AND (p.[Ban_End_At] IS NULL OR p.[Ban_End_At] <= @Now);
+    UPDATE dbo.Penalty
+    SET Ban_Status = N'Expired'
+    WHERE [Type] = N'Ban'
+      AND Ban_Status = N'Active'
+      AND Is_Permanent_Ban = 0
+      AND (Ban_End_At IS NULL OR Ban_End_At <= @Now);
 
-        IF @StartedTran = 1
-        BEGIN
-            COMMIT TRANSACTION;
-        END;
+    COMMIT TRANSACTION;
 
-        IF COALESCE(@Silent, 1) = 0
-        BEGIN
-            SELECT @AffectedUsers AS UnbannedUsersCount;
-        END;
-    END TRY
-    BEGIN CATCH
-        IF @StartedTran = 1 AND @@TRANCOUNT > 0
-            ROLLBACK TRANSACTION;
-        THROW;
-    END CATCH;
-END;
+    -- Preserve void behavior when @Silent = 1; return Value alias for EF Core SqlQuery<int>.
+    IF COALESCE(@Silent, 1) = 0
+        SELECT @AffectedUsers AS Value;
+END
 GO
 
 CREATE OR ALTER TRIGGER [dbo].[TR_Maintenance_Request_Validate]

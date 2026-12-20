@@ -157,59 +157,42 @@ BEGIN CATCH
 END CATCH;
 GO
 
-CREATE OR ALTER PROCEDURE [dbo].[sp_Refresh_Expired_Bans]
+CREATE OR ALTER PROCEDURE dbo.sp_Refresh_Expired_Bans
     @Silent BIT = 1
 AS
 BEGIN
     SET NOCOUNT ON;
-    SET XACT_ABORT ON;
+    SET XACT_ABORT ON;   -- Auto-rolls back transaction on any error.
 
-    DECLARE @Now DATETIME2(0) = CAST(SYSUTCDATETIME() AS DATETIME2(0));
-    DECLARE @AffectedUsers INT = 0;
-    DECLARE @StartedTran BIT = 0;
+    BEGIN TRANSACTION;
 
-    IF @@TRANCOUNT = 0
-    BEGIN
-        SET @StartedTran = 1;
-        BEGIN TRANSACTION;
-    END;
+    DECLARE @Now           DATETIME2(0) = CAST(SYSUTCDATETIME() AS DATETIME2(0)),
+            @AffectedUsers INT          = 0;
 
-    BEGIN TRY
-        UPDATE u
-        SET u.[Is_Banned] = 0,
-            u.[Is_Permanent_Ban] = 0,
-            u.[Ban_End_At] = NULL
-        FROM [dbo].[Users] u
-        WHERE u.[Is_Banned] = 1
-          AND u.[Is_Permanent_Ban] = 0
-          AND (u.[Ban_End_At] IS NULL OR u.[Ban_End_At] <= @Now);
+    -- Users.Account_Status was removed; reset ban flags strictly.
+    UPDATE dbo.Users
+    SET Is_Banned        = 0,
+        Is_Permanent_Ban = 0,
+        Ban_End_At       = NULL
+    WHERE Is_Banned = 1
+      AND Is_Permanent_Ban = 0
+      AND (Ban_End_At IS NULL OR Ban_End_At <= @Now);
 
-        SET @AffectedUsers = @@ROWCOUNT;
+    SET @AffectedUsers = @@ROWCOUNT;
 
-        UPDATE p
-        SET p.[Ban_Status] = N'Expired'
-        FROM [dbo].[Penalty] p
-        WHERE p.[Type] = N'Ban'
-          AND p.[Ban_Status] = N'Active'
-          AND p.[Is_Permanent_Ban] = 0
-          AND (p.[Ban_End_At] IS NULL OR p.[Ban_End_At] <= @Now);
+    UPDATE dbo.Penalty
+    SET Ban_Status = N'Expired'
+    WHERE [Type] = N'Ban'
+      AND Ban_Status = N'Active'
+      AND Is_Permanent_Ban = 0
+      AND (Ban_End_At IS NULL OR Ban_End_At <= @Now);
 
-        IF @StartedTran = 1
-        BEGIN
-            COMMIT TRANSACTION;
-        END;
+    COMMIT TRANSACTION;
 
-        IF COALESCE(@Silent, 1) = 0
-        BEGIN
-            SELECT @AffectedUsers AS UnbannedUsersCount;
-        END;
-    END TRY
-    BEGIN CATCH
-        IF @StartedTran = 1 AND @@TRANCOUNT > 0
-            ROLLBACK TRANSACTION;
-        THROW;
-    END CATCH;
-END;
+    -- Preserve void behavior when @Silent = 1; return Value alias for EF Core SqlQuery<int>.
+    IF COALESCE(@Silent, 1) = 0
+        SELECT @AffectedUsers AS Value;
+END
 GO
 
 CREATE OR ALTER TRIGGER [dbo].[TR_Users_Validate]

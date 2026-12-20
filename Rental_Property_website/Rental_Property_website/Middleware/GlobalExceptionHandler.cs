@@ -190,9 +190,10 @@ public sealed class GlobalExceptionHandler : IExceptionHandler
     {
         var statusCode = ex.Number switch
         {
-            50053 => StatusCodes.Status404NotFound,
-            50054 => StatusCodes.Status403Forbidden,
-            50055 or 50056 or 50057 or 50062 or 50063 or 50064 => StatusCodes.Status409Conflict,
+            50400 => StatusCodes.Status400BadRequest,
+            50403 or 50054 => StatusCodes.Status403Forbidden,
+            50404 or 50053 => StatusCodes.Status404NotFound,
+            50409 or 50055 or 50056 or 50057 or 50062 or 50063 or 50064 => StatusCodes.Status409Conflict,
             _ => StatusCodes.Status400BadRequest
         };
 
